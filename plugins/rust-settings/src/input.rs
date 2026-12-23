@@ -143,6 +143,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
                 set_winrust_notify_only(!on);
             }
         }
+        Op::FilePicker => default_apps::toggle_picker(),
         Op::SettingsLayout => unsafe { toggle_layout(_hwnd, false) },
         _ => {}
     }

@@ -74,6 +74,27 @@ pub(super) unsafe fn open(hwnd: HWND, app: &str) {
     unsafe { ShellExecuteW(hwnd, op.as_ptr(), uri.as_ptr(), null(), null(), SW_SHOWNORMAL) };
 }
 
+/// winrust-picker.exe next to this exe: shows our file window in place of the standard Open window of browsers and other apps.
+fn picker_exe() -> Option<std::path::PathBuf> {
+    std::env::current_exe().ok().map(|p| p.with_file_name("winrust-picker.exe")).filter(|p| p.is_file())
+}
+
+const PICKER_RUN: &str = "YRustFilePicker"; // src/install/tools.rs removes it with Settings
+
+/// None: not installed, the switch is drawn disabled.
+fn picker_on() -> Option<bool> {
+    picker_exe().map(|_| sys::string(HKEY_CURRENT_USER, winrust_common::startup::RUN_KEY, PICKER_RUN).is_some())
+}
+
+/// Starts it now and at every sign-in, or ends it.
+pub(super) fn toggle_picker() {
+    let (Some(exe), Some(on)) = (picker_exe(), picker_on()) else { return };
+    let run = if on { String::new() } else { format!("\"{}\"", exe.display()) };
+    if sys::set_hkcu_string(winrust_common::startup::RUN_KEY, PICKER_RUN, &run) {
+        winrust_common::launch::executable_args(&exe, if on { &["--stop"] } else { &[] });
+    }
+}
+
 /// Every handler goes to the group it needs: needing setup first, then not installed, then already done.
 pub(super) fn rows() -> Vec<Row> {
     let wt = installed(r"wintools\wintools.exe"); // WinRust Notepad, WinRust Player and the redirects
@@ -103,6 +124,11 @@ pub(super) fn rows() -> Vec<Row> {
         add(exe.to_string(), status, wt, done, None);
     }
     let mut rows = vec![
+        Row::Switch(
+            t!("Окно YRust при выборе файла в браузере и других программах", "YRust window when a browser or app asks for a file", ja: "ブラウザーやアプリのファイル選択に YRust のウィンドウを使う", pt: "Janela do YRust quando um navegador ou app pede um arquivo", zh: "浏览器或应用选择文件时使用 YRust 窗口", cs: "Okno YRust při výběru souboru v prohlížeči a aplikacích", es: "Ventana de YRust cuando un navegador o una aplicación pide un archivo", de: "YRust-Fenster, wenn Browser oder Apps eine Datei anfordern", fr: "Fenêtre YRust quand un navigateur ou une application demande un fichier", tr: "Tarayıcı veya uygulama dosya istediğinde YRust penceresi", tw: "瀏覽器或應用程式選取檔案時使用 YRust 視窗", ko: "브라우저나 앱에서 파일을 선택할 때 YRust 창 사용", uk: "Вікно YRust під час вибору файлу в браузері та інших програмах").into(),
+            picker_on,
+            Op::FilePicker,
+        ),
         Row::Header(t!("Нажмите на строку приложения YRust, чтобы открыть её в параметрах Windows.", "Click a YRust app row to open it in Windows Settings.", ja: "YRust アプリの行をクリックすると Windows の設定で開きます。", pt: "Clique em uma linha de aplicativo YRust para abri-la nas Configurações do Windows.", zh: "点击 YRust 应用行可在 Windows 设置中打开。", es: "Haz clic en una fila de aplicación YRust para abrirla en Configuración de Windows.", de: "Klicke auf eine Zeile einer YRust-App, um sie in den Windows-Einstellungen zu öffnen.", fr: "Cliquez sur une application YRust pour l’ouvrir dans les paramètres Windows.", tr: "Bir YRust uygulama satırına tıklayarak Windows Ayarları'nda aç.", tw: "按一下 YRust 應用程式列即可在 Windows 設定中開啟。", ko: "YRust 앱 행을 클릭하면 Windows 설정에서 열립니다.", uk: "Натисніть на рядок програми YRust, щоб відкрити її в параметрах Windows.").into()),
         Row::Header(t!("В списке приложений выбирайте wintools.exe для Блокнота и Плеера, а photoview.exe для просмотра фотографий.", "In the app list, choose wintools.exe for Notepad and Player, and photoview.exe for Photo Viewer.", ja: "アプリの一覧では、メモ帳とプレーヤーには wintools.exe、フォト ビューアーには photoview.exe を選んでください。", pt: "Na lista de aplicativos, escolha wintools.exe para Bloco de Notas e Reprodutor de Mídia, e photoview.exe para Visualizador de Fotos.", zh: "在应用列表中，记事本和播放器请选择 wintools.exe，照片查看器请选择 photoview.exe。", es: "En la lista de aplicaciones, elige wintools.exe para Bloc de notas y Reproductor multimedia, y photoview.exe para Visor de fotos.", de: "Wähle in der App-Liste für Editor und Medienwiedergabe wintools.exe und für Fotoanzeige photoview.exe.", fr: "Dans la liste des applications, choisissez wintools.exe pour Bloc-notes et Lecteur multimédia, et photoview.exe pour Visionneuse de photos.", tr: "Uygulama listesinde Not Defteri ve Medya Oynatıcı için wintools.exe, Fotoğraf Görüntüleyici için photoview.exe seç.", tw: "在應用程式清單中，記事本和媒體播放器請選擇 wintools.exe，相片檢視器請選擇 photoview.exe。", ko: "앱 목록에서 메모장과 미디어 플레이어에는 wintools.exe를, 사진 뷰어에는 photoview.exe를 선택하세요.", uk: "У списку програм вибирайте wintools.exe для Блокнота й Плеєра, а photoview.exe для перегляду фотографій.").into()),
     ];

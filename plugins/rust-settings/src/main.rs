@@ -156,6 +156,7 @@ enum Op {
     LiveSpeed,
     LiveFit,
     LivePause,
+    FilePicker, // YRust's file window when a browser or another app asks for a file to open
     FwDomain,
     FwPrivate,
     FwPublic,

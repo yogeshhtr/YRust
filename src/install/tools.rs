@@ -218,11 +218,17 @@ pub(crate) fn wt_uninstall() -> Result<(), String> {
 }
 
 pub(crate) fn st_install() -> Result<(), String> {
-    let r = tool_install("rust-settings.exe", &st_dir(), Some("YRust Settings")).and_then(|_| tool_install("rs-wallpaper.exe", &st_dir(), None));
+    let r = tool_install("rust-settings.exe", &st_dir(), Some("YRust Settings")).and_then(|_| tool_install("rs-wallpaper.exe", &st_dir(), None))
+        .and_then(|_| tool_install("winrust-picker.exe", &st_dir(), None));
     // the update ended a playing video wallpaper: start it again (it exits at once when none is chosen)
     let player = st_dir().join("rs-wallpaper.exe");
     if player.is_file() {
         let _ = winrust_common::launch::executable_args(&player, &[]);
+    }
+    // likewise the file window for other apps' uploads, only while its switch in Settings is on
+    let picker = st_dir().join("winrust-picker.exe");
+    if picker.is_file() && reg_str(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "YRustFilePicker").is_some() {
+        let _ = winrust_common::launch::executable_args(&picker, &[]);
     }
     // replacing the exe ended the night-light helper (same exe), and the filter then went away for good at the next game or
     // sleep. Only while it is on: a helper started with the filter off puts neutral colours over a calibrated screen.
@@ -235,6 +241,8 @@ pub(crate) fn st_install() -> Result<(), String> {
 
 pub(crate) fn st_uninstall() -> Result<(), String> {
     i18n::proc::kill_exe(&st_dir().join("rs-wallpaper.exe"));
+    i18n::proc::kill_exe(&st_dir().join("winrust-picker.exe"));
+    let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "YRustFilePicker", "/f"]);
     let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "WinRustWallpaper", "/f"]);
     tool_remove("rust-settings.exe", &st_dir(), Some("YRust Settings")); // also ends the night-light helper (same exe)
     // what the night-light switch left for the user: its autostart value and its setting
