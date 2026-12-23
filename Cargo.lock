@@ -535,7 +535,7 @@ version = "0.8.8"
 dependencies = [
  "ed25519-dalek",
  "embed-resource",
- "miniz_oxide",
+ "lzma-rust2",
  "sha2",
  "windows",
  "windows-sys",

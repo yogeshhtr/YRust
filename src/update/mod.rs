@@ -322,6 +322,7 @@ fn from_self(work: &Path) -> Result<String, String> {
         return Ok(String::new());
     }
     let (mut done, mut errs) = (vec![], vec![]);
+    let mut unpacker = Unpacker::new(PACKED);
     for packed in PAYLOAD.iter() {
         let (name, sha, ..) = packed;
         let mut stale = vec![];
@@ -340,7 +341,7 @@ fn from_self(work: &Path) -> Result<String, String> {
             continue;
         }
         let tmp = work.join(name);
-        match unpacked(packed).and_then(|bytes| fs::write(&tmp, bytes)).map_err(|e| format!("{name}: {e}")).and_then(|_| apply_targets(&tmp, &stale, &put)) {
+        match unpacker.exe(packed).and_then(|bytes| fs::write(&tmp, bytes)).map_err(|e| format!("{name}: {e}")).and_then(|_| apply_targets(&tmp, &stale, &put)) {
             Ok(()) => done.push(*name),
             Err(e) => errs.push(e),
         }

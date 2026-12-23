@@ -609,8 +609,9 @@ const WINX_TOOLS: [(&str, &str, &str, &str, &str, &str); 16] = [
     ("Рабочий стол", "Desktop", "デスクトップ", "Área de Trabalho", "桌面", "!desktop"),
     ("Представление задач", "Task View", "タスク ビュー", "Visão de Tarefas", "任务视图", "!taskview"),
 ];
-const WINX_POWER: [(&str, &str, &str, &str, &str, &str); 5] = [
+const WINX_POWER: [(&str, &str, &str, &str, &str, &str); 6] = [
     ("Блокировка", "Lock", "ロック", "Bloquear", "锁定", "!lock"),
+    ("Сменить пользователя", "Switch user", "ユーザーの切り替え", "Trocar usuário", "切换用户", "!switch"),
     ("Сон", "Sleep", "スリープ", "Suspender", "睡眠", "!sleep"),
     ("Гибернация", "Hibernate", "休止状態", "Hibernar", "休眠", "!hibernate"),
     ("Перезагрузка", "Restart", "再起動", "Reiniciar", "重启", "!restart"),
@@ -618,7 +619,7 @@ const WINX_POWER: [(&str, &str, &str, &str, &str, &str); 5] = [
 ];
 /// The letters of each Win+X item in order, Windows' own (#321): Win+X, U, U shuts down; U, R restarts. The test below
 /// keeps them on their items: one item added on top once shifted them all, and U, U hibernated.
-const WINX_KEYS: [&str; 21] = ["b", "f", "o", "v", "y", "m", "w", "k", "g", "i", "t", "n", "e", "r", "d", "", "", "us", "uh", "ur", "uu"];
+const WINX_KEYS: [&str; 22] = ["b", "f", "o", "v", "y", "m", "w", "k", "g", "i", "t", "n", "e", "r", "d", "", "", "", "us", "uh", "ur", "uu"];
 
 // ---------- window magnet (#133): a dragged window that ends near a screen edge or another window's edge sticks to it ----------
 

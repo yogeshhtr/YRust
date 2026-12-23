@@ -85,7 +85,7 @@ enum Act {
     PinGroupCard, // empty area inside an open Pinned Group card
     PinGroupTitle, // editable group title inside an open Pinned Group card
     PinGroupMember(usize), // member tile inside an open Pinned Group card
-    Power(u8),  // 0 lock, 1 sleep, 2 restart, 3 shut down, 4 hibernate
+    Power(u8),  // 0 lock, 1 sleep, 2 restart, 3 shut down, 4 hibernate, 5 switch user
     PowerMenu,   // Win7 Start: the shut-down button's arrow opens the power menu
     PowerMenuClose, // Win7 Start: a click beside the open power menu closes it
     PowerGo(u8), // the question that follows a power button: yes
@@ -1802,6 +1802,11 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         }
         // lock, sleep, hibernate, restart and shut down ask first (two buttons in place of the icons); nothing happens
         // before the red one is pressed
+        // nothing is closed by it: no question
+        Act::Power(5) => {
+            close();
+            crate::switch_user();
+        }
         Act::Power(p) if !crate::mac() => {
             POWER_MENU.set(false);
             CONFIRM.set(p as i32);

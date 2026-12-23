@@ -3,6 +3,7 @@
 use super::*;
 use yrust_common::{t, tf};
 use windows_sys::Win32::Graphics::Gdi::{DrawTextW, DT_LEFT, DT_SINGLELINE, DT_VCENTER};
+use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, ES_AUTOVSCROLL, ES_MULTILINE, ES_WANTRETURN, WS_BORDER, WS_CHILD, WS_VISIBLE, GetWindowTextW, GetWindowTextLengthW};
 
 const IW: i32 = 520;
@@ -10,7 +11,7 @@ const IH: i32 = 460;
 const TITLE_H: i32 = 44;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Hit { Type(u8), Submit, Mail, Site }
+pub enum Hit { Type(u8), Submit, Mail, Site, Close }
 
 #[derive(Default)]
 struct St {
@@ -52,21 +53,23 @@ pub unsafe fn open(main: HWND) {
     } else { sc };
     let (w, h) = (((IW as f32 * sc) as i32).min(wa.right - wa.left), ((IH as f32 * sc) as i32).min(wa.bottom - wa.top));
     let title = wide(t!("Сообщить о проблеме", "Report an issue", ja: "問題を報告", pt: "Reportar problema", zh: "报告问题", cs: "Nahlásit problém", es: "Informar de un problema", de: "Problem melden", fr: "Signaler un problème", tr: "Sorun bildir", tw: "回報問題", ko: "문제 신고", uk: "Повідомити про проблему"));
-    let hw = CreateWindowExW(WS_EX_APPWINDOW, cls.as_ptr(), title.as_ptr(), WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
+    let hw = CreateWindowExW(WS_EX_APPWINDOW, cls.as_ptr(), title.as_ptr(), WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU | WS_CLIPCHILDREN,
         wa.left + (wa.right - wa.left - w) / 2, wa.top + (wa.bottom - wa.top - h) / 2, w, h,
         null_mut(), null_mut(), GetModuleHandleW(null()), null());
     if hw.is_null() { return; }
     ss(|s| *s = St { hwnd: hw as isize, _main: main as isize, scale: sc, typ: 0, ..Default::default() });
-    restyle(hw);
     let p = |v: i32| (v as f32 * sc).round() as i32;
-    let et = CreateWindowExW(0, wide("EDIT").as_ptr(), null(), (WS_CHILD | WS_VISIBLE | WS_BORDER) | ES_AUTOVSCROLL as u32,
+    let et = CreateWindowExW(0, wide("EDIT").as_ptr(), null(), (WS_CHILD | WS_VISIBLE | WS_BORDER) | ES_AUTOHSCROLL as u32,
         p(24), p(150), p(IW - 48), p(28), hw, null_mut(), GetModuleHandleW(null()), null());
     EDIT_TITLE.store(et as isize, std::sync::atomic::Ordering::Relaxed);
     let ed = CreateWindowExW(0, wide("EDIT").as_ptr(), null(), (WS_CHILD | WS_VISIBLE | WS_BORDER) | (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32,
         p(24), p(190), p(IW - 48), p(160), hw, null_mut(), GetModuleHandleW(null()), null());
     EDIT_DESC.store(ed as isize, std::sync::atomic::Ordering::Relaxed);
+    for e in [et, ed] { SetWindowSubclass(e, Some(edit_proc), 1, 0); }
+    restyle(hw);
     ShowWindow(hw, SW_SHOW);
     yrust_common::fg::force(hw);
+    SetFocus(et);
 }
 
 unsafe fn restyle(h: HWND) {
@@ -81,7 +84,22 @@ unsafe fn restyle(h: HWND) {
     let f = |px: i32, w: i32, face: &str| CreateFontW(-((px as f32 * scale).round() as i32), 0,0,0, w,0,0,0, DEFAULT_CHARSET as _,0,0,CLEARTYPE_QUALITY as _,0, wide(face).as_ptr()) as isize;
     let (face, _) = (ui_face(), yrust_common::style::icon_face());
     let fonts = vec![f(14, 700, face), f(12, 400, face)];
+    for e in [&EDIT_TITLE, &EDIT_DESC] {
+        let e = e.load(std::sync::atomic::Ordering::Relaxed) as HWND;
+        if !e.is_null() { SendMessageW(e, WM_SETFONT, fonts[1] as usize, 1); }
+    }
     for old in ss(|s| std::mem::replace(&mut s.fonts, fonts)) { DeleteObject(old as _); }
+}
+
+/// Tab goes from one field to the other.
+unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    if m == WM_KEYDOWN && wp == VK_TAB as usize {
+        let (a, b) = (EDIT_TITLE.load(std::sync::atomic::Ordering::Relaxed) as HWND, EDIT_DESC.load(std::sync::atomic::Ordering::Relaxed) as HWND);
+        SetFocus(if h == a { b } else { a });
+        return 0;
+    }
+    if m == WM_CHAR && wp == VK_TAB as usize { return 0; }
+    DefSubclassProc(h, m, wp, lp)
 }
 
 unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -90,12 +108,19 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
     match m {
         WM_NCHITTEST => {
             let mut p = POINT { x: pos().0, y: pos().1 }; ScreenToClient(h, &mut p);
-            let top = (p.y as f32) < TITLE_H as f32 * ss(|s| s.scale);
+            let s = ss(|s| s.scale);
+            let top = (p.y as f32) < TITLE_H as f32 * s && (p.x as f32) < (IW - 46) as f32 * s; // without the close button
             if top { HTCAPTION as isize } else { HTCLIENT as isize }
         }
         WM_LBUTTONUP => { click(h, hit_at(pos().0, pos().1)); 0 }
+        WM_CTLCOLOREDIT => {
+            SetTextColor(wp as HDC, rgb(c_text()));
+            SetBkColor(wp as HDC, rgb(c_menu_bg()));
+            SetDCBrushColor(wp as HDC, rgb(c_menu_bg()));
+            GetStockObject(DC_BRUSH) as LRESULT
+        }
         WM_PAINT => { paint(h); 0 }
-        WM_DESTROY => { for f in ss(|s| std::mem::take(&mut s.fonts)) { DeleteObject(f as _); } ss(|s| s.hwnd = 0); 0 }
+        WM_DESTROY => { for e in [&EDIT_TITLE, &EDIT_DESC] { e.store(0, std::sync::atomic::Ordering::Relaxed); } for f in ss(|s| std::mem::take(&mut s.fonts)) { DeleteObject(f as _); } ss(|s| s.hwnd = 0); 0 }
         _ => DefWindowProcW(h, m, wp, lp),
     }
 }
@@ -103,13 +128,14 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
 fn hit_at(x: i32, y: i32) -> Option<Hit> {
     let sc = ss(|s| s.scale);
     let (x, y) = ((x as f32 / sc) as i32, (y as f32 / sc) as i32);
+    if x >= IW - 46 && (0..TITLE_H).contains(&y) { return Some(Hit::Close); }
     for i in 0..4u8 {
         let l = 24 + i as i32 * 120;
         if (l..l + 110).contains(&x) && (100..132).contains(&y) { return Some(Hit::Type(i)); }
     }
     if (24..160).contains(&x) && (370..402).contains(&y) { return Some(Hit::Submit); }
     if (172..340).contains(&x) && (370..402).contains(&y) { return Some(Hit::Mail); }
-    if (24..420).contains(&x) && (434..460).contains(&y) { return Some(Hit::Site); }
+    if (24..420).contains(&x) && (428..450).contains(&y) { return Some(Hit::Site); }
     None
 }
 
@@ -144,6 +170,7 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
             }
         }
         Some(Hit::Site) => { yrust_common::launch::url(yrust_common::about::SITE); }
+        Some(Hit::Close) => { let _ = DestroyWindow(h); }
         None => {}
     }
 }
@@ -170,7 +197,8 @@ unsafe fn paint(h: HWND) {
     let p = |v: i32| (v as f32 * sc).round() as i32;
     let (bg, txt, dim, acc) = (c_bg(), c_text(), c_dim(), c_accent());
     fill(dc, 0, 0, rc.right, rc.bottom, bg);
-    fill(dc, 0, 0, rc.right, p(TITLE_H), HEAD);
+    fill(dc, 0, 0, rc.right, p(TITLE_H), c_menu_bg());
+    draw_text(dc, "\u{2715}", p(IW - 30), p(12), txt, 13, 400, sc);
     draw_text(dc, t!("Сообщить о проблеме", "Report an issue", ja: "問題を報告", pt: "Reportar problema", zh: "报告问题", cs: "Nahlásit problém", es: "Informar de un problema", de: "Problem melden", fr: "Signaler un problème", tr: "Sorun bildir", tw: "回報問題", ko: "문제 신고", uk: "Повідомити про проблему"), p(24), p(12), txt, 14, 700, sc);
     let types = [
         t!("Ошибка", "Bug", ja: "バグ", pt: "Erro", zh: "错误", cs: "Chyba", es: "Error", de: "Fehler", fr: "Bogue", tr: "Hata", tw: "錯誤", ko: "버그", uk: "Помилка"),
@@ -209,10 +237,8 @@ unsafe fn draw_text(dc: HDC, s: &str, x: i32, y: i32, fg: Rgb, size: i32, weight
     let of = SelectObject(dc, f);
     SetTextColor(dc, rgb(fg));
     SetBkMode(dc, 1); // TRANSPARENT
-    let mut r = RECT { left: x, top: y, right: x + 400, bottom: y + 40 };
+    let mut r = RECT { left: x, top: y, right: x + (480.0 * sc) as i32, bottom: y + (20.0 * sc).round() as i32 };
     DrawTextW(dc, wide(s).as_ptr(), -1, &mut r, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
     SelectObject(dc, of);
     DeleteObject(f);
 }
-
-const HEAD: Rgb = (16, 16, 16);

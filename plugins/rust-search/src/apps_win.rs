@@ -94,7 +94,8 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
     match m {
         WM_NCHITTEST => {
             let mut p = POINT { x: pos().0, y: pos().1 }; ScreenToClient(h, &mut p);
-            let top = (p.y as f32) < TITLE_H as f32 * ss(|s| s.scale);
+            let s = ss(|s| s.scale);
+            let top = (p.y as f32) < TITLE_H as f32 * s && (p.x as f32) < (AW - 92) as f32 * s; // without the two buttons
             if top { HTCAPTION as isize } else { HTCLIENT as isize }
         }
         WM_MOUSEMOVE => {
@@ -129,9 +130,10 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
         }
         WM_CHAR => {
             let c = wp as u32;
+            // outside `ss`: closing comes back here for the state
+            if c == 27 && ss(|s| s.filter.is_empty()) { DestroyWindow(h); return 0; }
             ss(|s| {
                 match c {
-                    27 if s.filter.is_empty() => { let _ = DestroyWindow(s.hwnd as HWND); }
                     27 => s.filter.clear(),
                     8 => { let _ = s.filter.pop(); }
                     c if c >= 32 && s.filter.chars().count() < 40 => s.filter.extend(char::from_u32(c)),
@@ -277,7 +279,9 @@ unsafe fn paint(h: HWND) {
     let p = |v: i32| (v as f32 * sc).round() as i32;
     let (bg, txt, dim, acc) = (c_bg(), c_text(), c_dim(), c_accent());
     fill(dc, 0, 0, rc.right, rc.bottom, bg);
-    fill(dc, 0, 0, rc.right, p(TITLE_H), HEAD);
+    fill(dc, 0, 0, rc.right, p(TITLE_H), c_menu_bg());
+    draw_text(dc, "\u{2013}", p(AW - 74), p(12), txt, 13, 400, sc);
+    draw_text(dc, "\u{2715}", p(AW - 30), p(12), txt, 13, 400, sc);
     // title
     draw_text(dc, t!("Магазин приложений YRust", "YRust app store", ja: "YRust アプリストア", pt: "Loja de apps da YRust", zh: "YRust 应用商店", cs: "Obchod s aplikacemi YRust", es: "Tienda de apps de YRust", de: "YRust App-Store", fr: "Boutique d’applications YRust", tr: "YRust uygulama mağazası", tw: "YRust 應用程式商店", ko: "YRust 앱 스토어", uk: "Магазин застосунків YRust"), p(24), p(12), txt, 14, 700, sc);
     // search box
@@ -286,7 +290,7 @@ unsafe fn paint(h: HWND) {
     let filt = ss(|s| s.filter.clone());
     let placeholder = if filt.is_empty() { t!("Поиск проектов", "Search projects", ja: "プロジェクト検索", pt: "Buscar projetos", zh: "搜索项目", cs: "Hledat projekty", es: "Buscar proyectos", de: "Projekte suchen", fr: "Rechercher des projets", tr: "Proje ara", tw: "搜尋專案", ko: "프로젝트 검색", uk: "Пошук проєктів").to_string() } else { filt };
     let col = if ss(|s| s.filter.is_empty()) { dim } else { txt };
-    draw_text(dc, &placeholder, sb.0 + p(12), sb.1 + p(4), col, 12, 400, sc);
+    draw_text(dc, &placeholder, sb.0 + p(12), sb.1 + p(10), col, 12, 400, sc);
     // cards
     let rows = shown();
     let scroll = ss(|s| s.scroll);
@@ -345,10 +349,8 @@ fn draw_text(dc: HDC, s: &str, x: i32, y: i32, fg: Rgb, size: i32, weight: i32, 
         let of = SelectObject(dc, f as *mut _);
         SetTextColor(dc, rgb(fg));
         SetBkMode(dc, 1);
-        let mut r = RECT { left: x, top: y, right: x + 600, bottom: y + 40 };
+        let mut r = RECT { left: x, top: y, right: x + (600.0 * sc) as i32, bottom: y + (20.0 * sc).round() as i32 };
         DrawTextW(dc, wide(s).as_ptr(), -1, &mut r, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
         SelectObject(dc, of);
     }
 }
-
-const HEAD: Rgb = (16, 16, 16);

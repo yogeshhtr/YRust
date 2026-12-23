@@ -31,7 +31,7 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
 
 ## How the pieces connect
 
-1. `payload.txt` lists the exes. `build.rs` embeds them, deflated, into the installer; `scripts\build-plugins.ps1` copies them to `payload\`.
+1. `payload.txt` lists the exes. `build.rs` embeds them, packed together with LZMA, into the installer; `scripts\build-plugins.ps1` copies them to `payload\`.
 2. `install_plugin(i)` (in `src/install/mod.rs`) unpacks the needed exes into a temporary admin-only folder, runs the plugin's
    install function, then deletes the folder. Only a cargo `target\release` build reads a `payload\` folder in the repository (two levels up); a `payload\` folder next to the installer is ignored.
 3. Every system change goes through the journal (`src/install/journal.rs`, format in `common/src/journal.rs`): the old value is

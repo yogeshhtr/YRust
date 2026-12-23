@@ -400,7 +400,9 @@ unsafe fn draw_link_row(dc: HDC, rc: RECT, li: usize, hot: bool, p: &Pal, f_txt:
 
 /// The footer hint: the question while Start asks "really?", the hovered power action's name, a note, or the user name.
 unsafe fn draw_footer(dc: HDC, w: i32, h: i32, f_small: HFONT, over: Option<Act>, p: &Pal) {
-    let hint = if let Some(Act::Power(power)) = over {
+    let hint = if let Some(Act::Power(5)) = over {
+        power_face(5).1.to_string()
+    } else if let Some(Act::Power(power)) = over {
         crate::power_verb(power).to_string()
     } else if let Some(Act::PowerGo(power)) = over {
         crate::power_verb(power).to_string()

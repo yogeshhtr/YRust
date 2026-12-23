@@ -22,10 +22,14 @@ pub(super) fn power_keys() -> Vec<i32> {
     keys
 }
 
-/// Switch user stands in Hibernate's place: it was chosen, and there is somebody to switch to.
+/// Switch user stands in Hibernate's place on the bar and in Start: it was chosen, and there is somebody to switch to.
 pub(crate) fn switch_user_on() -> bool {
+    opt(Opt::SwitchUser) != 0 && can_switch_user()
+}
+
+pub(crate) fn can_switch_user() -> bool {
     static OTHERS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    opt(Opt::SwitchUser) != 0 && *OTHERS.get_or_init(other_users)
+    *OTHERS.get_or_init(other_users)
 }
 
 /// Another account can sign in here, and the administrator did not turn switching off.
@@ -61,7 +65,7 @@ fn somebody_else(users: &[(String, u32)], me: &str) -> bool {
 }
 
 /// The sign-in screen with everybody's accounts; this session and its programs go on. Locks the PC if Windows refuses.
-fn switch_user() {
+pub(crate) fn switch_user() {
     use windows_sys::Win32::System::RemoteDesktop::WTSDisconnectSession;
     const CURRENT_SESSION: u32 = u32::MAX;
     if unsafe { WTSDisconnectSession(null_mut(), CURRENT_SESSION, 0) } == 0 {
