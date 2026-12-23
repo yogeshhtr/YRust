@@ -454,6 +454,7 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             }
                         }
                     }
+                    Cmd::Web(url) => { yrust_common::launch::url(url); }
                     Cmd::EmptyBin => {
                         if ext::empty_bin(hwnd) {
                             say(t!("Корзина очищена", "Recycle Bin emptied", ja: "ごみ箱を空にしました", pt: "Lixeira esvaziada", zh: "回收站已清空", es: "Papelera de reciclaje vaciada", de: "Papierkorb geleert", fr: "Corbeille vidée", tr: "Geri Dönüşüm Kutusu boşaltıldı", tw: "資源回收筒已清空", uk: "Кошик очищено").into());

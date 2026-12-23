@@ -172,6 +172,8 @@ enum Cmd {
     Vpn(ext::Vpn),
     CleanTemp,
     EmptyBin,
+    /// Opens a web page or a new mail.
+    Web(&'static str),
     /// Check for a newer YRust without admin rights (read-only).
     YRustUpdate,
     /// Apply a detected YRust update in-place inside Settings (asks UAC when clicked).

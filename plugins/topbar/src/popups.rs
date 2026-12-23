@@ -1021,7 +1021,7 @@ pub(super) unsafe fn tip_text(h: i32) -> String {
         TRASH => t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик").into(),
         TASKVIEW => t!("Представление задач", "Task View", ja: "タスク ビュー", pt: "Visão de Tarefas", es: "Vista de tareas", de: "Aufgabenansicht", fr: "Affichage des tâches", tr: "Görev Görünümü", tw: "工作檢視", ko: "작업 보기", zh: "任务视图", uk: "Подання завдань").into(),
         BELL => t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知", tw: "通知", uk: "Сповіщення").into(),
-        POW_R | POW_S | POW_H => crate::power_name(h).into(),
+        POW_R | POW_S | POW_H | POW_U => crate::power_name(h).into(),
         KEYB => t!("Сенсорная клавиатура", "Touch keyboard", ja: "タッチ キーボード", pt: "Teclado virtual", zh: "触摸键盘", es: "Teclado táctil", de: "Touchtastatur", fr: "Clavier tactile", tr: "Dokunmatik klavye", tw: "觸控式鍵盤", ko: "터치 키보드", uk: "Сенсорна клавіатура").into(),
         0 => t!("Start", "Start", tw: "開始", zh: "开始", uk: "Пуск").into(),
         TAPP => t!("Hidden icons", "Hidden icons", tw: "隱藏的圖示", zh: "隐藏的图标", uk: "Приховані значки").into(),

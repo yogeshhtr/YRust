@@ -139,7 +139,7 @@ unsafe fn reset_section(h: HWND, s: usize) {
             st::set_align_left(!i18n::win11());
             st::set_start_left(false);
             st::set_tray_all(false);
-            off!(Opt::StartFirst, Opt::NeverCombine, Opt::NoSearch, Opt::SearchPill, Opt::NoTaskView, Opt::StartGrid, Opt::StartAll, Opt::NoDiscordCount, Opt::Keyboard, Opt::NoGear, Opt::NoStartPins, Opt::RecycleBin, Opt::PowerOrder, Opt::CpuWidget, Opt::MemWidget, Opt::GpuWidget, Opt::NetWidget, Opt::CompactStats);
+            off!(Opt::StartFirst, Opt::NeverCombine, Opt::NoSearch, Opt::SearchPill, Opt::NoTaskView, Opt::StartGrid, Opt::StartAll, Opt::NoDiscordCount, Opt::Keyboard, Opt::NoGear, Opt::NoStartPins, Opt::RecycleBin, Opt::PowerOrder, Opt::SwitchUser, Opt::CpuWidget, Opt::MemWidget, Opt::GpuWidget, Opt::NetWidget, Opt::CompactStats);
             crate::set_power_shown(true);
             refresh_buttons();
             second::invalidate();
@@ -1113,6 +1113,8 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 toggle(t!("Широкое поле поиска", "Wide search field", ja: "幅の広い検索ボックス", pt: "Campo de pesquisa largo", zh: "宽搜索框", es: "Campo de búsqueda ancho", de: "Breites Suchfeld", fr: "Champ de recherche large", tr: "Geniş arama alanı", tw: "寬搜尋方塊", ko: "넓은 검색창", uk: "Широке поле пошуку"), crate::opt(Opt::SearchPill) != 0, tb(|| flip(Opt::SearchPill))),
                 toggle(t!("Представление задач", "Task View", ja: "タスク ビュー", pt: "Visão de Tarefas", zh: "任务视图", es: "Vista de tareas", de: "Aufgabenansicht", fr: "Affichage des tâches", tr: "Görev Görünümü", tw: "工作檢視", ko: "작업 보기", uk: "Подання завдань"), crate::opt(Opt::NoTaskView) == 0, tb(|| flip(Opt::NoTaskView))),
                 toggle(t!("Кнопки перезагрузки и выключения", "Restart and shut down buttons", ja: "再起動とシャットダウンのボタン", pt: "Botões de reiniciar e desligar", zh: "重启和关机按钮", es: "Botones de reiniciar y apagar", de: "Schaltflächen für Neustart und Herunterfahren", fr: "Boutons Redémarrer et Arrêter", tr: "Yeniden başlat ve kapat düğmeleri", tw: "重新啟動與關機按鈕", ko: "다시 시작 및 종료 버튼", uk: "Кнопки перезавантаження та вимкнення"), crate::power_shown(), tb(|| crate::set_power_shown(!crate::power_shown()))),
+                toggle(t!("Смена пользователя вместо гибернации", "Switch user instead of Hibernate"), crate::opt(Opt::SwitchUser) != 0, tb(|| flip(Opt::SwitchUser)))
+                    .hint(t!("Кнопка появится, если на ПК есть другая учётная запись", "The button shows when this PC has another user account")),
                 // six chips only fit as the buttons' first letters (full names would be over 1000 px wide at the default window width)
                 choice(t!("Порядок кнопок питания", "Power button order", tw: "電源按鈕順序", zh: "电源按钮顺序", uk: "Порядок кнопок живлення"), &[
                     [POW_R, POW_H, POW_S],
@@ -1122,7 +1124,7 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                     [POW_S, POW_H, POW_R],
                     [POW_S, POW_R, POW_H],
                 ].into_iter().enumerate().map(|(i, ks)| {
-                    (i as u32, ks.iter().map(|&k| crate::power_name(k).chars().next().unwrap_or('?').to_string()).collect::<Vec<_>>().join(", "))
+                    (i as u32, ks.iter().map(|&k| crate::power_name(if k == POW_H && crate::switch_user_on() { POW_U } else { k }).chars().next().unwrap_or('?').to_string()).collect::<Vec<_>>().join(", "))
                 }).collect::<Vec<_>>(), crate::opt(Opt::PowerOrder), |v| {
                     crate::set_opt(Opt::PowerOrder, v);
                     relook(true);

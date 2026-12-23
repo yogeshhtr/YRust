@@ -206,6 +206,7 @@ const GEAR_X: (i32, i32) = (6, 36); // its left edge and width, before scaling (
 const POW_R: i32 = -15; // Restart button next to the clock (#173)
 const POW_S: i32 = -16; // Shut down button
 const POW_H: i32 = -19; // Hibernate button, next to them where the PC can hibernate
+const POW_U: i32 = -42; // Switch user button, in Hibernate's place when the setting asks for it
 const CPU_METER: i32 = -18;
 const KEYB: i32 = -17; // touch keyboard button, in the same pill (#195)
 const DEV_I: i32 = -31; // the connected devices' batteries, at the end of the system pill
@@ -300,8 +301,8 @@ struct Cds {
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, NepaliDate, Awake, MemSaver, MemWarn, GrabMove }
-pub(crate) const OPTS: [(Opt, &str); 77] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, NepaliDate, Awake, MemSaver, MemWarn, GrabMove, SwitchUser }
+pub(crate) const OPTS: [(Opt, &str); 78] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -379,6 +380,7 @@ pub(crate) const OPTS: [(Opt, &str); 77] = [
     (Opt::MemSaver, "topbar-memory-saver.txt"), // 1: programs left alone for 5 minutes give up their memory first
     (Opt::MemWarn, "topbar-memory-warning.txt"), // 1: a tip names the biggest program when memory runs low
     (Opt::GrabMove, "topbar-grab-move.txt"), // 1: Win + drag moves a window from anywhere in it, Win + right drag sizes it
+    (Opt::SwitchUser, "topbar-switch-user.txt"), // 1: the pill has Switch user in place of Hibernate, when the PC has another account
 ];
 
 thread_local! {
@@ -683,7 +685,7 @@ unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Option<ToggleP
         CLOCK | BELL if left => fly::toggle_click(fly::Kind::Cal), // the notifications are under the calendar
         CLOCK => clock_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), CLOCK)), // right click: date and time and notifications (#126)
         SHOWDESK if left => yrust_common::desktop::toggle(),
-        POW_R | POW_S | POW_H if left => power_click(h),
+        POW_R | POW_S | POW_H | POW_U if left => power_click(h),
         POW_R => restart_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), POW_R)),
         KEYB if left => fly::touch_keyboard(),
         TRASH if left => { open(&wide(yrust_common::RECYCLE_BIN)); }
@@ -862,7 +864,7 @@ unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         CLOCK => (l.clock.0 + l.clock.1) / 2,
         SHOWDESK if win7() && !vert() => l.clock.1 + sc(showdesk_w() / 2),
         SHOWDESK => l.clock.1 + sc(3),
-        POW_R | POW_S | POW_H | KEYB => l.power.0 + power_keys().iter().position(|&k| k == h).unwrap_or(0) as i32 * sc(32) + sc(16),
+        POW_R | POW_S | POW_H | POW_U | KEYB => l.power.0 + power_keys().iter().position(|&k| k == h).unwrap_or(0) as i32 * sc(32) + sc(16),
         CPU_METER => l.wid.0 + widgets::meter_width() / 2,
         LANG => l.sys.0 + sc(lang_slot()) / 2,
         WIFI_I => l.sys.0 + sc(lang_slot()) + sc(SYS_WIFI) / 2,

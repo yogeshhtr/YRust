@@ -10,7 +10,9 @@
   <img src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-555?style=for-the-badge" alt="License">
 </p>
 
-YRust is a fork of [WinRust](https://github.com/HuhDept/WinRust), which wrote most of what is here. See [Credits](#credits).
+YRust is made by [Yogesh SN](https://yogeshsn.com.np). It is a fork of [WinRust](https://github.com/HuhDept/WinRust), which wrote most of what is here. See [Credits](#credits).
+
+**Found a bug?** Email [yogeshsn1012@gmail.com](mailto:yogeshsn1012@gmail.com?subject=%5BYRust%5D%20Problem) with your Windows version and what you did, or search for `report` in YRust.
 
 > [!WARNING]
 > **YRust is in development and has no release yet.** It replaces parts of Windows: it can turn off Windows Search, hide the taskbar and take over from Explorer. The exe is not code-signed, so SmartScreen will warn you. Create a restore point, and try it on a spare PC or a virtual machine first. Do not install it next to WinRust: both replace the same parts of Windows.
@@ -23,6 +25,7 @@ YRust is a fork of [WinRust](https://github.com/HuhDept/WinRust), which wrote mo
 | **Memory saver** | Programs you have not used for 5 minutes give up their memory first when RAM runs short, so the one in use stays quick | Bar settings → Tools |
 | **Low-memory warning** | Says when memory runs low and which program uses the most | Bar settings → Tools |
 | **YRust window for uploads** | Browsers and other apps pick files in a YRust window, several at once | YRust Settings → Default apps |
+| **Switch user** | A button in place of Hibernate that goes to the sign-in screen while your programs keep running. Shows when the PC has another account | Bar settings → Buttons on the bar |
 | **Nepali date** | The Bikram Sambat date under the time and in the calendar, in English letters or Nepali script. Works offline; dates after 2083 BS are estimates | Bar settings → Clock |
 | **Rename many files** | Select several files and press F2: replace a piece of text in all the names, or give them one name with numbers. Ctrl+Z undoes it | YRust Explorer |
 | **Resize pictures** | Right-click pictures → Resize pictures. Makes smaller copies, the originals stay | YRust Explorer |
@@ -283,7 +286,9 @@ The app window still lists projects approved by WinRust, from its index. How it 
 
 ## Credits
 
+- **YRust** is made by [Yogesh SN](https://yogeshsn.com.np).
 - [WinRust](https://github.com/HuhDept/WinRust) and [its contributors](CONTRIBUTORS.md), who made the programs YRust is built on.
+- [Claude](https://claude.com) by Anthropic, which wrote YRust's changes to WinRust with Yogesh SN.
 - The Nepali calendar follows [yogeshsn.com.np/patro](https://yogeshsn.com.np/patro/).
 - Ideas, not code: [Arke](https://github.com/Koimsurai/Arke) (quick look), [PowerToys](https://github.com/microsoft/PowerToys) (the tools), [earlyoom](https://github.com/rfjakob/earlyoom) (the low-memory warning) and [i3](https://i3wm.org) (the scratchpad).
 

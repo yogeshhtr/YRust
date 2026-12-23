@@ -494,6 +494,11 @@ pub(super) fn pages() -> Vec<Page> {
                     Row::Info(t!("Сборка", "Build", ja: "ビルド", pt: "Compilação", zh: "内部版本", es: "Compilación", fr: "Numéro de build", tr: "Derleme", tw: "組建", uk: "Збірка").into(), reg("CurrentBuild")),
                     head("YRust"),
                     Row::Info(t!("Версия", "Version", ja: "バージョン", pt: "Versão", zh: "版本", es: "Versión", tr: "Versiyon", tw: "版本", uk: "Версія").into(), yrust_version()),
+                    Row::Info(t!("Автор", "Made by").into(), yrust_common::about::AUTHOR.into()),
+                    Row::Item(t!("Сайт", "Website").into(), yrust_common::about::SITE.trim_start_matches("https://").into(), Cmd::Web(yrust_common::about::SITE)),
+                    Row::Item(t!("Сообщить о проблеме", "Report a problem").into(), yrust_common::about::EMAIL.into(), Cmd::Web("mailto:yogeshsn1012@gmail.com?subject=%5BYRust%5D%20Problem")),
+                    Row::Item(t!("Основано на", "Based on").into(), t!("WinRust от HuhDept", "WinRust by HuhDept").into(), Cmd::Web(yrust_common::about::WINRUST)),
+                    Row::Info(t!("Создано с помощью", "Built with").into(), t!("Claude от Anthropic", "Claude by Anthropic").into()),
                     // About keeps installed version visible; update controls live on the YRust Updates page.
                 ]);
                 rows

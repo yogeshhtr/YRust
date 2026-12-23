@@ -10,7 +10,7 @@ const IH: i32 = 460;
 const TITLE_H: i32 = 44;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Hit { Type(u8), Submit }
+pub enum Hit { Type(u8), Submit, Mail, Site }
 
 #[derive(Default)]
 struct St {
@@ -108,6 +108,8 @@ fn hit_at(x: i32, y: i32) -> Option<Hit> {
         if (l..l + 110).contains(&x) && (100..132).contains(&y) { return Some(Hit::Type(i)); }
     }
     if (24..160).contains(&x) && (370..402).contains(&y) { return Some(Hit::Submit); }
+    if (172..340).contains(&x) && (370..402).contains(&y) { return Some(Hit::Mail); }
+    if (24..420).contains(&x) && (434..460).contains(&y) { return Some(Hit::Site); }
     None
 }
 
@@ -130,7 +132,19 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
             let _ = yrust_common::store::open_in_browser(&url);
             let _ = DestroyWindow(h);
         }
-        _ => {}
+        Some(Hit::Mail) => {
+            let kind = ["Bug", "Idea", "Question", "Security"][ss(|s| s.typ).min(3) as usize];
+            let title = get_edit(EDIT_TITLE.load(std::sync::atomic::Ordering::Relaxed) as HWND);
+            let desc = get_edit(EDIT_DESC.load(std::sync::atomic::Ordering::Relaxed) as HWND);
+            let version = yrust_common::install::installed_version().unwrap_or_else(|| "unknown".to_string());
+            let footer = format!("\r\n\r\nYRust: {version}\r\nWindows build: {}", yrust_common::windows_build());
+            // stays open when no mail program answered: the text is not lost
+            if yrust_common::launch::url(&yrust_common::about::mail_url(&format!("[YRust] {kind}: {title}"), &desc, &footer)) {
+                let _ = DestroyWindow(h);
+            }
+        }
+        Some(Hit::Site) => { yrust_common::launch::url(yrust_common::about::SITE); }
+        None => {}
     }
 }
 
@@ -178,6 +192,11 @@ unsafe fn paint(h: HWND) {
     let br = CreateSolidBrush(rgb(acc)); let rr = RECT { left: sb.0, top: sb.1, right: sb.2, bottom: sb.3 }; FillRect(dc, &rr, br); DeleteObject(br);
     draw_text(dc, t!("Отправить", "Submit", ja: "送信", pt: "Enviar", zh: "提交", cs: "Odeslat", es: "Enviar", de: "Absenden", fr: "Envoyer", tr: "Gönder", tw: "送出", ko: "제출", uk: "Надіслати"), sb.0 + p(8), sb.1 + p(6), bg, 12, 700, sc);
     draw_text(dc, t!("Откроет GitHub в браузере. YRust ничего не публикует за вас.", "Opens GitHub in your browser. YRust never posts for you.", ja: "ブラウザーで GitHub を開きます。YRust が代わりに投稿することはありません。", pt: "Abre o GitHub no navegador. A YRust nunca publica por você.", zh: "在浏览器中打开 GitHub。YRust 不会代你发布。", cs: "Otevře GitHub v prohlížeči. YRust za vás nic nezveřejňuje.", es: "Abre GitHub en tu navegador. YRust nunca publica por ti.", de: "Öffnet GitHub im Browser. YRust veröffentlicht nie für dich.", fr: "Ouvre GitHub dans votre navigateur. YRust ne publie jamais à votre place.", tr: "GitHub’ı tarayıcınızda açar. YRust sizin adınıza hiçbir şey yayınlamaz.", tw: "在瀏覽器中開啟 GitHub。YRust 不會代你發布。", ko: "브라우저에서 GitHub를 엽니다. YRust는 대신 게시하지 않습니다.", uk: "Відкриє GitHub у браузері. YRust ніколи не публікує за вас."), p(24), p(410), dim, 10, 400, sc);
+    let mail = RECT { left: p(172), top: p(370), right: p(340), bottom: p(402) };
+    let br = CreateSolidBrush(rgb(c_menu_bg())); FillRect(dc, &mail, br); DeleteObject(br);
+    draw_text(dc, t!("Отправить по почте", "Send by email"), mail.left + p(8), mail.top + p(6), txt, 12, 600, sc);
+    let site = yrust_common::about::SITE.trim_start_matches("https://");
+    draw_text(dc, &format!("{}  \u{2022}  {site}  \u{2022}  {}", yrust_common::about::AUTHOR, yrust_common::about::EMAIL), p(24), p(428), acc, 10, 400, sc);
     BitBlt(dc0, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, old);
     DeleteObject(bmp);

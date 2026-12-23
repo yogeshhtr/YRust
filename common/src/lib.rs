@@ -5,6 +5,7 @@
 //! `lang()` is a constant, so the compiler leaves every other language out of the programs.
 use std::path::PathBuf;
 
+pub mod about;
 #[cfg(feature = "audio")]
 pub mod audio;
 pub mod apps;

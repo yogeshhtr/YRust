@@ -5,6 +5,8 @@ Older releases are unsupported; please update to the latest release before repor
 ## Reporting a vulnerability
 Please report security vulnerabilities privately using GitHub's **Report a vulnerability** feature:
 https://github.com/yogeshhtr/YRust/security/advisories/new
+
+You can also email yogeshsn1012@gmail.com.
 Do not report undisclosed vulnerabilities in public Issues, Discussions, or pull requests.
 Please include, when possible:
 - The affected YRust version or commit and Windows version.

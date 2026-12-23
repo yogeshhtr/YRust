@@ -14,7 +14,59 @@ pub(super) fn power_keys() -> Vec<i32> {
         return if opt(Opt::Keyboard) != 0 { vec![KEYB] } else { Vec::new() };
     }
     static HIB: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    pill_keys(opt(Opt::Keyboard) != 0, power_shown(), *HIB.get_or_init(yrust_common::power::can_hibernate), opt(Opt::PowerOrder))
+    let switch = switch_user_on();
+    let mut keys = pill_keys(opt(Opt::Keyboard) != 0, power_shown(), switch || *HIB.get_or_init(yrust_common::power::can_hibernate), opt(Opt::PowerOrder));
+    if switch {
+        keys.iter_mut().filter(|k| **k == POW_H).for_each(|k| *k = POW_U);
+    }
+    keys
+}
+
+/// Switch user stands in Hibernate's place: it was chosen, and there is somebody to switch to.
+pub(crate) fn switch_user_on() -> bool {
+    static OTHERS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    opt(Opt::SwitchUser) != 0 && *OTHERS.get_or_init(other_users)
+}
+
+/// Another account can sign in here, and the administrator did not turn switching off.
+fn other_users() -> bool {
+    use windows_sys::Win32::NetworkManagement::NetManagement::{MAX_PREFERRED_LENGTH, NetApiBufferFree, NetUserEnum, USER_INFO_1};
+    const NORMAL: u32 = 2; // FILTER_NORMAL_ACCOUNT
+    if yrust_common::reg::get_dword(r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "HideFastUserSwitching") == Some(1) {
+        return false;
+    }
+    let (mut buf, mut read, mut total) = (null_mut::<u8>(), 0u32, 0u32);
+    unsafe {
+        let rc = NetUserEnum(null(), 1, NORMAL, &mut buf, MAX_PREFERRED_LENGTH, &mut read, &mut total, null_mut());
+        if buf.is_null() {
+            return false;
+        }
+        let users: Vec<(String, u32)> = if rc == 0 {
+            std::slice::from_raw_parts(buf as *const USER_INFO_1, read as usize).iter().filter(|u| !u.usri1_name.is_null()).map(|u| {
+                let len = (0..).take_while(|&i| *u.usri1_name.add(i) != 0).count();
+                (String::from_utf16_lossy(std::slice::from_raw_parts(u.usri1_name, len)), u.usri1_flags)
+            }).collect()
+        } else {
+            Vec::new()
+        };
+        NetApiBufferFree(buf as _);
+        somebody_else(&users, &std::env::var("USERNAME").unwrap_or_default())
+    }
+}
+
+/// `users`: names and flags. Guest and Windows' own accounts are there too, but disabled.
+fn somebody_else(users: &[(String, u32)], me: &str) -> bool {
+    const DISABLED: u32 = 2; // UF_ACCOUNTDISABLE
+    users.iter().any(|(name, flags)| flags & DISABLED == 0 && name.to_lowercase() != me.to_lowercase())
+}
+
+/// The sign-in screen with everybody's accounts; this session and its programs go on. Locks the PC if Windows refuses.
+fn switch_user() {
+    use windows_sys::Win32::System::RemoteDesktop::WTSDisconnectSession;
+    const CURRENT_SESSION: u32 = u32::MAX;
+    if unsafe { WTSDisconnectSession(null_mut(), CURRENT_SESSION, 0) } == 0 {
+        let _ = Command::new("rundll32.exe").args(["user32.dll,LockWorkStation"]).creation_flags(NO_WINDOW).spawn();
+    }
 }
 
 /// The pill's keys: `keyboard` adds the touch keyboard, `shown` the power buttons, `hibernate` the Hibernate button,
@@ -46,6 +98,7 @@ pub(crate) fn power_name(key: i32) -> &'static str {
         POW_R => t!("Перезагрузка", "Restart", ja: "再起動", pt: "Reiniciar", zh: "重启", es: "Reiniciar", de: "Neu starten", fr: "Redémarrer", tr: "Yeniden başlat", tw: "重新啟動", uk: "Перезавантаження"),
         POW_S => t!("Завершение работы", "Shut down", ja: "シャットダウン", pt: "Desligar", zh: "关机", es: "Apagar", de: "Herunterfahren", fr: "Arrêter", tr: "Bilgisayarı kapat", tw: "關機", uk: "Завершити роботу"),
         POW_H => t!("Гибернация", "Hibernate", ja: "休止状態", pt: "Hibernar", zh: "休眠", es: "Hibernar", de: "Ruhezustand", fr: "Veille prolongée", tr: "Hazırda beklet", tw: "休眠", uk: "Гібернація"),
+        POW_U => t!("Сменить пользователя", "Switch user"),
         _ => "",
     }
 }
@@ -101,6 +154,9 @@ pub(crate) unsafe fn ask_power(p: u8) -> bool {
 pub(super) unsafe fn power_click(key: i32) {
     if !power_keys().contains(&key) {
         return;
+    }
+    if key == POW_U {
+        return switch_user();
     }
     if key == POW_H {
         if yrust_common::power::can_hibernate() && ask_power(4) {
@@ -325,7 +381,7 @@ pub(super) unsafe fn paint_power(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, 
             let rc = cell(l.power.0 + i as i32 * sc(32), sc(32));
             let lit = hv(k, hot == k) * 0.1 + press_t(k) * 0.07;
             crate::mac::wash(dc, rc, lit, sc(8));
-            text(dc, match k { POW_R => "\u{E777}", POW_S => "\u{E7E8}", POW_H => hibernate_glyph(), _ => "\u{E765}" }, rc, pal().text, DT_CENTER);
+            text(dc, match k { POW_R => "\u{E777}", POW_S => "\u{E7E8}", POW_H => hibernate_glyph(), POW_U => "\u{E748}", _ => "\u{E765}" }, rc, pal().text, DT_CENTER);
         }
         SelectObject(dc, f_glyph);
         return;
@@ -335,7 +391,7 @@ pub(super) unsafe fn paint_power(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, 
     for (i, &k) in power_keys().iter().enumerate() {
         let rc = cell(l.power.0 + i as i32 * sc(32), sc(32));
         glow(dc, k, hot == k, rc, mix(pal().bg, pal().hover, 0.6), mix(pal().hover, pal().accent, 0.35), sc(8));
-        text(dc, match k { POW_R => "\u{E777}", POW_S => "\u{E7E8}", POW_H => hibernate_glyph(), _ => "\u{E765}" }, rc, pal().text, DT_CENTER);
+        text(dc, match k { POW_R => "\u{E777}", POW_S => "\u{E7E8}", POW_H => hibernate_glyph(), POW_U => "\u{E748}", _ => "\u{E765}" }, rc, pal().text, DT_CENTER);
     }
     SelectObject(dc, f_glyph);
 }
@@ -673,6 +729,14 @@ mod tests {
         assert_eq!(pill_keys(false, true, true, 99), [POW_R, POW_H, POW_S]);
         assert_eq!(pill_keys(true, true, false, 99), [KEYB, POW_R, POW_S]);
         assert_eq!(pill_keys(true, true, true, u32::MAX), [KEYB, POW_R, POW_H, POW_S]);
+    }
+
+    #[test]
+    fn switching_needs_another_enabled_account() {
+        let u = |n: &str, f: u32| (n.to_string(), f);
+        assert!(!somebody_else(&[u("Me", 0x200), u("Guest", 0x202), u("DefaultAccount", 0x202)], "me"));
+        assert!(somebody_else(&[u("Me", 0x200), u("Sita", 0x200)], "me"));
+        assert!(!somebody_else(&[], "me"));
     }
 
     #[test]
