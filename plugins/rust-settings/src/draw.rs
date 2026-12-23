@@ -323,7 +323,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             let inset = |r: RECT, n: i32| RECT { left: r.left + n, top: r.top + n, right: r.right - n, bottom: r.bottom - n };
             let [body, title, icon, small, section, icon_s] = a.fonts;
             // a switch at the right end of `inner`: None is drawn disabled
-            let switch = |i: usize, inner: RECT, r: RECT, on: Option<bool>| {
+            let switch = |inner: RECT, r: RECT, on: Option<bool>| {
                 let (w, h) = (p(42), p(24));
                 let at = f32::from(u8::from(on == Some(true)));
                 let (l, tp) = (inner.right - w, r.top + (r.bottom - r.top - h) / 2);
@@ -449,20 +449,20 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                     Row::Header(_) => {}
                     Row::Menu(e) => {
                         text(mem, body, &e.name, RECT { right: inner.right - p(60), ..inner }, t.fg, DT_LEFT);
-                        switch(i, inner, r, Some(e.on));
+                        switch(inner, r, Some(e.on));
                     }
                     Row::Optional(_, title, on) => {
                         text(mem, body, title, RECT { right: inner.right - p(60), ..inner }, t.fg, DT_LEFT);
-                        switch(i, inner, r, Some(*on));
+                        switch(inner, r, Some(*on));
                     }
                     Row::Toggle { label, key, name, on_when, default } => {
                         text(mem, body, label, inner, t.fg, DT_LEFT);
-                        switch(i, inner, r, Some(is_on(sys::dword(HKEY_CURRENT_USER, key, name), *on_when, *default)));
+                        switch(inner, r, Some(is_on(sys::dword(HKEY_CURRENT_USER, key, name), *on_when, *default)));
                     }
                     Row::Switch(label, value, _) => {
                         let v = value();
                         text(mem, body, label, inner, if v.is_some() { t.fg } else { t.dim }, DT_LEFT);
-                        switch(i, inner, r, v);
+                        switch(inner, r, v);
                     }
                     Row::Info(label, value) => {
                         // the label keeps what it needs (up to half the row), the value gets the rest
