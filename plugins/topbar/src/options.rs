@@ -104,12 +104,14 @@ pub(crate) fn icon_air() -> i32 {
 }
 
 /// PrtSc and the island's Screenshot button share this choice. 1 selects an area, 2 captures the whole screen;
-/// unset defaults to the whole screen, regardless of the selected style.
+/// unset, PrtSc itself selects an area
+/// and a key of one's own takes the whole screen. Win+PrtSc never asks: it is always the whole screen.
 pub(crate) fn prtsc_region() -> bool {
-    prtsc_region_of(opt(Opt::PrtScRegion))
+    use crate::i18n::shortcuts::{Action, cached};
+    prtsc_region_of(opt(Opt::PrtScRegion), cached(Action::BarScreenshot) == Action::BarScreenshot.default())
 }
-pub(crate) fn prtsc_region_of(set: u32) -> bool {
-    set == 1
+pub(crate) fn prtsc_region_of(set: u32, prtsc: bool) -> bool {
+    set == 1 || (set == 0 && prtsc)
 }
 
 pub(crate) fn uncombine() -> bool {
@@ -284,11 +286,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn screenshot_region_is_opt_in_and_style_independent() {
-        assert!(!prtsc_region_of(0)); // the documented default is the whole screen for every style
-        assert!(prtsc_region_of(1));
-        assert!(!prtsc_region_of(2));
-        assert!(!prtsc_region_of(u32::MAX));
+    fn prtsc_selects_an_area_unless_told_otherwise() {
+        assert!(prtsc_region_of(0, true)); // the default: PrtSc selects an area, in every style
+        assert!(!prtsc_region_of(0, false)); // a key of one's own: the whole screen
+        for prtsc in [false, true] {
+            assert!(prtsc_region_of(1, prtsc));
+            assert!(!prtsc_region_of(2, prtsc));
+            assert!(!prtsc_region_of(u32::MAX, prtsc));
+        }
     }
 
     #[test]

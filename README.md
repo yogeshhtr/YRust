@@ -24,7 +24,7 @@ YRust is made by [Yogesh SN](https://yogeshsn.com.np). It is a fork of [WinRust]
 | **Quick look** | Press Space on a file to see it without opening its program: pictures, a video's frame, text and code, the text of PDF and Office files, what is in a ZIP or a folder. The arrow keys go on to the next file. It keeps nothing in memory once closed. | YRust Explorer |
 | **Memory saver** | Programs you have not used for 5 minutes give up their memory first when RAM runs short, so the one in use stays quick | Bar settings → Tools |
 | **Low-memory warning** | Says when memory runs low and which program uses the most | Bar settings → Tools |
-| **YRust window for uploads** | Browsers and other apps pick files in a YRust window, several at once | YRust Settings → Default apps |
+| **YRust window for uploads** | Browsers, other apps and YRust's own programs pick files in a YRust window, several at once. Off by default: they use the Windows file window | YRust Settings → Default apps |
 | **Switch user** | A button in place of Hibernate on the bar and in Start, and an item in Win+X, that goes to the sign-in screen while your programs keep running. Shows when the PC has another account | Bar settings → Buttons on the bar |
 | **Nepali date** | The Bikram Sambat date under the time and in the calendar, in English letters or Nepali script. Works offline; dates after 2083 BS are estimates | Bar settings → Clock |
 | **Rename many files** | Select several files and press F2: replace a piece of text in all the names, or give them one name with numbers. Ctrl+Z undoes it | YRust Explorer |

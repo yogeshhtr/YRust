@@ -404,9 +404,16 @@ unsafe fn run(h: HWND,v: &View,folder: PathBuf, filters:&[(&str,&str)], host:HWN
     Choice::Windows
 }
 
+/// The switch on Settings' Default apps page (off at first). Off: our own programs use the Windows dialog too.
+fn switched_on() -> bool {
+    yrust_common::reg::get_text(&format!(r"HKCU\{}", yrust_common::startup::RUN_KEY), "YRustFilePicker").is_some()
+}
+
+/// Our window when its switch is on, else `fallback`, the Windows dialog.
 /// Keep the last folder in this UI thread only. Do not feed an explicit switch
 /// to the Windows dialog back into the companion.
 pub fn choose(owner: HWND, spec: &str, fallback: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
+    if !switched_on() { return fallback(); }
     thread_local! { static LAST: RefCell<Option<PathBuf>> = const { RefCell::new(None) }; }
     let start=LAST.with_borrow(Clone::clone);
     let file=match open(owner,start.as_deref(),spec,false) {

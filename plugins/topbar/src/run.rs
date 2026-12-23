@@ -364,7 +364,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             if k.vkCode == VK_SNAPSHOT as u32 && k.flags & LLKHF_INJECTED != 0 && !crate::snip::external_capture_running() {
                 if down0 {
                     let alt = GetAsyncKeyState(VK_MENU as i32) < 0;
-                    PostMessageW(BAR.load(Relaxed) as HWND, SNIP, if alt { 3 } else { 1 }, 0);
+                    PostMessageW(BAR.load(Relaxed) as HWND, SNIP, if alt { 3 } else if [VK_LWIN, VK_RWIN].iter().any(|&w| GetAsyncKeyState(w as i32) < 0) { 12 } else { 1 }, 0);
                 }
                 return 1;
             }
@@ -562,6 +562,8 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     }
                     let wp = match capture {
                         crate::snip::Snip::Region => 0,
+                        // Win+PrtSc is the whole screen, as in Windows; 1 may ask for an area (prtsc_region)
+                        crate::snip::Snip::Screen if k.vkCode == VK_SNAPSHOT as u32 && cur & sc::MOD_WIN != 0 => 12,
                         crate::snip::Snip::Screen => 1,
                         crate::snip::Snip::Window => 3,
                     };
