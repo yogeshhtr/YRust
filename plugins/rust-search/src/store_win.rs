@@ -293,7 +293,7 @@ pub unsafe fn open(main: HWND) {
     GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY), &mut mi);
     let wa = mi.rcWork;
     let (w, h) = (((SW as f32 * scale) as i32).min(wa.right - wa.left), ((SH as f32 * scale) as i32).min(wa.bottom - wa.top));
-    let title = wide(t!("Магазин модов WinRust", "WinRust mod store", ja: "WinRust MOD ストア", pt: "Loja de mods da WinRust", zh: "WinRust 模组商店", es: "Tienda de mods de WinRust", de: "WinRust Mod-Store", fr: "Boutique de mods WinRust", tr: "WinRust mod mağazası", tw: "WinRust 模組商店", uk: "Магазин модів WinRust"));
+    let title = wide(t!("Магазин модов YRust", "YRust mod store", ja: "YRust MOD ストア", pt: "Loja de mods da YRust", zh: "YRust 模组商店", es: "Tienda de mods de YRust", de: "YRust Mod-Store", fr: "Boutique de mods YRust", tr: "YRust mod mağazası", tw: "YRust 模組商店", uk: "Магазин модів YRust"));
     let hw = CreateWindowExW(WS_EX_APPWINDOW, cls.as_ptr(), title.as_ptr(), WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU, wa.left + (wa.right - wa.left - w) / 2, wa.top + (wa.bottom - wa.top - h) / 2, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
     if hw.is_null() {
         return;
@@ -474,8 +474,8 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
         Some(Hit::Issue) => {
             let version = winrust_common::install::installed_version().unwrap_or_else(|| "unknown".to_string());
             let body = winrust_common::store::issue_tool_body("Bug", "", &version, winrust_common::windows_build(), None);
-            let title = t!("Проблема из магазина модов WinRust", "Issue from WinRust store", ja: "WinRust MOD ストアからの報告", pt: "Problema da loja de mods da WinRust", zh: "来自 WinRust 模组商店的问题", cs: "Problém z obchodu s mody WinRust", es: "Problema de la tienda de mods de WinRust", de: "Problem aus dem WinRust Mod-Store", fr: "Problème depuis la boutique de mods WinRust", tr: "WinRust mod mağazasından sorun", tw: "來自 WinRust 模組商店的問題", ko: "WinRust 모드 스토어에서 보낸 문제", uk: "Проблема з магазину модів WinRust");
-            let url = winrust_common::store::issue_url("HuhDept/WinRust", title, &body);
+            let title = t!("Проблема из магазина модов YRust", "Issue from YRust store", ja: "YRust MOD ストアからの報告", pt: "Problema da loja de mods da YRust", zh: "来自 YRust 模组商店的问题", cs: "Problém z obchodu s mody YRust", es: "Problema de la tienda de mods de YRust", de: "Problem aus dem YRust Mod-Store", fr: "Problème depuis la boutique de mods YRust", tr: "YRust mod mağazasından sorun", tw: "來自 YRust 模組商店的問題", ko: "YRust 모드 스토어에서 보낸 문제", uk: "Проблема з магазину модів YRust");
+            let url = winrust_common::store::issue_url("yogeshhtr/YRust", title, &body);
             let _ = winrust_common::store::open_in_browser(&url);
         }
         _ => return,
@@ -644,7 +644,7 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     // title bar
     text(dc, fonts[F_GLYPH], acc, rect((SIDE - 14, 0, SIDE + 10, TITLE_H)), "\u{E719}", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
-    text(dc, fonts[F_SMALL], dim, rect((SIDE + 16, 0, SW / 2, TITLE_H)), "WinRust", DT_SINGLELINE | DT_VCENTER);
+    text(dc, fonts[F_SMALL], dim, rect((SIDE + 16, 0, SW / 2, TITLE_H)), "YRust", DT_SINGLELINE | DT_VCENTER);
     if hover == Some(Hit::Close) {
         fill(dc, p(SW - 46), 0, p(SW), p(TITLE_H), (0xE8, 0x11, 0x23));
     } else if hover == Some(Hit::Min) {
@@ -655,7 +655,7 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
 
     // header
     text(dc, fonts[F_TITLE], txt, rect((SIDE, 50, SW - 340, 92)), t!("Магазин модов", "Mod store", ja: "MOD ストア", pt: "Loja de mods", zh: "模组商店", es: "Tienda de mods", de: "Mod-Store", fr: "Boutique de mods", tr: "Mod mağazası", tw: "模組商店", uk: "Магазин модів"), DT_SINGLELINE | DT_VCENTER);
-    text(dc, fonts[F_BODY], dim, rect((SIDE, 92, SW - 340, 116)), t!("Фишки от сообщества WinRust. ✓ — проверено и подписано модератором", "Features made by the WinRust community. ✓ means checked and signed by a moderator", ja: "WinRust コミュニティ製の機能。✓ はモデレーターが確認・署名済み", pt: "Recursos feitos pela comunidade da WinRust. ✓ = verificado e assinado por um moderador", zh: "WinRust 社区制作的功能。✓ 表示已由审核员审核并签名", es: "Funciones creadas por la comunidad de WinRust. ✓ significa revisado y firmado por un moderador", de: "Funktionen aus der WinRust-Community. ✓ bedeutet: von einem Moderator geprüft und signiert", fr: "Fonctionnalités créées par la communauté WinRust. ✓ indique qu’elles ont été vérifiées et signées par un modérateur", tr: "WinRust topluluğunun yaptığı özellikler. ✓ işareti moderatörün kontrol edip imzaladığını gösterir", tw: "WinRust 社群製作的功能。✓ 代表已經過審核員審查並簽章", uk: "Фішки від спільноти WinRust. ✓ — перевірено й підписано модератором"), DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+    text(dc, fonts[F_BODY], dim, rect((SIDE, 92, SW - 340, 116)), t!("Фишки от сообщества YRust. ✓ — проверено и подписано модератором", "Features made by the YRust community. ✓ means checked and signed by a moderator", ja: "YRust コミュニティ製の機能。✓ はモデレーターが確認・署名済み", pt: "Recursos feitos pela comunidade da YRust. ✓ = verificado e assinado por um moderador", zh: "YRust 社区制作的功能。✓ 表示已由审核员审核并签名", es: "Funciones creadas por la comunidad de YRust. ✓ significa revisado y firmado por un moderador", de: "Funktionen aus der YRust-Community. ✓ bedeutet: von einem Moderator geprüft und signiert", fr: "Fonctionnalités créées par la communauté YRust. ✓ indique qu’elles ont été vérifiées et signées par un modérateur", tr: "YRust topluluğunun yaptığı özellikler. ✓ işareti moderatörün kontrol edip imzaladığını gösterir", tw: "YRust 社群製作的功能。✓ 代表已經過審核員審查並簽章", uk: "Фішки від спільноти YRust. ✓ — перевірено й підписано модератором"), DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
 
     // search box: typing anywhere filters
     let sb = (SW - SIDE - 280, 62, SW - SIDE, 102);

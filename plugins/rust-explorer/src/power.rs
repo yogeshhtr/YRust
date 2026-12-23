@@ -70,7 +70,7 @@ pub fn ask() {
         let done = picked.and_then(|a| a.map_or(Ok(()), |a| a.run().map_err(|e| e.to_string())));
         if let Err(e) = done {
             let text = w(&format!("{}\n{e}", t!("Не получилось.", "That did not work.", ja: "操作できませんでした。", pt: "Não foi possível concluir.", zh: "操作失败。", es: "No funcionó.", de: "Das hat nicht funktioniert.", fr: "Cette opération a échoué.", tr: "İşe yaramadı.", tw: "操作失敗。", uk: "Не вдалося.")));
-            unsafe { MessageBoxW(ptr::null_mut(), text.as_ptr(), w("WinRust").as_ptr(), MB_ICONWARNING) };
+            unsafe { MessageBoxW(ptr::null_mut(), text.as_ptr(), w("YRust").as_ptr(), MB_ICONWARNING) };
         }
     });
 }

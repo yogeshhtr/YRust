@@ -64,7 +64,7 @@ pub unsafe fn open(_main: HWND) {
     GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY), &mut mi);
     let wa = mi.rcWork;
     let (w, h) = (((AW as f32 * sc) as i32).min(wa.right - wa.left), ((AH as f32 * sc) as i32).min(wa.bottom - wa.top));
-    let title = wide(t!("Магазин приложений WinRust", "WinRust app store", ja: "WinRust アプリストア", pt: "Loja de apps da WinRust", zh: "WinRust 应用商店", cs: "Obchod s aplikacemi WinRust", es: "Tienda de apps de WinRust", de: "WinRust App-Store", fr: "Boutique d’applications WinRust", tr: "WinRust uygulama mağazası", tw: "WinRust 應用程式商店", ko: "WinRust 앱 스토어", uk: "Магазин застосунків WinRust"));
+    let title = wide(t!("Магазин приложений YRust", "YRust app store", ja: "YRust アプリストア", pt: "Loja de apps da YRust", zh: "YRust 应用商店", cs: "Obchod s aplikacemi YRust", es: "Tienda de apps de YRust", de: "YRust App-Store", fr: "Boutique d’applications YRust", tr: "YRust uygulama mağazası", tw: "YRust 應用程式商店", ko: "YRust 앱 스토어", uk: "Магазин застосунків YRust"));
     let hw = CreateWindowExW(WS_EX_APPWINDOW, cls.as_ptr(), title.as_ptr(), WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
         wa.left + (wa.right - wa.left - w) / 2, wa.top + (wa.bottom - wa.top - h) / 2, w, h,
         null_mut(), null_mut(), GetModuleHandleW(null()), null());
@@ -257,8 +257,8 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
         Some(Hit::Report) => {
             let version = winrust_common::install::installed_version().unwrap_or_else(|| "unknown".to_string());
             let body = store::issue_tool_body("Bug", "", &version, winrust_common::windows_build(), None);
-            let title = t!("Проблема из магазина приложений WinRust", "Issue from WinRust app store", ja: "WinRust アプリストアからの報告", pt: "Problema da loja de apps da WinRust", zh: "来自 WinRust 应用商店的问题", cs: "Problém z obchodu s aplikacemi WinRust", es: "Problema de la tienda de apps de WinRust", de: "Problem aus dem WinRust App-Store", fr: "Problème depuis la boutique d’applications WinRust", tr: "WinRust uygulama mağazasından sorun", tw: "來自 WinRust 應用程式商店的問題", ko: "WinRust 앱 스토어에서 보낸 문제", uk: "Проблема з магазину застосунків WinRust");
-            let url = store::issue_url("HuhDept/WinRust", title, &body);
+            let title = t!("Проблема из магазина приложений YRust", "Issue from YRust app store", ja: "YRust アプリストアからの報告", pt: "Problema da loja de apps da YRust", zh: "来自 YRust 应用商店的问题", cs: "Problém z obchodu s aplikacemi YRust", es: "Problema de la tienda de apps de YRust", de: "Problem aus dem YRust App-Store", fr: "Problème depuis la boutique d’applications YRust", tr: "YRust uygulama mağazasından sorun", tw: "來自 YRust 應用程式商店的問題", ko: "YRust 앱 스토어에서 보낸 문제", uk: "Проблема з магазину застосунків YRust");
+            let url = store::issue_url("yogeshhtr/YRust", title, &body);
             let _ = store::open_in_browser(&url);
         }
         _ => {}
@@ -279,7 +279,7 @@ unsafe fn paint(h: HWND) {
     fill(dc, 0, 0, rc.right, rc.bottom, bg);
     fill(dc, 0, 0, rc.right, p(TITLE_H), HEAD);
     // title
-    draw_text(dc, t!("Магазин приложений WinRust", "WinRust app store", ja: "WinRust アプリストア", pt: "Loja de apps da WinRust", zh: "WinRust 应用商店", cs: "Obchod s aplikacemi WinRust", es: "Tienda de apps de WinRust", de: "WinRust App-Store", fr: "Boutique d’applications WinRust", tr: "WinRust uygulama mağazası", tw: "WinRust 應用程式商店", ko: "WinRust 앱 스토어", uk: "Магазин застосунків WinRust"), p(24), p(12), txt, 14, 700, sc);
+    draw_text(dc, t!("Магазин приложений YRust", "YRust app store", ja: "YRust アプリストア", pt: "Loja de apps da YRust", zh: "YRust 应用商店", cs: "Obchod s aplikacemi YRust", es: "Tienda de apps de YRust", de: "YRust App-Store", fr: "Boutique d’applications YRust", tr: "YRust uygulama mağazası", tw: "YRust 應用程式商店", ko: "YRust 앱 스토어", uk: "Магазин застосунків YRust"), p(24), p(12), txt, 14, 700, sc);
     // search box
     let sb = (p(SIDE), p(62), p(AW - SIDE), p(102));
     let br = CreateSolidBrush(rgb(c_menu_bg())); let rr = RECT { left: sb.0, top: sb.1, right: sb.2, bottom: sb.3 }; FillRect(dc, &rr, br); DeleteObject(br);

@@ -158,7 +158,7 @@ fn paint_card(dc: HDC, r: RECT, c: &Card) {
         draw::fill(dc, &RECT { bottom: r.top + 1, ..r }, p.line);
     }
     draw::icon(dc, px(18), px(16), px(16));
-    draw::text(dc, "WinRust", RECT { left: px(42), top: px(12), right: px(260), bottom: px(36) }, p.dim, &sf, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    draw::text(dc, "YRust", RECT { left: px(42), top: px(12), right: px(260), bottom: px(36) }, p.dim, &sf, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     if c.hover {
         if c.hot == Hot::Close {
             draw::round(dc, &c.geo.close, px(10), anim::mix(back, p.text, 0.1), None);
@@ -439,7 +439,7 @@ fn paint_centre(h: HWND, dc: HDC, r: RECT) {
         let mid = (px(HEAD) + r.bottom) / 2;
         draw::glyph(dc, "\u{EA8F}", RECT { top: mid - px(90), bottom: mid - px(20), ..r }, mix(p.dim, p.bg, 0.3), 32);
         draw::text(dc, t!("Уведомлений нет", "No notifications", tw: "沒有通知", uk: "Сповіщень немає"), RECT { top: mid - px(10), bottom: mid + px(18), ..r }, p.text, &Font::new("Segoe UI", 13, 600), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        let sub = t!("Здесь появятся уведомления WinRust", "WinRust notifications will appear here", tw: "WinRust 通知將會顯示在這裡", uk: "Тут з'являться сповіщення WinRust");
+        let sub = t!("Здесь появятся уведомления YRust", "YRust notifications will appear here", tw: "YRust 通知將會顯示在這裡", uk: "Тут з'являться сповіщення YRust");
         draw::text(dc, sub, RECT { top: mid + px(20), bottom: mid + px(44), ..r }, p.dim, &ui, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
 }

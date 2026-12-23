@@ -5,9 +5,9 @@ $dir = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
 $script = Join-Path $PSScriptRoot '..\src\install\wintools-link.ps1'
 $exe = Join-Path $dir 'wintools.exe'
 $names = @(
-    'WinRust Notepad', 'WinRust 記事本', 'Блокнот WinRust', 'WinRust メモ帳',
-    'WinRust Bloco de Notas', 'WinRust 记事本', 'WinRust Poznámkový blok', 'WinRust Bloc de notas',
-    'WinRust Editor', 'WinRust Bloc-notes', 'WinRust Not Defteri', 'WinRust 메모장', 'WinRust Блокнот'
+    'YRust Notepad', 'YRust 記事本', 'Блокнот YRust', 'YRust メモ帳',
+    'YRust Bloco de Notas', 'YRust 记事本', 'YRust Poznámkový blok', 'YRust Bloc de notas',
+    'YRust Editor', 'YRust Bloc-notes', 'YRust Not Defteri', 'YRust 메모장', 'YRust Блокнот'
 ) | ForEach-Object { Join-Path $dir "$_.lnk" }
 $stage = Join-Path $dir 'fixture.lnk'
 $sh = New-Object -ComObject WScript.Shell

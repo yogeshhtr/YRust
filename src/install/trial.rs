@@ -5,7 +5,7 @@ use crate::*;
 
 
 fn title() -> &'static str {
-    t!("WinRust: пробный режим", "WinRust trial", ja: "WinRust: 試用", pt: "WinRust: teste", zh: "WinRust 试用", es: "Prueba de WinRust", de: "WinRust-Test", fr: "Essai WinRust", tr: "WinRust deneme sürümü", tw: "WinRust 試用", uk: "WinRust: пробний режим")
+    t!("YRust: пробный режим", "YRust trial", ja: "YRust: 試用", pt: "YRust: teste", zh: "YRust 试用", es: "Prueba de YRust", de: "YRust-Test", fr: "Essai YRust", tr: "YRust deneme sürümü", tw: "YRust 試用", uk: "YRust: пробний режим")
 }
 
 pub(crate) fn trial(minutes: u64) -> Result<String, String> {
@@ -20,11 +20,11 @@ pub(crate) fn trial(minutes: u64) -> Result<String, String> {
         }
         log(&format!("trial: {minutes} min"));
         let text = tf!(
-            "WinRust запущен на пробу на {minutes} мин: панель, «Пуск», быстрые настройки.\n\nНажмите ОК, чтобы закончить раньше. Потом панель закроется, а панель задач Windows вернётся.",
-            "WinRust is running as a trial for {minutes} min: the bar, Start, quick settings.\n\nPress OK to end it sooner. Then the bar closes and the Windows taskbar comes back.",
-            ja: "WinRust を {minutes} 分間試用中です: バー、スタート、クイック設定。\n\n早く終えるには OK を押してください。その後バーが閉じ、Windows のタスクバーが戻ります。",
-            pt: "A WinRust está em teste por {minutes} min: a barra, o Iniciar, as configurações rápidas.\n\nPressione OK para terminar antes. Depois a barra fecha e a barra de tarefas do Windows volta.",
-            zh: "WinRust 正在试用 {minutes} 分钟：任务栏、开始菜单、快速设置。\n\n按“确定”可提前结束。之后 WinRust 任务栏会关闭，Windows 任务栏会恢复。", es: "WinRust se está ejecutando como prueba durante {minutes} min: la barra, Inicio y la configuración rápida.\n\nPulsa Aceptar para terminarla antes. Entonces la barra se cierra y vuelve la barra de tareas de Windows.", de: "WinRust läuft {minutes} Min. im Testmodus: Leiste, Start, Schnelleinstellungen.\n\nKlicken Sie auf OK, um früher zu beenden. Danach schließt sich die Leiste, und die Windows-Taskleiste kehrt zurück.", fr: "WinRust fonctionne en mode d’essai pendant {minutes} min : barre, menu Démarrer et paramètres rapides.\n\nAppuyez sur OK pour mettre fin à l’essai plus tôt. La barre se fermera et la barre des tâches Windows réapparaîtra.", tr: "WinRust {minutes} dakika deneme modunda çalışıyor: çubuk, Başlat ve hızlı ayarlar.\n\nDaha erken bitirmek için Tamam'a bas. Çubuk kapanınca Windows görev çubuğu geri gelecek.", tw: "WinRust 正在試用 {minutes} 分鐘：工作列、「開始」功能表與快速設定。\n\n按「確定」可提前結束。結束後 WinRust 工作列將會關閉，並恢復原本的 Windows 工作列。", uk: "WinRust запущено у пробному режимі на {minutes} хв: панель, «Пуск», швидкі налаштування.\n\nНатисніть ОК, щоб завершити раніше. Потім панель закриється, а панель завдань Windows повернеться."
+            "YRust запущен на пробу на {minutes} мин: панель, «Пуск», быстрые настройки.\n\nНажмите ОК, чтобы закончить раньше. Потом панель закроется, а панель задач Windows вернётся.",
+            "YRust is running as a trial for {minutes} min: the bar, Start, quick settings.\n\nPress OK to end it sooner. Then the bar closes and the Windows taskbar comes back.",
+            ja: "YRust を {minutes} 分間試用中です: バー、スタート、クイック設定。\n\n早く終えるには OK を押してください。その後バーが閉じ、Windows のタスクバーが戻ります。",
+            pt: "A YRust está em teste por {minutes} min: a barra, o Iniciar, as configurações rápidas.\n\nPressione OK para terminar antes. Depois a barra fecha e a barra de tarefas do Windows volta.",
+            zh: "YRust 正在试用 {minutes} 分钟：任务栏、开始菜单、快速设置。\n\n按“确定”可提前结束。之后 YRust 任务栏会关闭，Windows 任务栏会恢复。", es: "YRust se está ejecutando como prueba durante {minutes} min: la barra, Inicio y la configuración rápida.\n\nPulsa Aceptar para terminarla antes. Entonces la barra se cierra y vuelve la barra de tareas de Windows.", de: "YRust läuft {minutes} Min. im Testmodus: Leiste, Start, Schnelleinstellungen.\n\nKlicken Sie auf OK, um früher zu beenden. Danach schließt sich die Leiste, und die Windows-Taskleiste kehrt zurück.", fr: "YRust fonctionne en mode d’essai pendant {minutes} min : barre, menu Démarrer et paramètres rapides.\n\nAppuyez sur OK pour mettre fin à l’essai plus tôt. La barre se fermera et la barre des tâches Windows réapparaîtra.", tr: "YRust {minutes} dakika deneme modunda çalışıyor: çubuk, Başlat ve hızlı ayarlar.\n\nDaha erken bitirmek için Tamam'a bas. Çubuk kapanınca Windows görev çubuğu geri gelecek.", tw: "YRust 正在試用 {minutes} 分鐘：工作列、「開始」功能表與快速設定。\n\n按「確定」可提前結束。結束後 YRust 工作列將會關閉，並恢復原本的 Windows 工作列。", uk: "YRust запущено у пробному режимі на {minutes} хв: панель, «Пуск», швидкі налаштування.\n\nНатисніть ОК, щоб завершити раніше. Потім панель закриється, а панель завдань Windows повернеться."
         );
         wait_for_end(&text, minutes);
         let _ = run("taskkill", &["/f", "/im", "topbar.exe"]);

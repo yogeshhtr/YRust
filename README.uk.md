@@ -1,6 +1,8 @@
 <p align="center"><img src="assets/logo.svg" alt="WinRust" width="120"></p>
 
-<h1 align="center">WinRust</h1>
+<h1 align="center">YRust</h1>
+
+<p align="center"><b>YRust is a fork of <a href="https://github.com/HuhDept/WinRust">WinRust</a>.</b> The download links and badges below belong to the original project.</p>
 
 <p align="center"><b>Ваша Windows без зайвого.</b><br>Панель завдань, Провідник, пошук файлів і Диспетчер завдань, переписані на Rust: нативно, компактно та швидко.</p>
 

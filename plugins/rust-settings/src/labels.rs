@@ -216,11 +216,11 @@ pub(super) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
                     unsafe { refresh_page(hwnd) };
                     note(if written {
                         t!(
-                            "Язык изменён во всех программах WinRust.",
-                            "Language changed in every WinRust program.",
-                            ja: "すべての WinRust プログラムの言語を変更しました。",
-                            pt: "Idioma alterado em todos os programas da WinRust.",
-                            zh: "所有 WinRust 程序的语言都已切换。", es: "Idioma cambiado en todos los programas de WinRust.", de: "Die Sprache wurde in allen WinRust-Programmen geändert.", fr: "La langue a été changée dans tous les programmes WinRust.", tr: "Dil bütün WinRust programlarında değiştirildi.", tw: "所有 WinRust 程式的語言均已切換。", ko: "모든 WinRust 프로그램의 언어가 변경되었습니다.", uk: "Мову змінено в усіх програмах WinRust."
+                            "Язык изменён во всех программах YRust.",
+                            "Language changed in every YRust program.",
+                            ja: "すべての YRust プログラムの言語を変更しました。",
+                            pt: "Idioma alterado em todos os programas da YRust.",
+                            zh: "所有 YRust 程序的语言都已切换。", es: "Idioma cambiado en todos los programas de YRust.", de: "Die Sprache wurde in allen YRust-Programmen geändert.", fr: "La langue a été changée dans tous les programmes YRust.", tr: "Dil bütün YRust programlarında değiştirildi.", tw: "所有 YRust 程式的語言均已切換。", ko: "모든 YRust 프로그램의 언어가 변경되었습니다.", uk: "Мову змінено в усіх програмах YRust."
                         )
                     } else {
                         t!(

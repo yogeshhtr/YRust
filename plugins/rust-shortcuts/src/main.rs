@@ -92,7 +92,7 @@ fn main() {
             ..zeroed()
         };
         RegisterClassW(&wc);
-        let title = wide(t!("Горячие клавиши WinRust", "WinRust Shortcuts", ja: "WinRust ショートカット", pt: "Atalhos da WinRust", zh: "WinRust 快捷键设置", tw: "WinRust 快速鍵", uk: "Гарячі клавіші WinRust"));
+        let title = wide(t!("Горячие клавиши YRust", "YRust Shortcuts", ja: "YRust ショートカット", pt: "Atalhos da YRust", zh: "YRust 快捷键设置", tw: "YRust 快速鍵", uk: "Гарячі клавіші YRust"));
         let hwnd = CreateWindowExW(
             0,
             cls.as_ptr(),

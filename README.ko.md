@@ -1,6 +1,8 @@
 <p align="center"><img src="assets/logo.svg" alt="WinRust" width="120"></p>
 
-<h1 align="center">WinRust</h1>
+<h1 align="center">YRust</h1>
+
+<p align="center"><b>YRust is a fork of <a href="https://github.com/HuhDept/WinRust">WinRust</a>.</b> The download links and badges below belong to the original project.</p>
 
 <p align="center"><b>Windows를 더 가볍게.</b><br>작업 표시줄, 파일 탐색기, 파일 검색, 작업 관리자를 Rust로 다시 만들었습니다. Windows 네이티브 방식으로 작고 빠르게 동작합니다.</p>
 

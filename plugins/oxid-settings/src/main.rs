@@ -333,7 +333,7 @@ impl Glass {
                 ui.space(8.0);
             }
             ui.heading("Oxid");
-            ui.secondary(t!("Liquid Glass для WinRust", "Liquid Glass for WinRust", tw: "適用於 WinRust 的液態玻璃", uk: "Liquid Glass для WinRust"));
+            ui.secondary(t!("Liquid Glass для YRust", "Liquid Glass for YRust", tw: "適用於 YRust 的液態玻璃", uk: "Liquid Glass для YRust"));
             ui.space(14.0);
             nav_list(ui, &mut self.page, &[(Icon::Drop, t!("Оформление", "Appearance", tw: "外觀", uk: "Оформлення")), (Icon::Grid, t!("Док", "Dock", tw: "Dock", uk: "Док")), (Icon::Home, t!("Пуск и часы", "Start & Clock", tw: "開始與時鐘", uk: "Пуск і годинник"))]);
             ui.space(10.0);
@@ -410,9 +410,9 @@ impl Glass {
                         if font == 3 {
                             let name = st::custom_ui_font().unwrap_or_default();
                             if name.is_empty() {
-                                ui.caption(t!("Выберите шрифт в настройках WinRust (Персонализация → Оформление).", "Choose a custom font in WinRust Settings (Personalization → Appearance).", tw: "請在 WinRust 設定（個人化 → 外觀）中選擇自訂字型。", uk: "Виберіть шрифт у налаштуваннях WinRust (Персоналізація → Оформлення)."));
+                                ui.caption(t!("Выберите шрифт в настройках YRust (Персонализация → Оформление).", "Choose a custom font in YRust Settings (Personalization → Appearance).", tw: "請在 YRust 設定（個人化 → 外觀）中選擇自訂字型。", uk: "Виберіть шрифт у налаштуваннях YRust (Персоналізація → Оформлення)."));
                             } else {
-                                let note = format!("{}: {name}", t!("Выбрано в настройках WinRust", "Selected in WinRust Settings", tw: "已於 WinRust 設定中選取", uk: "Вибрано в налаштуваннях WinRust"));
+                                let note = format!("{}: {name}", t!("Выбрано в настройках YRust", "Selected in YRust Settings", tw: "已於 YRust 設定中選取", uk: "Вибрано в налаштуваннях YRust"));
                                 ui.caption(&note);
                             }
                         } else {
@@ -515,7 +515,7 @@ impl Glass {
                         SettingsRow::new(t!("Магазин модов", "Mod store", tw: "模組商店", uk: "Магазин модів")).icon(Icon::Download, Color::PURPLE).show(ui, |ui| {
                             ui.add(Toggle::new(&mut cfg.store));
                         });
-                        ui.caption(t!("Строка магазина модов WinRust вверху меню Пуск. Требует поиск WinRust.", "A row for WinRust's mod store at the top of Start. It needs WinRust's search.", tw: "在「開始」頂端顯示 WinRust 模組商店列。需搭配 WinRust 搜尋使用。", uk: "Рядок крамниці модів WinRust угорі меню «Пуск». Потребує пошуку WinRust."));
+                        ui.caption(t!("Строка магазина модов YRust вверху меню Пуск. Требует поиск YRust.", "A row for YRust's mod store at the top of Start. It needs YRust's search.", tw: "在「開始」頂端顯示 YRust 模組商店列。需搭配 YRust 搜尋使用。", uk: "Рядок крамниці модів YRust угорі меню «Пуск». Потребує пошуку YRust."));
                     });
                     section(ui, t!("Боковой список", "Side list", tw: "側邊清單", uk: "Бічний список"), |ui| {
                         ui.spacing = 4.0;

@@ -120,13 +120,13 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
             let title = get_edit(EDIT_TITLE.load(std::sync::atomic::Ordering::Relaxed) as HWND);
             let desc = get_edit(EDIT_DESC.load(std::sync::atomic::Ordering::Relaxed) as HWND);
             if typ == 3 {
-                let _ = winrust_common::store::open_in_browser(&winrust_common::store::advisory_url("HuhDept/WinRust"));
+                let _ = winrust_common::store::open_in_browser(&winrust_common::store::advisory_url("yogeshhtr/YRust"));
                 let _ = DestroyWindow(h); return;
             }
             let version = winrust_common::install::installed_version().unwrap_or_else(|| "unknown".to_string());
             let body = winrust_common::store::issue_tool_body(kind, &desc, &version, winrust_common::windows_build(), None);
-            let t = if title.is_empty() { tf!("{kind}: сообщение из WinRust", "{kind} from WinRust", ja: "WinRust からの {kind}", pt: "{kind} da WinRust", zh: "来自 WinRust 的{kind}", cs: "{kind} z WinRust", es: "{kind} de WinRust", de: "{kind} aus WinRust", fr: "{kind} depuis WinRust", tr: "WinRust’tan {kind}", tw: "來自 WinRust 的{kind}", ko: "WinRust에서 보낸 {kind}", uk: "{kind} з WinRust") } else { title };
-            let url = winrust_common::store::issue_url("HuhDept/WinRust", &t, &body);
+            let t = if title.is_empty() { tf!("{kind}: сообщение из YRust", "{kind} from YRust", ja: "YRust からの {kind}", pt: "{kind} da YRust", zh: "来自 YRust 的{kind}", cs: "{kind} z YRust", es: "{kind} de YRust", de: "{kind} aus YRust", fr: "{kind} depuis YRust", tr: "YRust’tan {kind}", tw: "來自 YRust 的{kind}", ko: "YRust에서 보낸 {kind}", uk: "{kind} з YRust") } else { title };
+            let url = winrust_common::store::issue_url("yogeshhtr/YRust", &t, &body);
             let _ = winrust_common::store::open_in_browser(&url);
             let _ = DestroyWindow(h);
         }
@@ -177,7 +177,7 @@ unsafe fn paint(h: HWND) {
     let sb = (p(24), p(370), p(160), p(402));
     let br = CreateSolidBrush(rgb(acc)); let rr = RECT { left: sb.0, top: sb.1, right: sb.2, bottom: sb.3 }; FillRect(dc, &rr, br); DeleteObject(br);
     draw_text(dc, t!("Отправить", "Submit", ja: "送信", pt: "Enviar", zh: "提交", cs: "Odeslat", es: "Enviar", de: "Absenden", fr: "Envoyer", tr: "Gönder", tw: "送出", ko: "제출", uk: "Надіслати"), sb.0 + p(8), sb.1 + p(6), bg, 12, 700, sc);
-    draw_text(dc, t!("Откроет GitHub в браузере. WinRust ничего не публикует за вас.", "Opens GitHub in your browser. WinRust never posts for you.", ja: "ブラウザーで GitHub を開きます。WinRust が代わりに投稿することはありません。", pt: "Abre o GitHub no navegador. A WinRust nunca publica por você.", zh: "在浏览器中打开 GitHub。WinRust 不会代你发布。", cs: "Otevře GitHub v prohlížeči. WinRust za vás nic nezveřejňuje.", es: "Abre GitHub en tu navegador. WinRust nunca publica por ti.", de: "Öffnet GitHub im Browser. WinRust veröffentlicht nie für dich.", fr: "Ouvre GitHub dans votre navigateur. WinRust ne publie jamais à votre place.", tr: "GitHub’ı tarayıcınızda açar. WinRust sizin adınıza hiçbir şey yayınlamaz.", tw: "在瀏覽器中開啟 GitHub。WinRust 不會代你發布。", ko: "브라우저에서 GitHub를 엽니다. WinRust는 대신 게시하지 않습니다.", uk: "Відкриє GitHub у браузері. WinRust ніколи не публікує за вас."), p(24), p(410), dim, 10, 400, sc);
+    draw_text(dc, t!("Откроет GitHub в браузере. YRust ничего не публикует за вас.", "Opens GitHub in your browser. YRust never posts for you.", ja: "ブラウザーで GitHub を開きます。YRust が代わりに投稿することはありません。", pt: "Abre o GitHub no navegador. A YRust nunca publica por você.", zh: "在浏览器中打开 GitHub。YRust 不会代你发布。", cs: "Otevře GitHub v prohlížeči. YRust za vás nic nezveřejňuje.", es: "Abre GitHub en tu navegador. YRust nunca publica por ti.", de: "Öffnet GitHub im Browser. YRust veröffentlicht nie für dich.", fr: "Ouvre GitHub dans votre navigateur. YRust ne publie jamais à votre place.", tr: "GitHub’ı tarayıcınızda açar. YRust sizin adınıza hiçbir şey yayınlamaz.", tw: "在瀏覽器中開啟 GitHub。YRust 不會代你發布。", ko: "브라우저에서 GitHub를 엽니다. YRust는 대신 게시하지 않습니다.", uk: "Відкриє GitHub у браузері. YRust ніколи не публікує за вас."), p(24), p(410), dim, 10, 400, sc);
     BitBlt(dc0, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, old);
     DeleteObject(bmp);

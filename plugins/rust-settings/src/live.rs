@@ -62,7 +62,7 @@ fn own_dir() -> Option<PathBuf> {
         let p = SHGetKnownFolderPath(&FOLDERID_Videos, KF_FLAG_DEFAULT, None).ok()?;
         let dir = p.to_string().ok().map(PathBuf::from);
         windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as _));
-        Some(dir?.join("WinRust Wallpapers"))
+        Some(dir?.join("YRust Wallpapers"))
     }
 }
 
@@ -288,7 +288,7 @@ pub fn play(video: Option<&str>) -> Result<(), String> {
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("rs-wallpaper.exe");
     if video.is_some() && !exe.is_file() {
-        return Err(t!("Нет rs-wallpaper.exe: переустановите «Параметры» через WinRust", "rs-wallpaper.exe is missing: reinstall Settings with WinRust", ja: "rs-wallpaper.exe がありません。WinRust で設定を再インストールしてください", pt: "Falta rs-wallpaper.exe: reinstale as Configurações pelo WinRust", zh: "缺少 rs-wallpaper.exe：请用 WinRust 重新安装“设置”", es: "Falta rs-wallpaper.exe: reinstala Configuración con WinRust", de: "rs-wallpaper.exe fehlt: Einstellungen mit WinRust neu installieren", fr: "rs-wallpaper.exe est absent : réinstallez Paramètres avec WinRust", tr: "rs-wallpaper.exe yok: Ayarlar’ı WinRust ile yeniden kurun", tw: "缺少 rs-wallpaper.exe：請用 WinRust 重新安裝「設定」", ko: "rs-wallpaper.exe가 없습니다. WinRust로 설정을 다시 설치하세요", uk: "Немає rs-wallpaper.exe: перевстановіть «Параметри» через WinRust").into());
+        return Err(t!("Нет rs-wallpaper.exe: переустановите «Параметры» через YRust", "rs-wallpaper.exe is missing: reinstall Settings with YRust", ja: "rs-wallpaper.exe がありません。YRust で設定を再インストールしてください", pt: "Falta rs-wallpaper.exe: reinstale as Configurações pelo YRust", zh: "缺少 rs-wallpaper.exe：请用 YRust 重新安装“设置”", es: "Falta rs-wallpaper.exe: reinstala Configuración con YRust", de: "rs-wallpaper.exe fehlt: Einstellungen mit YRust neu installieren", fr: "rs-wallpaper.exe est absent : réinstallez Paramètres avec YRust", tr: "rs-wallpaper.exe yok: Ayarlar’ı YRust ile yeniden kurun", tw: "缺少 rs-wallpaper.exe：請用 YRust 重新安裝「設定」", ko: "rs-wallpaper.exe가 없습니다. YRust로 설정을 다시 설치하세요", uk: "Немає rs-wallpaper.exe: перевстановіть «Параметри» через YRust").into());
     }
     let mut live = Live::load();
     live.set_video(screen().as_deref(), video.unwrap_or_default());

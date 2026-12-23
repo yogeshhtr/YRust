@@ -1,6 +1,8 @@
 <p align="center"><img src="assets/logo.svg" alt="WinRust" width="120"></p>
 
-<h1 align="center">WinRust</h1>
+<h1 align="center">YRust</h1>
+
+<p align="center"><b>YRust is a fork of <a href="https://github.com/HuhDept/WinRust">WinRust</a>.</b> The download links and badges below belong to the original project.</p>
 
 <p align="center"><b>Windows を、もっと速く、もっと軽く。</b><br>タスク バー、エクスプローラー、ファイル検索、タスク マネージャーを Rust で再構築。ネイティブで小さく、速い。</p>
 

@@ -506,7 +506,7 @@ pub fn issue_tool_body(kind: &str, description: &str, version: &str, win_build: 
     let _ = writeln!(s, "{description}");
     let _ = writeln!(s);
     let _ = writeln!(s, "---");
-    let _ = writeln!(s, "WinRust: {version}");
+    let _ = writeln!(s, "YRust: {version}");
     let _ = writeln!(s, "Windows build: {win_build}");
     if let Some(l) = logs {
         if !l.trim().is_empty() {
@@ -632,7 +632,7 @@ permissions = ["network"]
     fn issue_tool_body_includes_versions() {
         let b = issue_tool_body("Bug", "it broke", "0.8.8", 22000, Some("log line"));
         assert!(b.contains("Type: Bug"));
-        assert!(b.contains("WinRust: 0.8.8"));
+        assert!(b.contains("YRust: 0.8.8"));
         assert!(b.contains("Windows build: 22000"));
         assert!(b.contains("log line"));
     }

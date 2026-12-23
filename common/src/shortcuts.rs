@@ -369,7 +369,7 @@ pub fn parse_table(text: &str) -> Table {
 /// Commented reference of every shortcut, used when opening `shortcuts.txt` directly in an editor.
 pub fn template_text(t: &Table) -> String {
     let mut out = String::from(
-        "# WinRust keyboard shortcuts\n\
+        "# YRust keyboard shortcuts\n\
          # Remove the leading '#' on a line to set a shortcut, or set it to 'none' to disable.\n\
          # Example: search.open = Ctrl+Space\n",
     );

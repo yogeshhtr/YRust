@@ -272,7 +272,7 @@ unsafe fn paint(hwnd: HWND) {
     FillRect(mem, &RECT { left: 0, top: px(63.0), right: cw, bottom: px(65.0) }, abr);
     DeleteObject(abr);
 
-    let title = if is_demo { "WinRust Updater (Demo)" } else { "WinRust Updater" };
+    let title = if is_demo { "YRust Updater (Demo)" } else { "YRust Updater" };
     draw_txt(mem, title, [24.0, 12.0, UW_W - 24.0, 38.0], 19.0, 600, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
     let ver_line = tf!("Установлена версия {} · Проверка: {}", "Installed {} · Last check: {}", ja: "インストール済み {} · 最終確認: {}", pt: "Instalado {} · Última verificação: {}", zh: "已安装 {} · 上次检查：{}", es: "Instalado {} · Última comprobación: {}", de: "Installiert {} · Letzte Prüfung: {}", fr: "Installé {} · Dernière vérification : {}", tr: "Kurulu {} · Son denetim: {}", tw: "已安裝 {} · 上次檢查：{}", ko: "설치됨 {} · 마지막 확인: {}", uk: "Встановлена версія {} · Перевірка: {}", update::tracked_version(), fmt_age(checked));
     draw_txt(mem, &ver_line, [24.0, 38.0, UW_W - 24.0, 58.0], 12.0, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
@@ -339,7 +339,7 @@ unsafe fn paint(hwnd: HWND) {
     let lb = list_box(prog_active);
     round_box(g, lb, 6.0, PANEL, BORDER);
     if components.is_empty() {
-        draw_txt(mem, t!("Компоненты WinRust не найдены", "No WinRust components installed", ja: "WinRust コンポーネントが見つかりません", pt: "Nenhum componente instalado", zh: "未找到已安装的 WinRust 组件", es: "No hay componentes de WinRust instalados", de: "Keine WinRust-Komponenten installiert", fr: "Aucun composant WinRust installé", tr: "Kurulu WinRust bileşeni yok", tw: "找不到已安裝的 WinRust 元件", ko: "설치된 WinRust 구성 요소가 없습니다", uk: "Компоненти WinRust не знайдено"), [36.0, lb[1] + 10.0, UW_W - 36.0, lb[1] + 38.0], 13.0, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+        draw_txt(mem, t!("Компоненты YRust не найдены", "No YRust components installed", ja: "YRust コンポーネントが見つかりません", pt: "Nenhum componente instalado", zh: "未找到已安装的 YRust 组件", es: "No hay componentes de YRust instalados", de: "Keine YRust-Komponenten installiert", fr: "Aucun composant YRust installé", tr: "Kurulu YRust bileşeni yok", tw: "找不到已安裝的 YRust 元件", ko: "설치된 YRust 구성 요소가 없습니다", uk: "Компоненти YRust не знайдено"), [36.0, lb[1] + 10.0, UW_W - 36.0, lb[1] + 38.0], 13.0, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
     } else {
         let rh = row_h();
         let max_rows = max_visible_rows(prog_active);
@@ -905,7 +905,7 @@ pub(crate) fn run(#[cfg_attr(not(debug_assertions), allow(unused_variables))] de
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
         let mut r = RECT { left: 0, top: 0, right: (UW_W * s) as i32, bottom: (UW_H * s) as i32 };
         AdjustWindowRect(&mut r, style, 0);
-        let hwnd = CreateWindowExW(0, cls.as_ptr(), wide("WinRust Updater").as_ptr(), style | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, null_mut(), null_mut(), hi, null());
+        let hwnd = CreateWindowExW(0, cls.as_ptr(), wide("YRust Updater").as_ptr(), style | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, null_mut(), null_mut(), hi, null());
         winrust_common::icons::apply(hwnd, 1);
         DwmSetWindowAttribute(hwnd, 20, &1i32 as *const i32 as *const _, 4);
         DwmSetWindowAttribute(hwnd, 35, &rgb(24, 24, 24) as *const u32 as *const _, 4);

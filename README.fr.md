@@ -1,6 +1,8 @@
 <p align="center"><img src="assets/logo.svg" alt="WinRust" width="120"></p>
 
-<h1 align="center">WinRust</h1>
+<h1 align="center">YRust</h1>
+
+<p align="center"><b>YRust is a fork of <a href="https://github.com/HuhDept/WinRust">WinRust</a>.</b> The download links and badges below belong to the original project.</p>
 
 <p align="center"><b>Windows, sans le superflu.</b><br>La barre des tâches, l’Explorateur de fichiers, la recherche de fichiers et le Gestionnaire des tâches réécrits en Rust : natifs, compacts et rapides.</p>
 

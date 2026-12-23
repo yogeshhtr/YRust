@@ -73,9 +73,9 @@ fn toast_command() -> String {
 
 fn register_toast() {
     let cmd = toast_command();
-    let _ = run("reg", &["add", AUMID_KEY, "/v", "DisplayName", "/t", "REG_SZ", "/d", "WinRust Updater", "/f"]);
+    let _ = run("reg", &["add", AUMID_KEY, "/v", "DisplayName", "/t", "REG_SZ", "/d", "YRust Updater", "/f"]);
     let _ = run("reg", &["add", AUMID_KEY, "/v", "ShowInSettings", "/t", "REG_DWORD", "/d", "1", "/f"]);
-    let _ = run("reg", &["add", PROTO_KEY, "/ve", "/t", "REG_SZ", "/d", "URL:WinRust Update", "/f"]);
+    let _ = run("reg", &["add", PROTO_KEY, "/ve", "/t", "REG_SZ", "/d", "URL:YRust Update", "/f"]);
     let _ = run("reg", &["add", PROTO_KEY, "/v", "URL Protocol", "/t", "REG_SZ", "/d", "", "/f"]);
     let _ = run("reg", &["add", &format!(r"{PROTO_KEY}\shell\open\command"), "/ve", "/t", "REG_SZ", "/d", &cmd, "/f"]);
 }
@@ -99,33 +99,33 @@ pub(crate) fn unregister_toast() {
 
 fn notify_title(ver: &str) -> String {
     tf!(
-        "Доступно обновление WinRust {ver}",
-        "WinRust {ver} is available",
-        ja: "WinRust {ver} が利用可能です",
-        pt: "WinRust {ver} está disponível",
-        zh: "WinRust {ver} 可用",
-        es: "WinRust {ver} está disponible",
-        de: "WinRust {ver} ist verfügbar",
-        fr: "WinRust {ver} est disponible",
-        tr: "WinRust {ver} kullanılabilir",
-        tw: "WinRust {ver} 已推出",
-        ko: "WinRust {ver} 업데이트 사용 가능", uk: "Доступне оновлення WinRust {ver}"
+        "Доступно обновление YRust {ver}",
+        "YRust {ver} is available",
+        ja: "YRust {ver} が利用可能です",
+        pt: "YRust {ver} está disponível",
+        zh: "YRust {ver} 可用",
+        es: "YRust {ver} está disponible",
+        de: "YRust {ver} ist verfügbar",
+        fr: "YRust {ver} est disponible",
+        tr: "YRust {ver} kullanılabilir",
+        tw: "YRust {ver} 已推出",
+        ko: "YRust {ver} 업데이트 사용 가능", uk: "Доступне оновлення YRust {ver}"
     )
 }
 
 fn notify_body() -> &'static str {
     t!(
         "Нажмите «Обновить», чтобы обновить установленные компоненты.",
-        "Update your installed WinRust components when you're ready.",
+        "Update your installed YRust components when you're ready.",
         ja: "準備ができたらインストール済みコンポーネントを更新できます。",
-        pt: "Atualize seus componentes instalados do WinRust quando quiser.",
-        zh: "随时更新已安装的 WinRust 组件。",
-        es: "Actualiza los componentes instalados de WinRust cuando quieras.",
-        de: "Aktualisiere deine installierten WinRust-Komponenten, wenn du bereit bist.",
-        fr: "Mettez à jour vos composants WinRust installés quand vous êtes prêt.",
-        tr: "Hazır olduğunuzda kurulu WinRust bileşenlerini güncelleyin.",
-        tw: "準備好後即可更新已安裝的 WinRust 元件。",
-        ko: "준비가 되면 설치된 WinRust 구성 요소를 업데이트하세요.", uk: "Натисніть «Оновити», щоб оновити встановлені компоненти."
+        pt: "Atualize seus componentes instalados do YRust quando quiser.",
+        zh: "随时更新已安装的 YRust 组件。",
+        es: "Actualiza los componentes instalados de YRust cuando quieras.",
+        de: "Aktualisiere deine installierten YRust-Komponenten, wenn du bereit bist.",
+        fr: "Mettez à jour vos composants YRust installés quand vous êtes prêt.",
+        tr: "Hazır olduğunuzda kurulu YRust bileşenlerini güncelleyin.",
+        tw: "準備好後即可更新已安裝的 YRust 元件。",
+        ko: "준비가 되면 설치된 YRust 구성 요소를 업데이트하세요.", uk: "Натисніть «Оновити», щоб оновити встановлені компоненти."
     )
 }
 
@@ -342,7 +342,7 @@ fn show_custom_popup(version: &str) {
             }
         }
         let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        let hwnd = CreateWindowExW(ex, cls.as_ptr(), wide("WinRust Update").as_ptr(), WS_POPUP | WS_VISIBLE, x, y, w, h, null_mut(), null_mut(), hi, null());
+        let hwnd = CreateWindowExW(ex, cls.as_ptr(), wide("YRust Update").as_ptr(), WS_POPUP | WS_VISIBLE, x, y, w, h, null_mut(), null_mut(), hi, null());
         let corner: i32 = 2; // DWMWCP_ROUND on Win11 (harmlessly ignored on Win10)
         DwmSetWindowAttribute(hwnd, 33, (&corner as *const i32).cast(), 4);
         SetTimer(hwnd, TIMER_DISMISS, 20_000, None);

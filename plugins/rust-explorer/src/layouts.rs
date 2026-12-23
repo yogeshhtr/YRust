@@ -299,7 +299,7 @@ impl Menu {
             Err(e) => report(h, e),
             Ok(()) if id == SAVE => unsafe {
                 MessageBoxW(h, w(t!("Расположение значков сохранено.", "Icon layout saved.", tw: "已儲存圖示配置。", zh: "图标布局已保存。", uk: "Розташування значків збережено.")).as_ptr(),
-                    w("WinRust Explorer").as_ptr(), MB_OK | MB_ICONINFORMATION);
+                    w("YRust Explorer").as_ptr(), MB_OK | MB_ICONINFORMATION);
             },
             Ok(()) => {
                 desk::relayout(list);

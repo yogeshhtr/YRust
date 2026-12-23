@@ -45,7 +45,7 @@ impl Prompt {
         let height = row + px(64);
         let x = self.work.left + (self.work.right - self.work.left - w) / 2;
         let y = self.work.top + (self.work.bottom - self.work.top - height) / 2;
-        SetWindowTextW(h, wide(&format!("WinRust — {}", power_question(self.action))).as_ptr());
+        SetWindowTextW(h, wide(&format!("YRust — {}", power_question(self.action))).as_ptr());
         if title_h == 0 || SetWindowPos(h, HWND_TOPMOST, x, y, w, height, SWP_NOACTIVATE) == 0 {
             return false;
         }
@@ -85,7 +85,7 @@ impl Prompt {
         self.label(dc, fly::power_face(self.action).0, badge, mix(tint, pal().text, 0.18),
             (i18n::style::icon_face(), 26, 400), DT_SINGLELINE | DT_VCENTER | DT_CENTER);
         let brand = RECT { left: px(92), top: px(22), right: r.right, bottom: px(42) };
-        self.label(dc, "WinRust", brand, pal().dim, (ui_face(), 13, 600), DT_SINGLELINE | DT_VCENTER);
+        self.label(dc, "YRust", brand, pal().dim, (ui_face(), 13, 600), DT_SINGLELINE | DT_VCENTER);
         self.question(dc, r.right, false);
         EndPaint(h, &ps);
     }

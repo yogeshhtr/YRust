@@ -142,7 +142,7 @@ const ON_ACCENT: u32 = rgb(12, 12, 12); // text and ticks on the accent colour
 thread_local! {
     static PAGE: Cell<u8> = const { Cell::new(0) }; // 0 options, 1 components, 2 working, 3 done
     static INSTALL_MODE: Cell<usize> = const { Cell::new(ID_RECOMMENDED) };
-    static REMOVING_ALL: Cell<bool> = const { Cell::new(false) }; // the job is "remove WinRust"
+    static REMOVING_ALL: Cell<bool> = const { Cell::new(false) }; // the job is "remove YRust"
     static UPD_ONLY: Cell<bool> = const { Cell::new(false) }; // the custom page picks components to update, nothing is added or removed (#539)
 }
 /// Ticks of the "update selected" mode, apart from SELECTED: leaving the mode keeps the install / remove choice as it was.
@@ -473,8 +473,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let mark = [PAD - 6.0, 19.0, PAD + 20.0, 45.0];
     ui.round(mark, 3.0, ACCENT, ACCENT);
     ui.text("W", mark, 16.0, 800, ON_ACCENT, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    ui.text("WinRust", [PAD + 32.0, 0.0, X1, HEAD_H], 20.0, 700, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-    let tw = ui.width("WinRust", 20.0, 700);
+    ui.text("YRust", [PAD + 32.0, 0.0, X1, HEAD_H], 20.0, 700, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    let tw = ui.width("YRust", 20.0, 700);
     ui.text(t!("Установка", "Setup", ja: "セットアップ", pt: "Instalação", zh: "安装程序", es: "Instalación", fr: "Installation", tr: "Kurulum", tw: "安裝程式", ko: "설치", uk: "Установлення"), [PAD + 40.0 + tw, 0.0, X1 - 140.0, HEAD_H], 16.0, 300, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
     let lb = lang_box(w);
     let open = LANG_OPEN.get().is_some();
@@ -523,7 +523,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     match page {
         0 => {
             let sub = if n_inst == 0 {
-                t!("Выберите, как установить WinRust.", "Choose how to install WinRust.", ja: "WinRust のインストール方法を選んでください。", pt: "Escolha como instalar a WinRust.", zh: "请选择 WinRust 的安装方式。", es: "Elige cómo instalar WinRust.", de: "Wählen Sie, wie WinRust installiert werden soll.", fr: "Choisissez comment installer WinRust.", tr: "WinRust'u nasıl kuralım? Direksiyon sende.", tw: "請選擇 WinRust 的安裝方式。", ko: "WinRust 설치 방법을 선택하세요.", uk: "Виберіть, як установити WinRust.").to_string()
+                t!("Выберите, как установить YRust.", "Choose how to install YRust.", ja: "YRust のインストール方法を選んでください。", pt: "Escolha como instalar a YRust.", zh: "请选择 YRust 的安装方式。", es: "Elige cómo instalar YRust.", de: "Wählen Sie, wie YRust installiert werden soll.", fr: "Choisissez comment installer YRust.", tr: "YRust'u nasıl kuralım? Direksiyon sende.", tw: "請選擇 YRust 的安裝方式。", ko: "YRust 설치 방법을 선택하세요.", uk: "Виберіть, як установити YRust.").to_string()
             } else {
                 tf!("Установлено компонентов: {}. Выберите, что сделать.", "{} components installed. Choose what to do.", ja: "インストール済みのコンポーネント: {} 個。操作を選んでください。", pt: "{} componentes instalados. Escolha o que fazer.", zh: "已安装 {} 个组件。请选择要执行的操作。", es: "{} componentes instalados. Elige qué hacer.", de: "{} Komponenten installiert. Wählen Sie, was Sie tun möchten.", fr: "{} composants installés. Choisissez l’action à effectuer.", tr: "{} bileşen yüklü. Şimdi ne yapalım?", tw: "已安裝 {} 個元件。請選擇要執行的動作。", uk: "Установлено компонентів: {}. Виберіть, що робити.", n_inst)
             };
@@ -569,7 +569,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             }
             if n_inst > 0 {
                 let rb = rollback_box(w);
-                ui.text(t!("Удалить WinRust", "Remove WinRust", ja: "WinRust を削除", pt: "Remover a WinRust", zh: "移除 WinRust", es: "Quitar WinRust", de: "WinRust entfernen", fr: "Désinstaller WinRust", tr: "WinRust'u kaldır", tw: "移除 WinRust", ko: "WinRust 제거", uk: "Видалити WinRust"), rb, 13.0, 400, if hot(ID_ROLLBACK) { lerp(BAD, TEXT, 0.3) } else { BAD }, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+                ui.text(t!("Удалить YRust", "Remove YRust", ja: "YRust を削除", pt: "Remover a YRust", zh: "移除 YRust", es: "Quitar YRust", de: "YRust entfernen", fr: "Désinstaller YRust", tr: "YRust'u kaldır", tw: "移除 YRust", ko: "YRust 제거", uk: "Видалити YRust"), rb, 13.0, 400, if hot(ID_ROLLBACK) { lerp(BAD, TEXT, 0.3) } else { BAD }, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
                 if winrust_common::shortcuts::tool_exe().is_some() {
                     ui.text(t!("Горячие клавиши…", "Shortcuts…", ja: "ショートカット…", pt: "Atalhos…", zh: "快捷键设置…", tw: "快速鍵…", uk: "Гарячі клавіші…"), shortcuts_box(), 13.0, 600, if hot(ID_SHORTCUTS) { TEXT } else { ACCENT }, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
                 }
@@ -669,7 +669,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             let all = REMOVING_ALL.get();
             title(
                 &ui,
-                if all { t!("Удаление WinRust", "Removing WinRust", ja: "WinRust を削除しています", pt: "Removendo a WinRust", zh: "正在移除 WinRust", es: "Quitando WinRust", de: "WinRust wird entfernt", fr: "Désinstallation de WinRust", tr: "WinRust kaldırılıyor", tw: "正在移除 WinRust", uk: "Видалення WinRust") } else { t!("Установка WinRust", "Installing WinRust", ja: "WinRust をインストールしています", pt: "Instalando a WinRust", zh: "正在安装 WinRust", es: "Instalando WinRust", de: "WinRust wird installiert", fr: "Installation de WinRust", tr: "WinRust yükleniyor", tw: "正在安裝 WinRust", uk: "Установлення WinRust") },
+                if all { t!("Удаление YRust", "Removing YRust", ja: "YRust を削除しています", pt: "Removendo a YRust", zh: "正在移除 YRust", es: "Quitando YRust", de: "YRust wird entfernt", fr: "Désinstallation de YRust", tr: "YRust kaldırılıyor", tw: "正在移除 YRust", uk: "Видалення YRust") } else { t!("Установка YRust", "Installing YRust", ja: "YRust をインストールしています", pt: "Instalando a YRust", zh: "正在安装 YRust", es: "Instalando YRust", de: "YRust wird installiert", fr: "Installation de YRust", tr: "YRust yükleniyor", tw: "正在安裝 YRust", uk: "Установлення YRust") },
                 t!("Не закрывайте окно до конца. Экран может мигнуть, пока меняются части Windows.", "Keep the window open until it finishes. The screen may flicker while Windows parts are swapped.", ja: "完了するまでウィンドウを閉じないでください。Windows の部品を入れ替える間、画面がちらつくことがあります。", pt: "Mantenha a janela aberta até terminar. A tela pode piscar enquanto partes do Windows são trocadas.", zh: "完成之前请不要关闭窗口。替换 Windows 部件时屏幕可能会闪烁。", es: "Deja la ventana abierta hasta que termine. La pantalla puede parpadear mientras se cambian partes de Windows.", de: "Lassen Sie das Fenster geöffnet, bis der Vorgang abgeschlossen ist. Der Bildschirm kann flackern, während Windows-Teile ausgetauscht werden.", fr: "Gardez cette fenêtre ouverte jusqu’à la fin. L’écran peut clignoter pendant le remplacement des composants Windows.", tr: "İşlem bitene kadar pencereyi açık tut. Windows bileşenleri değişirken ekran titreyebilir.", tw: "完成前請勿關閉此視窗。取代 Windows 元件時，螢幕可能會閃爍。", uk: "Не закривайте вікно до завершення. Екран може блимнути, поки замінюються компоненти Windows."),
             );
             let steps = STEPS.lock().unwrap().clone();
@@ -719,8 +719,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             ui.round(c, 22.0, col, col);
             ui.text_in(if ok { "\u{E73E}" } else { "\u{E711}" }, c, 18.0, 700, ON_ACCENT, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
             let head = match (ok, all) {
-                (true, true) => t!("WinRust удалён", "WinRust has been removed", ja: "WinRust を削除しました", pt: "A WinRust foi removida", zh: "WinRust 已移除", es: "WinRust se ha quitado", de: "WinRust wurde entfernt", fr: "WinRust a été désinstallé", tr: "WinRust kaldırıldı", tw: "WinRust 已移除", uk: "WinRust видалено"),
-                (true, false) => t!("Установка WinRust завершена", "WinRust setup has finished", ja: "WinRust のセットアップが完了しました", pt: "A instalação da WinRust terminou", zh: "WinRust 安装已完成", es: "La instalación de WinRust ha terminado", de: "Das WinRust-Setup ist abgeschlossen", fr: "L’installation de WinRust est terminée", tr: "WinRust kurulumu tamamlandı", tw: "WinRust 安裝已完成", uk: "Установлення WinRust завершено"),
+                (true, true) => t!("YRust удалён", "YRust has been removed", ja: "YRust を削除しました", pt: "A YRust foi removida", zh: "YRust 已移除", es: "YRust se ha quitado", de: "YRust wurde entfernt", fr: "YRust a été désinstallé", tr: "YRust kaldırıldı", tw: "YRust 已移除", uk: "YRust видалено"),
+                (true, false) => t!("Установка YRust завершена", "YRust setup has finished", ja: "YRust のセットアップが完了しました", pt: "A instalação da YRust terminou", zh: "YRust 安装已完成", es: "La instalación de YRust ha terminado", de: "Das YRust-Setup ist abgeschlossen", fr: "L’installation de YRust est terminée", tr: "YRust kurulumu tamamlandı", tw: "YRust 安裝已完成", uk: "Установлення YRust завершено"),
                 (false, _) => t!("Готово, но не всё получилось", "Finished, but not everything worked", ja: "完了しましたが、一部失敗しました", pt: "Concluído, mas nem tudo funcionou", zh: "已完成，但有部分失败", es: "Terminó, pero no todo funcionó", de: "Abgeschlossen, aber nicht alles hat funktioniert", fr: "Terminé, mais certaines opérations ont échoué", tr: "Bitti ama bazı şeyler yolunda gitmedi", tw: "已完成，但部分項目發生問題", uk: "Завершено, але не все вдалося"),
             };
             ui.text(head, [c[2] + 16.0, 92.0, X1, 118.0], 21.0, 600, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
@@ -752,7 +752,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             }
             ui.text(&msg, [X0, NOTE_Y, X1, FOOT_Y - 8.0], 12.0, 400, if ok { DIM } else { BAD }, DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
             if show_default_link() {
-                ui.text(t!("Сделать Блокнот WinRust программой по умолчанию…", "Make WinRust Notepad the default app…", ja: "WinRust メモ帳を既定のアプリにする…", pt: "Definir o Bloco de Notas WinRust como padrão…", zh: "将 WinRust 记事本设为默认应用…", es: "Hacer de WinRust Bloc de notas la app predeterminada…", de: "WinRust Editor als Standard-App festlegen…", fr: "Faire de WinRust Bloc-notes l’app par défaut…", tr: "WinRust Not Defteri'ni varsayılan uygulama yap…", tw: "將 WinRust 記事本設為預設應用程式…", uk: "Зробити Блокнот WinRust програмою за замовчуванням…"), default_apps_box(), 13.0, 600, if hot(ID_DEFAULT_APPS) { TEXT } else { ACCENT }, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+                ui.text(t!("Сделать Блокнот YRust программой по умолчанию…", "Make YRust Notepad the default app…", ja: "YRust メモ帳を既定のアプリにする…", pt: "Definir o Bloco de Notas YRust como padrão…", zh: "将 YRust 记事本设为默认应用…", es: "Hacer de YRust Bloc de notas la app predeterminada…", de: "YRust Editor als Standard-App festlegen…", fr: "Faire de YRust Bloc-notes l’app par défaut…", tr: "YRust Not Defteri'ni varsayılan uygulama yap…", tw: "將 YRust 記事本設為預設應用程式…", uk: "Зробити Блокнот YRust програмою за замовчуванням…"), default_apps_box(), 13.0, 600, if hot(ID_DEFAULT_APPS) { TEXT } else { ACCENT }, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
             }
             button(&ui, back_box(), t!("К параметрам", "Options", ja: "オプション", pt: "Opções", zh: "选项", es: "Opciones", de: "Zu den Optionen", tr: "Seçenekler", tw: "選項", uk: "До параметрів"), 1, hot(ID_BACK));
             button(&ui, primary_box(), t!("Закрыть", "Close", ja: "閉じる", pt: "Fechar", zh: "关闭", es: "Cerrar", de: "Schließen", fr: "Fermer", tr: "Kapat", tw: "關閉", uk: "Закрити"), 0, hot(ID_MAIN));
@@ -1066,7 +1066,7 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
             repaint();
         }
         (0, ID_ROLLBACK) => ask(hwnd, Dialog {
-            title: t!("Удалить WinRust?", "Remove WinRust?", ja: "WinRust を削除しますか?", pt: "Remover a WinRust?", zh: "移除 WinRust？", es: "¿Quitar WinRust?", de: "WinRust entfernen?", fr: "Désinstaller WinRust ?", tr: "WinRust kaldırılsın mı?", tw: "要移除 WinRust 嗎？", uk: "Видалити WinRust?").into(),
+            title: t!("Удалить YRust?", "Remove YRust?", ja: "YRust を削除しますか?", pt: "Remover a YRust?", zh: "移除 YRust？", es: "¿Quitar YRust?", de: "YRust entfernen?", fr: "Désinstaller YRust ?", tr: "YRust kaldırılsın mı?", tw: "要移除 YRust 嗎？", uk: "Видалити YRust?").into(),
             text: t!("Все компоненты будут удалены. Вернутся поиск Windows, стандартный диспетчер задач, панель задач и обычный Проводник.", "All components will be removed. Windows Search, the stock Task Manager, the taskbar and regular Explorer come back.", ja: "すべてのコンポーネントが削除されます。Windows 検索、標準のタスク マネージャー、タスクバー、通常のエクスプローラーが元に戻ります。", pt: "Todos os componentes serão removidos. A Pesquisa do Windows, o Gerenciador de Tarefas padrão, a barra de tarefas e o Explorer comum voltam.", zh: "所有组件都将被移除。Windows 搜索、系统自带的任务管理器、任务栏和常规资源管理器都会恢复。", es: "Se quitarán todos los componentes. Vuelven la Búsqueda de Windows, el Administrador de tareas original, la barra de tareas y el Explorador normal.", de: "Alle Komponenten werden entfernt. Die Windows-Suche, der Standard-Task-Manager, die Taskleiste und der normale Explorer kommen zurück.", fr: "Tous les composants seront supprimés. La recherche Windows, le Gestionnaire des tâches, la barre des tâches et l’Explorateur seront restaurés.", tr: "Tüm bileşenler kaldırılacak. Windows Arama, yerleşik Görev Yöneticisi, görev çubuğu ve normal Explorer geri gelecek.", tw: "所有元件都將被移除。Windows Search、系統內建的工作管理員、工作列與標準檔案總管將會還原。", uk: "Усі компоненти буде видалено. Повернуться пошук Windows, стандартний диспетчер завдань, панель завдань і звичайний Провідник.").into(),
             ok: t!("Удалить всё", "Remove all", ja: "すべて削除", pt: "Remover tudo", zh: "全部移除", es: "Quitar todo", de: "Alles entfernen", fr: "Tout supprimer", tr: "Hepsini kaldır", tw: "全部移除", uk: "Видалити все").into(),
             danger: true,
@@ -1145,7 +1145,7 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
         (3, ID_DEFAULT_APPS) => {
             // the installer runs elevated: explorer.exe opens Settings as the desktop user; one click there sets the default
             // RegisteredApplications keeps the English name in every UI language
-            let uri = winrust_common::settings::default_apps_uri("WinRust Notepad");
+            let uri = winrust_common::settings::default_apps_uri("YRust Notepad");
             let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(uri).spawn();
         }
         (3, ID_BACK) => {
@@ -1334,11 +1334,11 @@ pub(crate) fn lang_changed(hwnd: HWND, written: bool) {
     let (text, ok) = if written {
         (
             t!(
-                "Язык изменён во всех программах WinRust.",
-                "Language changed in every WinRust program.",
-                ja: "すべての WinRust プログラムの言語を変更しました。",
-                pt: "Idioma alterado em todos os programas da WinRust.",
-                zh: "所有 WinRust 程序的语言都已切换。", es: "Idioma cambiado en todos los programas de WinRust.", de: "Die Sprache wurde in allen WinRust-Programmen geändert.", fr: "La langue a été changée dans tous les programmes WinRust.", tr: "Dil bütün WinRust programlarında değiştirildi.", tw: "所有 WinRust 程式的語言均已切換。", ko: "모든 WinRust 프로그램의 언어가 변경되었습니다.", uk: "Мову змінено в усіх програмах WinRust."
+                "Язык изменён во всех программах YRust.",
+                "Language changed in every YRust program.",
+                ja: "すべての YRust プログラムの言語を変更しました。",
+                pt: "Idioma alterado em todos os programas da YRust.",
+                zh: "所有 YRust 程序的语言都已切换。", es: "Idioma cambiado en todos los programas de YRust.", de: "Die Sprache wurde in allen YRust-Programmen geändert.", fr: "La langue a été changée dans tous les programmes YRust.", tr: "Dil bütün YRust programlarında değiştirildi.", tw: "所有 YRust 程式的語言均已切換。", ko: "모든 YRust 프로그램의 언어가 변경되었습니다.", uk: "Мову змінено в усіх програмах YRust."
             ),
             true,
         )

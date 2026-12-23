@@ -313,7 +313,7 @@ pub(super) fn drain_queued(h: HWND) {
 pub(super) fn in_zip() -> bool { zipx::split_zip(&cur_dir()).is_some() }
 
 pub(super) fn warn(h: HWND, text: &str) {
-    unsafe { MessageBoxW(h, w(text).as_ptr(), w("WinRust Explorer").as_ptr(), MB_ICONWARNING) };
+    unsafe { MessageBoxW(h, w(text).as_ptr(), w("YRust Explorer").as_ptr(), MB_ICONWARNING) };
 }
 
 /// (archive, archive paths) when every one of `paths` is something inside one and the same .zip.

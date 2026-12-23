@@ -132,7 +132,7 @@ pub fn component_label(id: &str) -> &'static str {
         "wintools" => t!("Блокнот, Калькулятор и др.", "Notepad, Calculator & co.", ja: "メモ帳、電卓など", pt: "Bloco de Notas, Calculadora e mais", zh: "记事本、计算器等", es: "Bloc de notas, Calculadora y más", de: "Editor, Rechner & Co.", fr: "Bloc-notes, Calculatrice, etc.", tr: "Not Defteri, Hesap Makinesi vb.", tw: "記事本、小算盤等", ko: "메모장, 계산기 등", uk: "Блокнот, Калькулятор та ін."),
         "debloat" => t!("Отключить лишнее", "Debloat", ja: "不要な機能をオフ", pt: "Desativar o lixo", zh: "精简优化", es: "Desactivar extras", de: "Entfernen unnötiger Extras", fr: "Allègement", tr: "Gereksizleri kapat", tw: "停用多餘功能", ko: "불필요한 기능 끄기", uk: "Вимкнути зайве"),
         "purge" => t!("Удалить приложения", "Purge", ja: "アプリを削除", pt: "Remover apps", zh: "移除应用", es: "Eliminar apps", de: "Apps entfernen", fr: "Suppression d’apps", tr: "Uygulamaları kaldır", tw: "移除應用程式", ko: "앱 제거", uk: "Видалити програми"),
-        _ => "WinRust",
+        _ => "YRust",
     }
 }
 
@@ -410,17 +410,17 @@ pub fn check_latest_unelevated(installed_ver: &str) -> Result<Option<String>, St
     };
     let Some(cur) = parse_ver(installed_ver) else {
         return Err(t!(
-            "Версия установленного WinRust не найдена.",
-            "Installed WinRust version not found.",
-            ja: "インストール済み WinRust のバージョンが見つかりません。",
-            pt: "Versão instalada do WinRust não encontrada.",
-            zh: "未找到已安装的 WinRust 版本。",
-            es: "No se encontró la versión instalada de WinRust.",
-            de: "Installierte WinRust-Version nicht gefunden.",
-            fr: "Version installée de WinRust introuvable.",
-            tr: "Kurulu WinRust sürümü bulunamadı.",
-            tw: "找不到已安裝的 WinRust 版本。",
-            ko: "설치된 WinRust 버전을 찾을 수 없습니다.", uk: "Версію встановленого WinRust не знайдено."
+            "Версия установленного YRust не найдена.",
+            "Installed YRust version not found.",
+            ja: "インストール済み YRust のバージョンが見つかりません。",
+            pt: "Versão instalada do YRust não encontrada.",
+            zh: "未找到已安装的 YRust 版本。",
+            es: "No se encontró la versión instalada de YRust.",
+            de: "Installierte YRust-Version nicht gefunden.",
+            fr: "Version installée de YRust introuvable.",
+            tr: "Kurulu YRust sürümü bulunamadı.",
+            tw: "找不到已安裝的 YRust 版本。",
+            ko: "설치된 YRust 버전을 찾을 수 없습니다.", uk: "Версію встановленого YRust не знайдено."
         ).into());
     };
     let new_v = parse_ver(&latest).ok_or_else(|| format!("Invalid version: {latest}"))?;

@@ -1679,7 +1679,7 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             if open_store() {
                 close();
             } else {
-                note(t!("Магазин модов работает вместе с поиском rust-search: установите его в WinRust", "The mod store comes with rust-search: install it from WinRust", ja: "MOD ストアは rust-search と一緒に動作します: WinRust でインストールしてください", pt: "A loja de mods vem com o rust-search: instale-o pela WinRust", zh: "模组商店需要 rust-search：请在 WinRust 中安装", es: "La tienda de mods viene con rust-search: instálalo desde WinRust", de: "Der Mod-Store gehört zu rust-search: Installieren Sie es über WinRust", fr: "La boutique de mods est fournie avec rust-search : installez-le depuis WinRust", tr: "Mod mağazası rust-search ile gelir; WinRust üzerinden yükle", tw: "模組商店隨附於 rust-search：請從 WinRust 安裝", uk: "Магазин модів працює разом із пошуком rust-search: встановіть його у WinRust"));
+                note(t!("Магазин модов работает вместе с поиском rust-search: установите его в YRust", "The mod store comes with rust-search: install it from YRust", ja: "MOD ストアは rust-search と一緒に動作します: YRust でインストールしてください", pt: "A loja de mods vem com o rust-search: instale-o pela YRust", zh: "模组商店需要 rust-search：请在 YRust 中安装", es: "La tienda de mods viene con rust-search: instálalo desde YRust", de: "Der Mod-Store gehört zu rust-search: Installieren Sie es über YRust", fr: "La boutique de mods est fournie avec rust-search : installez-le depuis YRust", tr: "Mod mağazası rust-search ile gelir; YRust üzerinden yükle", tw: "模組商店隨附於 rust-search：請從 YRust 安裝", uk: "Магазин модів працює разом із пошуком rust-search: встановіть його у YRust"));
             }
         }
         Act::CalPrev | Act::CalNext => {
