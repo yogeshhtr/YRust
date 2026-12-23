@@ -17,11 +17,8 @@ pub(super) unsafe fn clock_texts() -> (String, String) {
     let t = display_now();
     let seconds = if mac() { i18n::style::glass_cfg().seconds } else { SHOW_SECONDS.get() };
     let (time, date) = clock_texts_for(&t, 0x0400, h24.unwrap_or(off.is_some()), seconds);
-    match nepali_text(&t, opt(Opt::NepaliDate)) {
-        Some(n) if vert() => (time, n), // a bar at the side has no room for both
-        Some(n) => (time, format!("{date}  \u{2022}  {n}")),
-        None => (time, date),
-    }
+    // in place of the other date, so the clock stays as narrow as without it; the tip shows the other one, the calendar both
+    (time, nepali_text(&t, opt(Opt::NepaliDate)).unwrap_or(date))
 }
 
 /// The Nepali date of `t` for the "Nepali date" setting (0 = off).
