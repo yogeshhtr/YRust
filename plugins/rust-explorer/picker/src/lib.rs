@@ -30,6 +30,8 @@ fn w(text: &str) -> Vec<u16> { text.encode_utf16().chain(Some(0)).collect() }
 #[derive(Debug, PartialEq)]
 pub enum Choice {
     File(PathBuf),
+    /// More than one, only when another program asked (`external`): it takes them as `"a" "b"`.
+    Files(Vec<PathBuf>),
     Cancel,
     Windows,
 }
@@ -115,7 +117,7 @@ unsafe fn layout(h: HWND,v: &View) {
     place(IDCANCEL,width-114,height-35,102,29);
 }
 
-unsafe fn controls(h: HWND,v:&View, filters:&[(&str,&str)]) -> bool {
+unsafe fn controls(h: HWND,v:&View, filters:&[(&str,&str)], many:bool) -> bool {
     let mut ok = true;
     let mut add = |id,class:&str,label:&str,flags:u32| {
         let c=CreateWindowExW(0,w(class).as_ptr(),w(label).as_ptr(),WS_CHILD|WS_VISIBLE|flags,0,0,1,1,h,id as usize as _,GetModuleHandleW(null()),null());
@@ -138,7 +140,7 @@ unsafe fn controls(h: HWND,v:&View, filters:&[(&str,&str)]) -> bool {
         t!("Документы","Documents",ja:"ドキュメント",pt:"Documentos",zh:"文档",tw:"文件", uk: "Документи"),
         t!("Изображения","Pictures",ja:"画像",pt:"Imagens",zh:"图片",tw:"圖片", uk: "Зображення"),
     ].into_iter().enumerate() { add(PLACE+i as i32,"BUTTON",label,button); }
-    let list=add(LIST,"LISTBOX","",WS_TABSTOP|WS_VSCROLL|WS_BORDER|(LBS_NODATA|LBS_OWNERDRAWFIXED|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY) as u32);
+    let list=add(LIST,"LISTBOX","",WS_TABSTOP|WS_VSCROLL|WS_BORDER|(LBS_NODATA|LBS_OWNERDRAWFIXED|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY|if many { LBS_EXTENDEDSEL } else { 0 }) as u32);
     SendMessageW(list,LB_SETITEMHEIGHT,0,v.px(30) as _);
     add(STATUS,"STATIC","",0);
     let name=add(NAME,"EDIT","",edit);
@@ -213,6 +215,28 @@ unsafe fn refresh(h: HWND,v:&View,filters:&[(&str,&str)]) {
     SendMessageW(list,LB_SETCOUNT,count,0);
     InvalidateRect(list,null(),1);
     SetDlgItemTextW(h,STATUS,w(&format!("{}  ·  {count}",t!("Элементы","Items",ja:"項目",pt:"Itens",zh:"项目",tw:"項目", uk: "Елементи"))).as_ptr());
+}
+
+/// The rows the user has selected, in list order (the only one of a single-choice list).
+unsafe fn selected(list: HWND,v:&View) -> Vec<usize> {
+    let n=SendMessageW(list,LB_GETSELCOUNT,0,0);
+    let picked=if n<0 { vec![SendMessageW(list,LB_GETCURSEL,0,0) as i32] } else {
+        let mut b=vec![0i32;n as usize];
+        let got=SendMessageW(list,LB_GETSELITEMS,b.len(),b.as_mut_ptr() as _).max(0);
+        b.truncate(got as usize);
+        b
+    };
+    let visible=v.visible.borrow();
+    picked.into_iter().filter_map(|i|visible.get(i as usize).copied()).collect()
+}
+
+/// `"a.txt" "b.txt"` -> both names; None for anything else (one name is typed without quotes or with one pair).
+fn several(text: &str) -> Option<Vec<&str>> {
+    let mut names=Vec::new();
+    for (i,part) in text.trim().split('"').enumerate() {
+        if i%2==1 { names.push(part); } else if !part.trim().is_empty() { return None; }
+    }
+    (names.len()>1 && names.iter().all(|n|!n.is_empty())).then_some(names)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -306,8 +330,14 @@ unsafe fn run(h: HWND,v: &View,folder: PathBuf, filters:&[(&str,&str)], host:HWN
             let on_list=m.hwnd==control(LIST);
             match m.wParam as u16 {
                 VK_ESCAPE=>Some((IDCANCEL,0)),
+                // Ctrl+A: every row (a single-choice list refuses it)
+                VK_A if on_list && mods==winrust_common::shortcuts::MOD_CONTROL=>{
+                    SendMessageW(m.hwnd,LB_SETSEL,1,-1);
+                    Some((LIST,LBN_SELCHANGE))
+                }
                 VK_RETURN if m.lParam & (1<<30)!=0=>continue,
                 VK_RETURN if m.hwnd==control(LOCATION)=>Some((LOCATION,0)),
+                VK_RETURN if on_list && selected(m.hwnd,v).len()>1=>Some((IDOK,0)),
                 VK_RETURN if on_list=>Some((LIST,LBN_DBLCLK)),
                 VK_RETURN if matches!(GetDlgCtrlID(m.hwnd),BACK|UP|NATIVE|IDCANCEL|1010..=1014)=>Some((GetDlgCtrlID(m.hwnd),0)),
                 VK_RETURN=>Some((IDOK,0)),
@@ -328,6 +358,13 @@ unsafe fn run(h: HWND,v: &View,folder: PathBuf, filters:&[(&str,&str)], host:HWN
                 NATIVE=>return Choice::Windows,
                 QUERY if event==EN_CHANGE => { refresh(h,v,filters);continue; }
                 TYPES if event==CBN_SELCHANGE => { refresh(h,v,filters);continue; }
+                LIST if event==LBN_SELCHANGE && selected(control(LIST),v).len()>1=>{
+                    let names:Vec<String>=selected(control(LIST),v).into_iter()
+                        .filter_map(|i| { let rows=v.rows.borrow(); (!rows[i].dir).then(||format!("\"{}\"",rows[i].name)) }).collect();
+                    set(NAME,&names.join(" "));
+                    set(STATUS,&format!("{}  ·  {}",t!("Выбрано файлов","Files selected"),names.len()));
+                    continue;
+                }
                 LIST if event==LBN_SELCHANGE || event==LBN_DBLCLK=>{
                     let idx=SendMessageW(control(LIST),LB_GETCURSEL,0,0) as usize;
                     let Some(&i)=v.visible.borrow().get(idx) else { continue };
@@ -340,6 +377,15 @@ unsafe fn run(h: HWND,v: &View,folder: PathBuf, filters:&[(&str,&str)], host:HWN
                 1010..=1014=>Some((place(id-PLACE),false)),
                 LOCATION|IDOK if event==0=>{
                     let value=text(control(if id==IDOK { NAME }else{ LOCATION }));
+                    if let Some(names)=several(&value).filter(|_|id==IDOK && !host.is_null()) {
+                        let rows=v.rows.borrow();
+                        if names.iter().all(|n|rows.iter().any(|r|!r.dir && r.name.eq_ignore_ascii_case(n))) {
+                            return Choice::Files(names.iter().map(|n|current.join(n)).collect());
+                        }
+                        drop(rows);
+                        set(STATUS,t!("Файл или папка недоступны","File or folder unavailable"));
+                        continue;
+                    }
                     let target=value.trim().trim_matches('"');
                     if target.is_empty() || current.as_os_str().is_empty() { continue; }
                     Some((current.join(target),id==IDOK))
@@ -366,6 +412,7 @@ pub fn choose(owner: HWND, spec: &str, fallback: impl FnOnce() -> Option<PathBuf
     let file=match open(owner,start.as_deref(),spec,false) {
         Choice::Cancel=>return None,
         Choice::File(path)=>path,
+        Choice::Files(mut paths)=>paths.pop()?, // never asked for here
         Choice::Windows=>{
             let prop=windows_sys::core::w!("WinRust.DirectPicker");
             let marked=!owner.is_null() && unsafe { SetPropW(owner,prop,owner) }!=0;
@@ -423,7 +470,7 @@ pub fn open(owner: HWND, folder: Option<&Path>, spec: &str, external: bool) -> C
         SetWindowLongPtrW(h,GWLP_USERDATA,&view as *const _ as _);
         let disable=!external && !owner.is_null() && IsWindowEnabled(owner)!=0;
         if disable { EnableWindow(owner,0); }
-        let result=if controls(h,&view,&filters) {
+        let result=if controls(h,&view,&filters,external) {
             run(h,&view,folder.map_or_else(home,Path::to_path_buf),&filters,host)
         } else { Choice::Windows };
         if disable { EnableWindow(owner,1); }
@@ -436,6 +483,12 @@ pub fn open(owner: HWND, folder: Option<&Path>, spec: &str, external: bool) -> C
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn several_names_are_quoted_one_by_one() {
+        assert_eq!(several(r#""a b.txt" "c.png""#),Some(vec!["a b.txt","c.png"]));
+        for one in ["a.txt",r#""a.txt""#,"",r#""a" b "c""#,r#""a" """#] { assert_eq!(several(one),None,"{one}"); }
+    }
 
     #[test]
     fn picker_shortcuts_follow_registry_and_protect_text_edits() {

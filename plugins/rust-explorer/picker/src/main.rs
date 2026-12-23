@@ -24,8 +24,10 @@ unsafe fn message(h:HWND,msg:u32,wp:usize,lp:isize) -> Option<usize> {
     (SendMessageTimeoutW(h,msg,wp,lp,SMTO_ABORTIFHUNG|SMTO_BLOCK|SMTO_ERRORONEXIT,80,&mut value)!=0).then_some(value)
 }
 
-unsafe fn label(h:HWND) -> Option<String> {
-    let mut buf=[0u16;1024];
+unsafe fn label(h:HWND) -> Option<String> { text(h,1024) }
+
+unsafe fn text(h:HWND,room:usize) -> Option<String> {
+    let mut buf=vec![0u16;room];
     let cached=GetWindowTextW(h,buf.as_mut_ptr(),buf.len() as _) as usize;
     let n=if cached>0 { cached } else { message(h,WM_GETTEXT,buf.len(),buf.as_mut_ptr() as _)? };
     if n>=buf.len()-1 { return None; }
@@ -174,10 +176,16 @@ unsafe fn present(h:HWND, pipe:&mut ChildStdin, restored:&mut Restored) {
     // a user choosing the original UI all leave the application in charge.
     if result==Choice::Windows || GetPropW(h,MARK)!=token || identify(h,false).as_ref()!=Some(&dialog) { return; }
     match result {
-        Choice::File(path)=>{
-            let value:Vec<_>=path.as_os_str().encode_wide().chain(Some(0)).collect();
+        Choice::File(_) | Choice::Files(_)=>{
+            // the name field takes one path as it is, several as "a" "b"
+            let name=match &result {
+                Choice::Files(paths)=>paths.iter().map(|p|format!("\"{}\"",p.display())).collect::<Vec<_>>().join(" "),
+                Choice::File(path)=>path.display().to_string(),
+                _=>return,
+            };
+            let value:Vec<_>=name.encode_utf16().chain(Some(0)).collect();
             if message(dialog.name,WM_SETTEXT,0,value.as_ptr() as _)==Some(1)
-                && label(dialog.name).as_deref()==path.to_str()
+                && text(dialog.name,value.len()+2).as_deref()==Some(name.as_str())
                 && GetDlgItem(h,IDOK)==dialog.ok && GetWindowThreadProcessId(dialog.ok,null_mut())==dialog.thread {
                 message(dialog.ok,BM_CLICK,0,0);
             }
@@ -186,8 +194,6 @@ unsafe fn present(h:HWND, pipe:&mut ChildStdin, restored:&mut Restored) {
         Choice::Windows=>{}
     }
 }
-
-use std::os::windows::ffi::OsStrExt;
 
 unsafe extern "system" fn shown(_:HWINEVENTHOOK,_:u32,h:HWND,obj:i32,id:i32,_:u32,_:u32) {
     if obj==OBJID_WINDOW && id==0 && !h.is_null() && class(h,"#32770") {

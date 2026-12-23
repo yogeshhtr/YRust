@@ -56,6 +56,7 @@ mod loose; // which loose .exe files rust-search finds become Start rows: pure, 
 mod dropopen; // what a drop on an app's button does: pure, testable on the host
 mod notif; // notifications under the calendar
 mod rem; // reminders of the calendar
+mod tools; // always on top, paste as plain text, keep awake
 mod nepali; // Nepali (Bikram Sambat) dates of the clock and the calendar, pure so they can be tested on the host
 mod shelf; // the notch a dock that got out of the way leaves at the bottom edge
 mod argus; // Argus's taskbar readings, hosted on the bar when its own taskbar is hidden
@@ -299,8 +300,8 @@ struct Cds {
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, NepaliDate }
-pub(crate) const OPTS: [(Opt, &str); 73] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, NepaliDate, Awake }
+pub(crate) const OPTS: [(Opt, &str); 74] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -374,6 +375,7 @@ pub(crate) const OPTS: [(Opt, &str); 73] = [
     (Opt::ColorRgb, "topbar-shot-color-rgb.txt"),
     (Opt::ShotHint, "topbar-shot-hint.txt"),
     (Opt::NepaliDate, "topbar-nepali-date.txt"), // the Nepali date by the clock and in the calendar: 0 off, 1 in English letters, 2 in Nepali script
+    (Opt::Awake, "topbar-keep-awake.txt"), // 0 off, 1 the PC does not sleep, 2 nor does the screen turn off
 ];
 
 thread_local! {
@@ -1147,6 +1149,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         hist::READ => hist::read_done(),
         NEXT_LANG => next_lang(hwnd, wp == 1),
         TILE_WINDOWS => tile_windows(),
+        tools::TOOL => tools::run(hwnd, wp),
         ALT_UP if wp == 2 => alt_close(SW.with_borrow(|(_, i)| *i)),
         ALT_UP => alt_done(wp == 1),
         TOAST => {
@@ -1210,11 +1213,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             refresh_status();
             note_front();
             argus::poll(hwnd); // an Argus readings strip is taken over, followed, or given back here
+            tools::keep_awake();
             if widgets::poll() {
                 if HOT.get() == CPU_METER && IsWindowVisible(TIPWND.get()) != 0 {
                     show_tip(widgets::cpu_tip(), tip_cx(&bar_layout(hwnd), CPU_METER), false);
                 }
-                // a mod's widget text changed (a file date check, once a second); this tick may run on another window.
+                // a widget's text changed; this tick may run on another window.
                 // Only that strip is repainted: a pill keeps its width, so nothing else on the bar has to move (#466)
                 let bar = BAR.load(Relaxed) as HWND;
                 let l = bar_layout(bar);

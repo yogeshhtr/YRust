@@ -1,6 +1,6 @@
 # WinRust file picker
 
-Open files in a WinRust Explorer window with a folder list, quick locations and filename filtering. Press Ctrl+L for the path, Ctrl+F for search, Backspace in the list to go up, F5 to refresh, Enter to open or Esc to cancel. **Windows dialog** returns to the app's own picker for multiple selection, shell locations, cloud providers or app-specific controls. Save As and folder selection stay native.
+Open files in a WinRust Explorer window with a folder list, quick locations and filename filtering. Press Ctrl+L for the path, Ctrl+F for search, Backspace in the list to go up, F5 to refresh, Enter to open or Esc to cancel. **Windows dialog** returns to the app's own picker for shell locations, cloud providers or app-specific controls. Save As and folder selection stay native.
 
 ## WinRust applications
 
@@ -16,7 +16,7 @@ The listener hides the original Open dialog while you use the picker. A short fl
 
 Some browsers, including Vivaldi, display the user profile name in the folder address instead of a drive path. The listener recognizes the local profile name and the English labels Desktop, Documents, Downloads, Pictures, Music and Videos. Windows supplies the actual known folder paths, including local redirects. Network shares and unknown locations stay native.
 
-Custom, elevated, sandboxed, prefilled or unrecognized dialogs may stay native. If you need a virtual folder or multiple files, use the native fallback. The listener never patches applications or changes file associations.
+Custom, elevated, sandboxed, prefilled or unrecognized dialogs may stay native. If you need a virtual folder, use the native fallback. Several files can be selected (Ctrl, Shift, Ctrl+A) and are passed on as `"a" "b"`; the listener cannot see whether the application takes more than one, and one that does not says so in its own dialog. The listener never patches applications or changes file associations.
 
 ## Development
 

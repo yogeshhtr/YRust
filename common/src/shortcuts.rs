@@ -290,6 +290,9 @@ actions! {
     BarEmoji, "topbar.emoji", Topbar, true, (W, 0xBE), ("Панель эмодзи", "Emoji picker", "絵文字ピッカー", "Seletor de emojis", "表情符号面板", "表情符號面板", "Панель емодзі");
     BarPowerMenu, "topbar.power_menu", Topbar, true, (W, 0x58), ("Меню опытного пользователя", "Power-user menu", "パワーユーザーメニュー", "Menu avançado", "高级用户菜单", "進階使用者選單", "Меню досвідченого користувача");
     BarTile, "topbar.tile", Topbar, true, (W | A, 0x54), ("Разложить окна плиткой", "Tile the open windows", "開いているウィンドウを並べる", "Organizar janelas lado a lado", "平铺打开的窗口", "並排開啟的視窗", "Розкласти вікна плиткою");
+    BarOnTop, "topbar.on_top", Topbar, true, (W | C, 0x54), ("Окно поверх остальных", "Keep the window on top", "Keep the window on top", "Keep the window on top", "Keep the window on top", "Keep the window on top", "Keep the window on top");
+    BarPlainPaste, "topbar.plain_paste", Topbar, true, (W | C | A, 0x56), ("Вставить как простой текст", "Paste as plain text", "Paste as plain text", "Paste as plain text", "Paste as plain text", "Paste as plain text", "Paste as plain text");
+    BarAwake, "topbar.keep_awake", Topbar, true, (0, 0), ("Не давать ПК засыпать", "Keep the PC awake", "Keep the PC awake", "Keep the PC awake", "Keep the PC awake", "Keep the PC awake", "Keep the PC awake");
     BarSnapLeft, "topbar.snap_left", Topbar, true, (W, 0x25), ("Закрепить окно слева", "Snap window left", "ウィンドウを左にスナップ", "Ajustar janela à esquerda", "将窗口贴靠到左侧", "將視窗貼齊左側", "Закріпити вікно ліворуч");
     BarSnapRight, "topbar.snap_right", Topbar, true, (W, 0x27), ("Закрепить окно справа", "Snap window right", "ウィンドウを右にスナップ", "Ajustar janela à direita", "将窗口贴靠到右侧", "將視窗貼齊右側", "Закріпити вікно праворуч");
     BarSnapUp, "topbar.snap_up", Topbar, true, (W, 0x26), ("Развернуть / вверх", "Snap window up / maximize", "ウィンドウを上にスナップ / 最大化", "Ajustar janela acima / maximizar", "将窗口贴靠到上方 / 最大化", "將視窗貼齊上方 / 最大化", "Розгорнути / вгору");
