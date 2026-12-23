@@ -169,8 +169,8 @@ pub(super) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_small: HFONT, f_
         SelectObject(dc, f_title);
         // the month is laid out for CAL_W and zoomed by rm()/mz(): larger in the island's month alone
         text(dc, &month_title(y, m), rm(16, 10, CAL_W - 100, 42), pal().text, DT_LEFT);
-        if let Some(tw) = lunar_ui() {
-            if let Some(lt) = lunar_today(y, m, tw) {
+        if let Some(script) = nepali_ui() {
+            if let Some(lt) = nepali_today(y, m, script) {
                 SelectObject(dc, f_small);
                 text(dc, &lt, rm(120, 12, CAL_W - 88, 42), pal().dim, DT_RIGHT);
                 SelectObject(dc, f_title);
@@ -186,13 +186,13 @@ pub(super) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_small: HFONT, f_
         let (first, dim) = cal_grid(y, m);
         let n = crate::rem::now();
         let picked = pick_day();
-        let lunar_ui = lunar_ui();
+        let nepali_ui = nepali_ui();
         SelectObject(dc, f_txt);
         for d in 1..=dim {
             let (col, row) = ((first + d - 1) % 7, (first + d - 1) / 7);
             let cell = rm(18 + 42 * col, 84 + 40 * row, 60 + 42 * col, 120 + 40 * row);
-            let lunar = lunar_ui.and_then(|tw| lunar_day(y, m, d, tw));
-            let has_lunar = lunar.is_some();
+            let nepali = nepali_ui.and_then(|script| nepali_day(y, m, d, script));
+            let has_nepali = nepali.is_some();
             let today = (n.0, n.1, n.2) == (y, m, d);
             let round = sc(mz(18));
             if today {
@@ -202,8 +202,8 @@ pub(super) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_small: HFONT, f_
             } else {
                 g(Act::CalDay(d), cell, pal().bg, mix(pal().bg, pal().text, 0.07), round);
             }
-            if let Some(lab) = lunar {
-                // solar day above, lunar day (or month name on its 1st) in small print below
+            if let Some(lab) = nepali {
+                // the day above, the Nepali day (or month name on its 1st) in small print below
                 text(dc, &d.to_string(), rm(18 + 42 * col, 84 + 40 * row, 60 + 42 * col, 102 + 40 * row), if today { pal().bg } else { pal().text }, DT_CENTER);
                 SelectObject(dc, f_tiny);
                 text(dc, &lab, rm(18 + 42 * col, 101 + 40 * row, 60 + 42 * col, 120 + 40 * row), if today { pal().bg } else { pal().dim }, DT_CENTER);
@@ -212,8 +212,8 @@ pub(super) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_small: HFONT, f_
                 text(dc, &d.to_string(), cell, if today { pal().bg } else { pal().text }, DT_CENTER);
             }
             if !crate::rem::on_day((y, m, d)).is_empty() {
-                // a dot: something is set for this day; top-right when the lunar line uses the bottom
-                let (cx, cy) = if has_lunar {
+                // a dot: something is set for this day; top-right when the Nepali line uses the bottom
+                let (cx, cy) = if has_nepali {
                     (cell.right - sc(mz(9)), cell.top + sc(mz(9)))
                 } else {
                     ((cell.left + cell.right) / 2, cell.bottom - sc(mz(5)))

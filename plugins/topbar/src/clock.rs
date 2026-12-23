@@ -16,7 +16,27 @@ pub(super) unsafe fn clock_texts() -> (String, String) {
     let (off, h24) = clock_prefs();
     let t = display_now();
     let seconds = if mac() { i18n::style::glass_cfg().seconds } else { SHOW_SECONDS.get() };
-    clock_texts_for(&t, 0x0400, h24.unwrap_or(off.is_some()), seconds)
+    let (time, date) = clock_texts_for(&t, 0x0400, h24.unwrap_or(off.is_some()), seconds);
+    match nepali_text(&t, opt(Opt::NepaliDate)) {
+        Some(n) if vert() => (time, n), // a bar at the side has no room for both
+        Some(n) => (time, format!("{date}  \u{2022}  {n}")),
+        None => (time, date),
+    }
+}
+
+/// The Nepali date of `t` for the "Nepali date" setting (0 = off).
+pub(super) fn nepali_text(t: &SYSTEMTIME, setting: u32) -> Option<String> {
+    if setting == 0 { return None; }
+    let n = nepali::from_ad(t.wYear as i32, t.wMonth as i32, t.wDay as i32)?;
+    Some(nepali::label(&n, setting == 2))
+}
+
+#[test]
+fn nepali_date_is_off_until_asked_for() {
+    let mut t: SYSTEMTIME = unsafe { zeroed() };
+    (t.wYear, t.wMonth, t.wDay) = (2026, 12, 23);
+    assert_eq!(nepali_text(&t, 0), None);
+    assert_eq!(nepali_text(&t, 1).as_deref(), Some("8 Poush 2083"));
 }
 
 pub(super) fn toggle_seconds() {

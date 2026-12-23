@@ -88,26 +88,22 @@ pub(super) fn rem_commit() {
     }
 }
 
-/// The lunar label locale: Some(false) for Simplified Chinese, Some(true) for
-/// Traditional Chinese, None when the UI language should not show lunar dates.
-pub(super) fn lunar_ui() -> Option<bool> {
-    match winrust_common::lang!() {
-        winrust_common::Lang::Zh => Some(false),
-        winrust_common::Lang::ZhTw => Some(true),
-        _ => None,
+/// The calendar's Nepali dates: None when the setting is off, Some(true) for Nepali script.
+pub(super) fn nepali_ui() -> Option<bool> {
+    match crate::opt(crate::Opt::NepaliDate) {
+        0 => None,
+        v => Some(v == 2),
     }
 }
 
-/// The lunar label under solar day d of month (y, m): "十三", or "闰六月" on a lunar month's 1st.
-pub(super) fn lunar_day(y: i32, m: i32, d: i32, traditional: bool) -> Option<String> {
-    let l = crate::lunar::from_solar(y, m as u32, d as u32)?;
-    Some(crate::lunar::cell_label(&l, traditional))
+/// The Nepali day under day d of month (y, m), or the month's name on its first day.
+pub(super) fn nepali_day(y: i32, m: i32, d: i32, script: bool) -> Option<String> {
+    Some(crate::nepali::cell_label(&crate::nepali::from_ad(y, m, d)?, script))
 }
 
-/// Today's full lunar date, shown in the header while the current month is open.
-pub(super) fn lunar_today(y: i32, m: i32, traditional: bool) -> Option<String> {
+/// Today's full Nepali date, shown in the header while the current month is open.
+pub(super) fn nepali_today(y: i32, m: i32, script: bool) -> Option<String> {
     let n = crate::rem::now();
     if (n.0, n.1) != (y, m) { return None; }
-    let l = crate::lunar::from_solar(n.0, n.1 as u32, n.2 as u32)?;
-    Some(crate::lunar::full_label(&l, traditional))
+    Some(crate::nepali::label(&crate::nepali::from_ad(n.0, n.1, n.2)?, script))
 }
