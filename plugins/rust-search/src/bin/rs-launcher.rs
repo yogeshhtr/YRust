@@ -515,7 +515,7 @@ fn command_parts(line: &str) -> (String, String) {
 /// Only interactive Run supplies a line to try as an app name if the shell cannot find the command.
 unsafe fn start_cmd(file: String, args: String, admin: bool, line: Option<&str>) -> bool {
     use windows_sys::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SHELLEXECUTEINFOW, ShellExecuteExW};
-    if !admin && args.is_empty() && yrust_common::open_this_pc(&file) {
+    if !admin && args.is_empty() && yrust_common::open_special_folder(&file) {
         return true;
     }
     let (file, args) = run::control_applet(file, args);

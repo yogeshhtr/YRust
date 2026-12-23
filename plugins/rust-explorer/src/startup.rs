@@ -4,7 +4,8 @@
 use super::*;
 
 /// Command line -> (folder to open, file to select there). Understands `/select,"C:\a\b.txt"` (what browsers and other
-/// apps pass for "show in folder"), a plain folder, or a plain file path (its folder, file selected).
+/// apps pass for "show in folder"), a plain folder or ZIP file, or another
+/// file's path (its folder, file selected).
 pub(super) fn start_target() -> (PathBuf, Option<String>) {
     parse_start_target(env::args().skip(1))
 }
@@ -71,6 +72,9 @@ pub(super) fn parse_start_target(args: impl Iterator<Item = String>) -> (PathBuf
             return (d.to_path_buf(), Some(name.to_string_lossy().into_owned()));
         }
         return (p, None);
+    }
+    if zipx::split_zip(&p).is_some() {
+        return (p, None); // a ZIP opens like a folder, as it does from the list
     }
     match (p.is_file(), p.parent()) {
         (true, Some(d)) => (d.to_path_buf(), p.file_name().map(|n| n.to_string_lossy().into_owned())),

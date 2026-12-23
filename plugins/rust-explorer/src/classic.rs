@@ -1,7 +1,7 @@
 //! rust-explorer --desktop: Explorer's own folder windows, which apps and scripts that start `explorer.exe /select,<file>`
 //! themselves still get (#342: rust-explorer only answers `SHOpenFolderAndSelectItems`), come here instead. Such a window is hidden as soon as it shows, its folder and selected file are
 //! read through `IShellWindows`, it is closed, and a window of ours opens on the same folder with the same file selected.
-//! Namespace folders (This PC, Control Panel, Recycle Bin, ZIP files...) have no file system folder: those stay in Explorer,
+//! This PC, Home, the Recycle Bin and ZIP files open here too. Other namespace folders (Control Panel...) stay in Explorer,
 //! where rust-explorer itself sends them (the "explore" verb).
 use std::{cell::RefCell, os::windows::process::CommandExt, path::PathBuf, sync::atomic::{AtomicIsize, Ordering::Relaxed}, time::{Duration, Instant}};
 use windows::Win32::{System::{Com::*, Variant::VARIANT}, UI::Shell::*};
@@ -57,6 +57,8 @@ enum Seen {
     NotYet,
     Namespace,
     Folder(PathBuf, Option<PathBuf>),
+    /// This PC, the Recycle Bin or a ZIP file: nothing in it to wait for.
+    Ours(PathBuf),
 }
 
 fn look(h: isize) -> Seen {
@@ -71,6 +73,12 @@ fn look(h: isize) -> Seen {
             let Some(view) = b.Document().ok().and_then(|d| d.cast::<IShellFolderViewDual>().ok()) else { return Seen::NotYet };
             let Some(dir) = text(view.Folder().and_then(|f| f.cast::<Folder2>()).and_then(|f| f.Self_()).and_then(|s| s.Path())) else { return Seen::NotYet };
             if !dir.is_dir() {
+                if let Some(address) = yrust_common::special_folder(&dir.to_string_lossy()) {
+                    return Seen::Ours(address.into());
+                }
+                if crate::zipx::split_zip(&dir).is_some_and(|(_, inner)| inner.is_empty()) {
+                    return Seen::Ours(dir);
+                }
                 return Seen::Namespace;
             }
             let picked = view.SelectedItems().ok().filter(|s| s.Count().unwrap_or(0) > 0).and_then(|s| text(s.Item(&VARIANT::from(0)).and_then(|it| it.Path())));
@@ -116,6 +124,7 @@ pub fn tick() -> bool {
         let waited = now.duration_since(since);
         match look(h) {
             Seen::Folder(dir, file) if file.is_some() || waited >= SELECT_WAIT => hand_over(h, dir, file),
+            Seen::Ours(dir) => hand_over(h, dir, None),
             Seen::Namespace => give_back(h),
             _ if waited >= GIVE_UP => give_back(h),
             _ => left.push((h, since)),
@@ -134,6 +143,7 @@ mod tests {
     #[test]
     fn hand_over_command_lines() {
         assert_eq!(open_args(Path::new(r"C:\Windows\System32\drivers\etc"), Some(Path::new(r"C:\Windows\System32\drivers\etc\services"))), r#"/select,"C:\Windows\System32\drivers\etc\services""#);
+        assert_eq!(open_args(Path::new(yrust_common::RECYCLE_BIN), None), r#""shell:RecycleBinFolder""#);
         assert_eq!(open_args(Path::new(r"D:\Mes jeux"), None), r#""D:\Mes jeux""#);
         assert_eq!(open_args(Path::new(r"C:\"), None), r#""C:\\""#); // read back as C:\ , not C:"
     }

@@ -101,9 +101,36 @@ pub fn is_this_pc_address(address: &str) -> bool {
         .iter().any(|known| address.eq_ignore_ascii_case(known))
 }
 
-/// Open the supported This PC address in the active replacement; leave other addresses alone.
-pub fn open_this_pc(address: &str) -> bool {
-    is_this_pc_address(address) && replacement_file_manager().is_some_and(|exe| launch::executable_args(&exe, &[THIS_PC]))
+pub const RECYCLE_BIN: &str = "shell:RecycleBinFolder";
+
+/// The address rust-explorer opens itself for one of Windows' special folders: This PC (also for Explorer's Home and Quick
+/// access pages, which it has none of) and the Recycle Bin. None for the rest, such as Control Panel.
+pub fn special_folder(address: &str) -> Option<&'static str> {
+    let is = |known: &[&str]| known.iter().any(|k| address.eq_ignore_ascii_case(k) || address.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("shell:")) && address[6..].eq_ignore_ascii_case(k));
+    if is_this_pc_address(address) || is(&["::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}", "::{679F85CB-0220-4080-B29B-5540CC05AAB6}"]) {
+        Some(THIS_PC)
+    } else if is(&[RECYCLE_BIN, "::{645FF040-5081-101B-9F08-00AA002F954E}"]) {
+        Some(RECYCLE_BIN)
+    } else {
+        None
+    }
+}
+
+/// Opens a special folder in the active replacement; false for other addresses.
+pub fn open_special_folder(address: &str) -> bool {
+    special_folder(address).is_some_and(|a| replacement_file_manager().is_some_and(|exe| launch::executable_args(&exe, &[a])))
+}
+
+#[test]
+fn special_folders_have_one_address_each() {
+    for bin in ["shell:recyclebinfolder", "::{645ff040-5081-101b-9f08-00aa002f954e}", "shell:::{645FF040-5081-101B-9F08-00AA002F954E}"] {
+        assert_eq!(special_folder(bin), Some(RECYCLE_BIN));
+    }
+    assert_eq!(special_folder("shell:::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"), Some(THIS_PC));
+    assert_eq!(special_folder("::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}"), Some(THIS_PC));
+    for other in ["shell:ControlPanelFolder", "shell:", "", r"C:\Корзина", "ms-settings:"] {
+        assert_eq!(special_folder(other), None);
+    }
 }
 
 /// The languages the `t!` / `tf!` arms are named after. Only English is ever shown (`lang`).

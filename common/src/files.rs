@@ -6,6 +6,8 @@ pub enum Target {
     Default,
     Directory(String),
     Select(String),
+    /// This PC or the Recycle Bin, by the address rust-explorer knows.
+    Special(&'static str),
 }
 
 impl Target {
@@ -20,10 +22,13 @@ impl Target {
         if args.is_empty() {
             return Some(Self::Default);
         }
+        if let Some(address) = crate::special_folder(args.trim_matches('"')) {
+            return Some(Self::Special(address));
+        }
         if let Some((verb, target)) = args.split_once(',') {
             if verb.eq_ignore_ascii_case("/select") {
                 let path = std::path::absolute(target.trim().trim_matches('"')).ok()?;
-                return path.is_file().then(|| Self::Select(path.to_string_lossy().into_owned()));
+                return path.exists().then(|| Self::Select(path.to_string_lossy().into_owned()));
             }
             if verb.eq_ignore_ascii_case("/e") || verb.eq_ignore_ascii_case("/n") {
                 return Self::directory(target);
@@ -37,6 +42,7 @@ impl Target {
             Self::Default => vec![],
             Self::Directory(path) => vec![path.as_str()],
             Self::Select(path) => vec!["--select", path.as_str()],
+            Self::Special(address) => vec![*address],
         };
         if new_window {
             args.push("--new-window");
@@ -74,12 +80,15 @@ mod tests {
     use super::Target;
 
     #[test]
-    fn a_real_file_and_directory_are_supported_but_namespaces_stay_in_windows() {
+    fn a_real_file_and_directory_are_supported_but_other_namespaces_stay_in_windows() {
         let dir = std::env::current_dir().unwrap();
         let file = dir.join("Cargo.toml");
         assert_eq!(Target::explorer_args(&format!("/select,\"{}\"", file.display())), Some(Target::Select(file.to_string_lossy().into())));
         assert_eq!(Target::explorer_args(&format!("/e,\"{}\"", dir.display())), Some(Target::Directory(dir.to_string_lossy().into())));
-        for address in ["shell:MyComputerFolder", "shell:ControlPanelFolder", "ms-settings:", "/factory,{1234} -Embedding"] {
+        assert_eq!(Target::explorer_args(&format!("/select,\"{}\"", dir.join("src").display())), Some(Target::Select(dir.join("src").to_string_lossy().into())));
+        assert_eq!(Target::explorer_args("shell:MyComputerFolder"), Some(Target::Special(crate::THIS_PC)));
+        assert_eq!(Target::explorer_args("shell:RecycleBinFolder"), Some(Target::Special(crate::RECYCLE_BIN)));
+        for address in ["shell:ControlPanelFolder", "ms-settings:", "/factory,{1234} -Embedding"] {
             assert_eq!(Target::explorer_args(address), None);
         }
     }

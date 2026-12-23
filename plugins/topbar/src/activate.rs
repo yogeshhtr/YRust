@@ -288,7 +288,7 @@ pub(super) unsafe fn launch_instance(button: DragButton) {
         DragButton::Window(w) => {
             let w = w as HWND;
             let exe = exe_of(w);
-            if let Some(rx) = file_manager::replacement().filter(|_| file_manager::window(w, &exe)) {
+            if let Some(rx) = file_manager::replacement().filter(|_| file_manager::window(w, &exe) || i18n::files::windows_explorer(&exe)) {
                 open_file_manager(&rx, true);
             } else if std::path::Path::new(&exe).file_name().is_some_and(|n| n.eq_ignore_ascii_case("explorer.exe")) {
                 i18n::launch::program("explorer.exe"); // Explorer's windows have no app id to activate (#880)
@@ -350,7 +350,7 @@ pub(super) unsafe fn open(path: &[u16]) {
     // the bar never takes the foreground (WS_EX_NOACTIVATE), so what it starts (via explorer / runas) may not come to the
     // front either; it did get the click, which lets it hand that right on (#207)
     AllowSetForegroundWindow(u32::MAX); // ASFW_ANY
-    if yrust_common::open_this_pc(&p) {
+    if yrust_common::open_special_folder(&p) {
         return;
     }
     if p.to_lowercase().ends_with(".lnk") || p.to_lowercase().ends_with(".appref-ms") {
