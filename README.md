@@ -31,7 +31,6 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="WinRust desktop in the Normal theme: a dark bar along the top with app icons, CPU and memory widgets, and a clean Windows 11 wallpaper" width="100%"></p>
 
@@ -64,7 +63,7 @@
 
 ## Why WinRust
 
-<p align="center"><b>185×</b> faster search · <b>46 MB</b> shell memory · <b>9</b> styles · <b>13</b> languages</p>
+<p align="center"><b>185×</b> faster search · <b>46 MB</b> shell memory · <b>9</b> styles</p>
 
 <table>
 <tr>
@@ -74,7 +73,7 @@
 </tr>
 <tr>
 <td width="33%" valign="top"><b>Reversible</b><br>Every value is saved before it changes and put back on uninstall. One button removes everything.</td>
-<td width="33%" valign="top"><b>Yours</b><br>Nine styles plus saved looks, including the Liquid Glass Oxid dock (BETA), any colour, the bar on any edge, 13 languages.</td>
+<td width="33%" valign="top"><b>Yours</b><br>Nine styles plus saved looks, any colour, the bar on any edge.</td>
 <td width="33%" valign="top"><b>Together</b><br>Help, ideas and setups in English and Russian on <a href="https://discord.gg/5H4r7kBsxP">Discord</a>.</td>
 </tr>
 </table>
@@ -102,7 +101,7 @@
 **Try first:** with nothing installed, the first page has **Try for 15 minutes without installing**: the bar, Start and quick settings run from a temporary folder, then close and the Windows taskbar comes back. Nothing is installed.
 
 <details>
-<summary><b>Updates, language, and more install notes</b></summary>
+<summary><b>Updates and more install notes</b></summary>
 
 Windows Search is optional: on a stripped Windows (for example a debloated LTSC image without the Windows Search service) that step is skipped with a warning instead of failing the install.
 
@@ -112,7 +111,7 @@ If UAC asks for **another administrator's** password, the per-user settings (sta
 
 **Manual update:** download the new `WinRust.exe` from the releases page, run it as administrator and press **Update…** on the first page (shown when at least one installed component differs from the installer): components that differ are ticked, untick what should stay as it is and press **Update**. Your settings and the saved original Windows values stay.
 
-The installer is in English. Its corner holds a language drop-down — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文, 한국어, Українська (a text without a translation shows in English); the same list sits behind the gear on the bar (**Bar settings → Language**), and rust-settings has it on its Personalization page (**Interface language**). The choice is stored in `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`); every running WinRust program switches within a second, no restart needed (a window that builds some texts when it opens, such as menus or column headers, shows those in the new language the next time it opens).
+YRust is in English only.
 
 </details>
 
@@ -180,7 +179,6 @@ The gear at the left end of the bar opens **Bar settings**; a style picked on it
 | **Ruby** | Deep garnet with a bright ruby accent: a smooth top-to-bottom gradient with a soft gloss, behind the bar and its panels |
 | **Windows 98** (BETA) | Classic grey with a navy accent, square corners, Tahoma. Colours, corners and font only: no 3D bevels yet |
 | **Windows 7** (BETA) | Aero-like glass blue with white text |
-| **Oxid** (BETA; by [@bloodyhill](https://github.com/bloodyhill)) | Liquid Glass dock and panels rendered on the GPU; the glass can be turned off |
 
 <details>
 <summary><b>Saved looks, theme files, and preview transparency</b></summary>
@@ -257,7 +255,6 @@ What changed: the bar follows window events instead of listing every window twic
 
 - **Found a bug or want a feature?** [Open an issue](https://github.com/HuhDept/WinRust/issues/new). Say your Windows version and which plugins are installed; if the installer is involved, attach the end of `%ProgramData%\plugin-launcher\install.log`. English or Russian are both fine.
 - **Pull requests are welcome.** One fix or one feature per PR, built and tested (`cargo test --workspace`). Big PRs that mix many changes are hard to review and get closed.
-- **Translations** live in the code: the `t!` / `tf!` macros in `common/`. A new language means adding it there and to every text.
 
 ## Star History
 
@@ -329,7 +326,7 @@ src/            the installer (plugin-launcher.exe)
   main.rs         the plugin table PLUGINS: name, texts, install/uninstall pair, icon
   install/        what each plugin changes and how it is undone (one file per plugin)
   cli.rs, ui.rs   the command line and the window; both call the same install functions
-common/         winrust-common: language switch (t!/tf!: 13 languages), UI styles and palettes, reg.exe output parser, NTFS MFT reader
+common/         winrust-common: texts (t!/tf!), UI styles and palettes, reg.exe output parser, NTFS MFT reader
 plugins/        sources of every plugin, each its own crate
 ReShell/        reshell (desktop hotkeys, topbar safety net), ships with topbar
 payload.txt     the exes embedded into the installer, and where the build puts them
@@ -337,10 +334,6 @@ payload/        those exes once built (not in git)
 scripts/        build, update, release
 ```
 Everything is one cargo workspace (one `Cargo.lock`, every exe in `target\release`). `plugins/rust-search` builds separately because it needs `panic = "unwind"` (see `Cargo.toml`).
-
-### Adding a language
-
-`t!("русский", "english", ja: "日本語", pt: "português", zh: "中文", ko: "한국어", uk: "українська")` and `tf!(…)` return each text in the current language. Russian and English are required; the others are optional (`ja:`, `pt:`, `zh:`, `cs:`, `es:`, `de:`, `fr:`, `tr:`, `tw:`, `ko:`, `uk:`) and show the English text when missing. The languages are the `Lang` enum in `common/src/lib.rs`.
 
 ### Build
 

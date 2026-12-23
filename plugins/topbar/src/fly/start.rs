@@ -8,7 +8,6 @@ pub(super) struct AppEntry {
     pub(super) name: String,
     pub(super) lower: String,
     pub(super) initials: String,
-    pub(super) pinyin: Vec<(String, String)>, // (full pinyin, initials) per reading of a name with Han characters: 音乐 -> yinle/yl, yinyue/yy
     pub(super) path: Vec<u16>,
     pub(super) path_str: String,
     pub(super) is_store: bool,
@@ -17,56 +16,15 @@ pub(super) struct AppEntry {
     pub(super) group: Option<String>, // the folder row it is listed under: its Start menu folder, or Windows Tools
 }
 
-/// Pinyin search keys of a name with Han characters: (full pinyin, initials) per reading of every polyphonic character.
-/// Empty when the name has no Han characters at all, so other names keep matching by their own letters only.
-fn pinyin_keys(name: &str) -> Vec<(String, String)> {
-    use pinyin::ToPinyinMulti;
-    const MAX: usize = 32; // readings multiply: a sane ceiling for names with many polyphonic characters
-    let mut han = false;
-    let mut keys: Vec<(String, String)> = vec![(String::new(), String::new())];
-    for c in name.chars() {
-        let parts: Vec<(String, String)> = if let Some(multi) = c.to_pinyin_multi() {
-            han = true;
-            let mut v: Vec<(String, String)> = Vec::new();
-            for p in multi {
-                let plain = p.plain();
-                let full = plain.to_string();
-                let first = plain.chars().next().map(String::from).unwrap_or_default();
-                if !v.iter().any(|x| x.0 == full) {
-                    v.push((full, first));
-                }
-            }
-            v
-        } else if c.is_ascii_alphanumeric() {
-            let lower = c.to_ascii_lowercase().to_string();
-            vec![(lower.clone(), lower)]
-        } else {
-            continue;
-        };
-        let mut next = Vec::with_capacity((keys.len() * parts.len()).min(MAX));
-        'outer: for (full, ini) in &keys {
-            for (f, i) in &parts {
-                if next.len() >= MAX {
-                    break 'outer;
-                }
-                next.push((format!("{full}{f}"), format!("{ini}{i}")));
-            }
-        }
-        keys = next;
-    }
-    if han { keys } else { Vec::new() }
-}
-
 impl AppEntry {
     pub(super) fn new(name: String, path: Vec<u16>, loose: bool) -> Self {
         let lower = name.to_lowercase();
         let initials: String = lower.split(|c: char| !c.is_alphanumeric()).filter_map(|w| w.chars().next()).collect();
-        let pinyin = pinyin_keys(&name);
         let path_str = wstr(&path);
         let is_store = path_str.starts_with("shell:");
         let is_group = path_str.starts_with(GROUP);
         let group = group_of(&path_str).map(str::to_string);
-        Self { name, lower, initials, pinyin, path, path_str, is_store, is_group, loose, group }
+        Self { name, lower, initials, path, path_str, is_store, is_group, loose, group }
     }
 }
 
@@ -1102,9 +1060,7 @@ fn filtered_all() -> (Vec<usize>, Seg) {
             .enumerate()
             .filter(|(_, a)| !a.is_group)
             .filter_map(|(i, a)| {
-                // a Chinese name's pinyin (full and initials) matches after its own letters
                 let s = score_pre(&a.lower, &a.initials, &q, q_chars)
-                    .or_else(|| a.pinyin.iter().filter_map(|(full, ini)| score_pre(full, ini, &q, q_chars)).min().map(|s| s + 4))
                     .or_else(|| if same_layout { None } else { score_pre(&a.lower, &a.initials, &fq, fq_chars).map(|s| s + 4) })?;
                 let u = usage_map.get(&a.lower).copied().unwrap_or(0);
                 Some((winrust_common::apps::rank_level(s), u32::MAX - u, s, i))
@@ -1201,41 +1157,5 @@ mod navigation_tests {
         assert_eq!(enter_choice(false, None, true, 2, Some(8)), EnterTarget::Row(2));
         assert_eq!(enter_choice(false, None, false, 0, Some(8)), EnterTarget::Favorite(8));
         assert_eq!(enter_choice(false, None, false, 0, None), EnterTarget::Row(0));
-    }
-}
-
-#[cfg(test)]
-mod pinyin_tests {
-    use super::*;
-
-    fn has(name: &str, full: &str, ini: &str) -> bool {
-        pinyin_keys(name).iter().any(|(f, i)| f == full && i == ini)
-    }
-
-    #[test]
-    fn han_names_get_full_pinyin_and_initials() {
-        let keys = pinyin_keys("微信");
-        assert_eq!(keys[0], ("weixin".to_string(), "wx".to_string())); // the common reading comes first
-        assert!(keys.contains(&("weixin".to_string(), "wx".to_string())));
-        assert!(has("音乐", "yinyue", "yy"));
-        assert!(has("音乐", "yinle", "yl"));
-        assert!(has("重庆", "chongqing", "cq"));
-        assert!(has("银行", "yinhang", "yh"));
-        assert!(has("QQ音乐", "qqyinyue", "qqyy"));
-        assert!(has("WPS 文字", "wpswenzi", "wpswz"));
-    }
-
-    #[test]
-    fn names_without_han_get_no_pinyin_keys() {
-        assert!(pinyin_keys("Visual Studio Code").is_empty());
-        assert!(pinyin_keys("7-Zip").is_empty());
-    }
-
-    #[test]
-    fn pinyin_matches_by_score_pre() {
-        let (full, ini) = &pinyin_keys("微信")[0];
-        assert_eq!(score_pre(full, ini, "weixin", 6), Some(0));
-        assert_eq!(score_pre(full, ini, "wx", 2), Some(2));
-        assert_eq!(score_pre(full, ini, "xin", 3), Some(3));
     }
 }

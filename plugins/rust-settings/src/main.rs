@@ -146,7 +146,6 @@ enum Op {
     Hot,    // mobile hotspot on/off
     HotName, // asks for the hotspot's network name
     HotPass, // asks for the hotspot's password
-    UiLang, // the language of every WinRust program
     SettingsLayout, // grid home vs left sidebar list
     Look(u8), // a setting of the WinRust bar, see look.rs
     WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
@@ -167,9 +166,6 @@ enum Op {
     Cfa,
     MemoryIntegrity,
 }
-
-/// The languages the drop-down offers, in the order it shows them.
-const LANGS: [winrust_common::Lang; 13] = [winrust_common::Lang::En, winrust_common::Lang::Ru, winrust_common::Lang::Ja, winrust_common::Lang::Pt, winrust_common::Lang::Zh, winrust_common::Lang::Cs, winrust_common::Lang::Es, winrust_common::Lang::De, winrust_common::Lang::Fr, winrust_common::Lang::Tr, winrust_common::Lang::ZhTw, winrust_common::Lang::Ko, winrust_common::Lang::Uk];
 
 #[derive(Clone)]
 enum Cmd {

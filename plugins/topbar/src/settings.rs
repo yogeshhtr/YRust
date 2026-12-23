@@ -117,7 +117,7 @@ unsafe fn autoscroll(h: HWND, on: bool, x: i32, y: i32) {
 /// with it (the reset asks twice).
 unsafe fn reset_section(h: HWND, s: usize) {
     use i18n::style::{self as st, Side, Style};
-    if bar_settings_locked() && s != 7 {
+    if bar_settings_locked() {
         RESET_ARMED.set(false);
         InvalidateRect(h, null(), 0);
         return; // the policy forbids changing bar settings: their reset too, as in `activate`
@@ -152,7 +152,7 @@ unsafe fn reset_section(h: HWND, s: usize) {
             st::set_align_left(!i18n::win11());
             st::set_start_left(false);
             st::set_tray_all(false);
-            off!(Opt::StartFirst, Opt::NeverCombine, Opt::NoSearch, Opt::SearchPill, Opt::NoTaskView, Opt::NoStore, Opt::StartGrid, Opt::StartAll, Opt::NoDiscordCount, Opt::NepaliDate, Opt::Keyboard, Opt::NoGear, Opt::NoStartPins, Opt::RecycleBin, Opt::PowerOrder, Opt::CpuWidget, Opt::MemWidget, Opt::GpuWidget, Opt::NetWidget, Opt::CompactStats);
+            off!(Opt::StartFirst, Opt::NeverCombine, Opt::NoSearch, Opt::SearchPill, Opt::NoTaskView, Opt::NoStore, Opt::StartGrid, Opt::StartAll, Opt::NoDiscordCount, Opt::Keyboard, Opt::NoGear, Opt::NoStartPins, Opt::RecycleBin, Opt::PowerOrder, Opt::CpuWidget, Opt::MemWidget, Opt::GpuWidget, Opt::NetWidget, Opt::CompactStats);
             crate::set_power_shown(true);
             refresh_buttons();
             second::invalidate();
@@ -174,12 +174,9 @@ unsafe fn reset_section(h: HWND, s: usize) {
         }
         6 => off!(Opt::NoSnip, Opt::ShotAlways, Opt::PrtScRegion, Opt::ShotNoClip, Opt::ShotNoFile, Opt::ShotFormat, Opt::ShotQuality, Opt::ShotUpload, Opt::ShotKey, Opt::ShotLens, Opt::ColorRgb, Opt::ShotHint),
         7 => {
-            // the default is Windows' own display language: the choice file goes away, the reload follows Windows
-            if let Some(f) = std::env::var_os("ProgramData").map(|p| std::path::PathBuf::from(p).join("WinRust").join("lang.txt")) {
-                _ = std::fs::remove_file(f);
-            }
-            i18n::reload_lang();
-            InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
+            off!(Opt::NepaliDate);
+            second::invalidate();
+            relook(true);
         }
         // the Bar menu section: its order, lock and hints, nothing else
         9 => {
@@ -524,7 +521,7 @@ fn sections() -> [(&'static str, &'static str, &'static str); 10] {
         ("\u{E7F4}", t!("Окна и уведомления", "Windows and notifications", ja: "ウィンドウと通知", pt: "Janelas e notificações", zh: "窗口与通知", es: "Ventanas y notificaciones", de: "Fenster und Benachrichtigungen", fr: "Fenêtres et notifications", tr: "Pencereler ve bildirimler", tw: "視窗與通知", ko: "창 및 알림", uk: "Вікна та сповіщення"), t!("Как ведут себя окна, мониторы и уведомления", "How windows, monitors and notifications behave", ja: "ウィンドウ、モニター、通知の動作", pt: "Como janelas, monitores e notificações se comportam", zh: "窗口、显示器和通知的行为", es: "Cómo se comportan las ventanas, los monitores y las notificaciones", de: "Wie sich Fenster, Monitore und Benachrichtigungen verhalten", fr: "Comportement des fenêtres, des écrans et des notifications", tr: "Pencereler, ekranlar ve bildirimler nasıl davransın?", tw: "視窗、顯示器與通知的運作方式", ko: "창, 모니터 및 알림 동작 설정", uk: "Як поводяться вікна, монітори та сповіщення")),
         ("\u{E7F8}", t!("Динамический остров", "Dynamic Island", ja: "ダイナミック アイランド", pt: "Ilha dinâmica", zh: "灵动岛", tw: "動態島", uk: "Динамічний острів"), t!("Капсула вверху экрана: часы, музыка, батарея", "A pill at the top of the screen: clock, music, battery", ja: "画面上部のピル: 時計、音楽、バッテリー", pt: "Uma cápsula no topo da tela: relógio, música, bateria", zh: "屏幕顶部的胶囊：时钟、音乐、电池", tw: "螢幕頂端的膠囊列：時鐘、音樂、電池", uk: "Капсула вгорі екрана: годинник, музика, батарея")),
         ("\u{E722}", t!("Снимки экрана", "Screenshots", tw: "螢幕擷取畫面", zh: "截图", uk: "Знімки екрана"), t!("Клавиша, куда сохранять, формат и загрузка", "Hotkey, where to save, format and upload", tw: "快速鍵、儲存位置、格式與上傳", zh: "快捷键、保存位置、格式和上传", uk: "Клавіша, куди зберігати, формат і завантаження")),
-        ("\u{E774}", t!("Язык", "Language", ja: "言語", pt: "Idioma", zh: "语言", es: "Idioma", de: "Sprache", fr: "Langue", tr: "Dil", tw: "語言", ko: "언어", uk: "Мова"), t!("Язык всех программ YRust", "The language of every YRust program", ja: "すべての YRust プログラムの言語", pt: "O idioma de todos os programas da YRust", zh: "所有 YRust 程序的语言", es: "El idioma de todos los programas de YRust", de: "Die Sprache aller YRust-Programme", fr: "Langue de tous les programmes YRust", tr: "Tüm YRust programlarının dili", tw: "所有 YRust 程式的語言", ko: "모든 YRust 프로그램의 언어", uk: "Мова всіх програм YRust")),
+        ("\u{E823}", t!("Часы", "Clock"), t!("Непальская дата и секунды", "The Nepali date and the seconds")),
         ("\u{E777}", t!("Сброс", "Reset", ja: "リセット", pt: "Restaurar", zh: "重置", es: "Restablecer", de: "Zurücksetzen", fr: "Réinitialiser", tr: "Sıfırla", tw: "重設", ko: "초기화", uk: "Скидання"), t!("Тема, цвета, панель. Сохранённые виды останутся", "Theme, colors, bar. Saved looks stay", ja: "テーマ、色、バー。保存した外観は残ります", pt: "Tema, cores, barra. As aparências salvas permanecem", zh: "主题、颜色、任务栏。已保存的外观保留", es: "Tema, colores, barra. Los aspectos guardados se conservan", de: "Design, Farben, Leiste. Gespeicherte Designs bleiben erhalten", fr: "Thème, couleurs et barre. Les apparences enregistrées sont conservées", tr: "Tema, renkler ve çubuk sıfırlanır. Kayıtlı görünümler kalır", tw: "佈景主題、色彩、工作列。已儲存的外觀會保留", ko: "테마, 색상, 작업 표시줄을 초기화합니다. 저장한 모양은 유지됩니다.", uk: "Тема, кольори, панель. Збережені вигляди залишаться")),
         ("\u{E700}", t!("Меню панели", "Bar menu", ja: "バーのメニュー", pt: "Menu da barra", zh: "任务栏菜单", es: "Menú de la barra", de: "Leistenmenü", fr: "Menu de la barre", tr: "Çubuk menüsü", tw: "工作列選單", ko: "작업 표시줄 메뉴", uk: "Меню панелі"), t!("Что открывает правый клик по панели, и в каком порядке", "What a right click on the bar opens, and in what order", ja: "バーを右クリックしたときの項目とその順序", pt: "O que um clique direito na barra abre, e em que ordem", zh: "右键点击任务栏打开的内容及其顺序", es: "Lo que abre un clic derecho en la barra, y en qué orden", de: "Was ein Rechtsklick auf die Leiste öffnet, und in welcher Reihenfolge", fr: "Ce qu'ouvre un clic droit sur la barre, et dans quel ordre", tr: "Çubuğa sağ tıklamanın açtığı şey ve sırası", tw: "右鍵點擊工作列會開啟的項目及其順序", ko: "작업 표시줄을 오른쪽 클릭했을 때 열리는 항목과 순서", uk: "Що відкриває правий клік по панелі та в якому порядку")),
     ]
@@ -1158,13 +1155,6 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                     std::thread::spawn(crate::fly::load_apps); // the list follows at once
                 })),
                 toggle(t!("Число непрочитанных у Discord", "Discord's unread count", ja: "Discord の未読数", pt: "Contagem de não lidas do Discord", zh: "Discord 未读数", tw: "Discord 未讀數", uk: "Кількість непрочитаних у Discord"), crate::opt(Opt::NoDiscordCount) == 0, tb(|| flip(Opt::NoDiscordCount))),
-                choice(t!("Непальская дата", "Nepali date"),
-                    &[(0, t!("Нет", "Off").to_string()), (1, "8 Poush 2083".to_string()), (2, "\u{96E} पौष \u{968}\u{966}\u{96E}\u{969}".to_string())],
-                    crate::opt(Opt::NepaliDate), |v| {
-                    crate::set_opt(Opt::NepaliDate, v);
-                    second::invalidate();
-                    relook(true); // the clock gets wider or narrower
-                }),
                 toggle(t!("Сенсорная клавиатура", "Touch keyboard", ja: "タッチ キーボード", pt: "Teclado virtual", zh: "触摸键盘", es: "Teclado táctil", de: "Touchtastatur", fr: "Clavier tactile", tr: "Dokunmatik klavye", tw: "觸控式鍵盤", ko: "터치 키보드", uk: "Сенсорна клавіатура"), crate::opt(Opt::Keyboard) != 0, tb(|| flip(Opt::Keyboard))),
                 // Windows 10's "Always show all icons" is its default, Windows 11's per-icon choices seed the list instead
                 toggle(t!("Все значки трея на панели", "Every tray icon on the bar", ja: "すべてのトレイ アイコンをバーに表示", pt: "Todos os ícones da bandeja na barra", zh: "所有托盘图标都显示在任务栏上", tw: "在工作列上顯示所有系統匣圖示", uk: "Усі значки трею на панелі"), st::tray_all(), tb(|| st::set_tray_all(!st::tray_all()))),
@@ -1327,17 +1317,20 @@ unsafe fn rows(s: usize) -> Vec<Row> {
             ]
         }
         6 => shot_rows(),
-        7 => {
-            use i18n::Lang::*;
-            let mut v = vec![head(t!("Язык всех программ YRust", "The language of every YRust program", ja: "すべての YRust プログラムの言語", pt: "O idioma de todos os programas da YRust", zh: "所有 YRust 程序的语言", es: "El idioma de todos los programas de YRust", de: "Die Sprache aller YRust-Programme", fr: "Langue de tous les programmes YRust", tr: "Tüm YRust programlarının dili", tw: "所有 YRust 程式的語言", ko: "모든 YRust 프로그램의 언어", uk: "Мова всіх програм YRust"))];
-            v.extend([En, Ru, Ja, Pt, Zh, Cs, Es, De, Fr, Tr, ZhTw, Ko, Uk].into_iter().map(|l| {
-                radio(l.name(), l == lang!(), move || {
-                    i18n::set_lang(l);
-                    InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
-                })
-            }));
-            v
-        }
+        7 => vec![
+            head(t!("Часы на панели", "The clock on the bar")),
+            choice(t!("Непальская дата", "Nepali date"),
+                &[(0, t!("Нет", "Off").to_string()), (1, "8 Poush 2083".to_string()), (2, "\u{96E} पौष \u{968}\u{966}\u{96E}\u{969}".to_string())],
+                crate::opt(Opt::NepaliDate), |v| {
+                crate::set_opt(Opt::NepaliDate, v);
+                second::invalidate();
+                relook(true); // the clock gets wider or narrower
+            }),
+            toggle(t!("Показывать секунды", "Show seconds"), crate::SHOW_SECONDS.get(), || {
+                crate::toggle_seconds();
+                second::invalidate();
+            }),
+        ],
         9 => {
             let op = i18n::style::bar_opacity();
             let entries = crate::barmenu::order();
@@ -1396,7 +1389,7 @@ unsafe fn rows(s: usize) -> Vec<Row> {
             },
         ],
     };
-    if bar_settings_locked() && s != 7 {
+    if bar_settings_locked() {
         v.insert(0, Row::new(t!("Настройки панели заблокированы политикой (NoSetTaskbar)", "Bar settings are locked by policy (NoSetTaskbar)", ja: "ポリシー (NoSetTaskbar) によりバー設定はロックされています", pt: "Configurações da barra bloqueadas pela política (NoSetTaskbar)", zh: "任务栏设置已被策略 (NoSetTaskbar) 锁定", tw: "工作列設定已由原則 (NoSetTaskbar) 鎖定", uk: "Налаштування панелі заблоковано політикою (NoSetTaskbar)"), Kind::Note, |_| {}));
     }
     v
@@ -1633,7 +1626,7 @@ unsafe fn goto(h: HWND, s: usize) {
 
 /// Runs row `i` (chip `opt` of a row of choices; a click beside the chips only puts the focus there) and shows the result.
 unsafe fn activate(h: HWND, i: usize, opt: Option<usize>) {
-    if bar_settings_locked() && SEC.get() != 7 {
+    if bar_settings_locked() {
         return; // the policy forbids changing bar settings
     }
     let Some(r) = current_rows().into_iter().nth(i).filter(Row::live) else { return };

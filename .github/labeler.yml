@@ -62,9 +62,7 @@ plugins:
 i18n:
   - changed-files:
       - any-glob-to-any-file:
-          - 'README.*.md'
-          - 'ROADMAP.*.md'
-          - 'scripts/check-zh-tw.py'
+          - 'common/src/tables.rs'
 
 documentation:
   - changed-files:

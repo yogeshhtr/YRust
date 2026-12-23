@@ -9,7 +9,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 
 - `t!(ru, en, ja: .., pt: .., zh: .., ..)` is a text in the current language; `tf!` is `format!` with the same arms (checked at compile time).
   A language without its arm shows English.
-- Languages: en, ru, ja, pt, zh, cs, es, de, fr, tr, zh-TW (`tw:`), ko, uk. The list is `Lang` in `src/lib.rs`; the choice is in `%ProgramData%\WinRust\lang.txt`.
+- YRust shows English only: `lang()` is a constant and the compiler drops the other arms. They stay in the source for merges from WinRust; new texts need only ru and en.
 - `lang!()` and `en!()` return Russian under `cfg!(test)`, so unit tests keep Russian expectations. Use them, not `lang()`, in code that has tests.
 - Static tables of texts go through `tables.rs` (keyed by the English text).
 
@@ -17,7 +17,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 
 | File under `src/` | What |
 |---|---|
-| `lib.rs` | language switch, macros, `utf8_console`, shared small helpers |
+| `lib.rs` | text macros, `utf8_console`, shared small helpers |
 | `style.rs`, `style/` | the UI style all programs share (`style.txt`), the "style changed" message, Windows-looks colours |
 | `shortcuts.rs` | centralized keyboard shortcut registry (`%APPDATA%\WinRust\shortcuts.txt`), `get`/`cached`/`reload`, conflict checks; doc comment lists intentionally excluded actions and tools. Guide: `docs/agents/shortcuts.md` |
 | `reg.rs`, `startup.rs`, `svc.rs`, `proc.rs` | registry, Run/StartupApproved helpers, services, processes without starting `reg.exe` / `sc.exe` / PowerShell |
