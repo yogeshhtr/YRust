@@ -39,19 +39,6 @@ pub(crate) static APP_NAMES: Mutex<Option<(std::collections::HashMap<String, Str
 /// Shortcuts already opened for APP_NAMES: (target exe, has arguments), by .lnk path.
 pub(super) static LNK_SEEN: Mutex<Option<std::collections::HashMap<Vec<u16>, (String, bool)>>> = Mutex::new(None);
 
-/// Start's banner: the mod store lives in the search card (rs-launcher), opened on its "mods" page (hotkey id 3).
-pub(super) unsafe fn open_store() -> bool {
-    let h = FindWindowW(wide("rs_launcher").as_ptr(), null());
-    if h.is_null() {
-        return false;
-    }
-    let mut pid = 0;
-    GetWindowThreadProcessId(h, &mut pid);
-    AllowSetForegroundWindow(pid); // the card must take the keyboard
-    PostMessageW(h, WM_HOTKEY, 3, 0);
-    true
-}
-
 // The touch keyboard's own switch: the COM object Windows' tray button uses (an undocumented but long-stable class). Starting
 // TabTip.exe again does nothing while it already runs, which is how it sits from boot on (#807).
 #[windows::core::interface("37c994e7-432b-4834-a2f7-dce1f13b834b")]
@@ -76,11 +63,11 @@ pub fn touch_keyboard() {
     let _ = std::process::Command::new(exe).spawn();
 }
 
-/// The app list starts under the store banner, or in its place (#352); in the macOS style under the favourites and
+/// The app list starts under the search field; in the macOS style under the favourites and
 /// the list's caption.
 pub(super) fn list_y() -> i32 { fav_y() + fav_h() + cap_h() }
-/// Where the favourites row would start: under the store banner, or in its place.
-pub(super) fn fav_y() -> i32 { start_top() + if store_on() { 62 } else { 0 } }
+/// Where the favourites row would start.
+pub(super) fn fav_y() -> i32 { start_top() }
 
 fn search_visible(hide_empty: bool, empty: bool, composing: bool) -> bool {
     !hide_empty || !empty || composing
@@ -98,10 +85,6 @@ fn hidden_search_returns_for_typing_and_ime() {
     assert!(!search_visible(true, true, false));
     assert!(search_visible(true, false, false));
     assert!(search_visible(true, true, true));
-}
-/// The mod store's row: WinRust's styles show it unless it is switched off, the macOS style only when asked to.
-pub(super) fn store_on() -> bool {
-    if crate::mac() { i18n::style::glass_cfg().store } else { crate::opt(crate::Opt::NoStore) == 0 }
 }
 /// Height of Start's favourites row in the macOS style (0 when it is off, a search is typed, or nothing qualifies).
 pub(super) fn fav_h() -> i32 { if fav_on() { fav_full() } else { 0 } }
@@ -332,7 +315,7 @@ pub(super) fn start_h() -> i32 {
     if crate::mac() {
         // as tall as its favourites and eight rows under their caption need (ten links fit beside those); the same
         // while a search is typed
-        let top = 66 + (if store_on() { 62 } else { 0 }) + fav_full();
+        let top = 66 + fav_full();
         return room.min(top + CAP_H + MAC_ROWS * row_h() + foot()).max(top + CAP_H + row_h() * 3 + foot());
     }
     if style() == i18n::style::Style::Win7 {

@@ -24,7 +24,6 @@ pub mod live_wallpaper;
 pub mod mem;
 pub mod mft;
 pub mod mft_runs;
-pub mod mods;
 pub mod motion;
 pub mod place;
 pub mod policy;

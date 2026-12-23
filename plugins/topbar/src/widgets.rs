@@ -1,6 +1,5 @@
-//! topbar: widgets: the built-in processor and memory ones (#205) and the mods'. The `widget` blocks of the mods run in rs-launcher (with the user's normal rights, never in this
-//! elevated bar); their texts arrive in %LOCALAPPDATA%\WinRust\widgets.txt, one per line, rewritten only when one
-//! changes. They sit as small pills between the tray icons and the system group. Not on a side bar: text does not fit.
+//! topbar: widgets: processor, memory, graphics card and network (#205). They sit as small pills between the tray icons
+//! and the system group. Not on a side bar: text does not fit.
 //!
 //! A pill keeps the room it was given. `Layout` takes the widgets' width off the row (`sys.0 - widgets::width()`), and the
 //! tray, the button width and the start of the row are laid out from that number. Measuring the text as it is at the
@@ -9,14 +8,7 @@
 use super::*;
 use std::sync::Mutex;
 
-static TEXTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-static STAMP: Mutex<Option<std::time::SystemTime>> = Mutex::new(None);
-
-fn file() -> Option<PathBuf> {
-    winrust_common::mods::widgets_file()
-}
-
-static OWN: Mutex<Vec<String>> = Mutex::new(Vec::new()); // the built-in ones, left of the mods'
+static OWN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static TIMES: Mutex<(u64, u64)> = Mutex::new((0, 0)); // (idle, total) processor time at the last look
 
 /// Percent busy between two (idle, total) readings.
@@ -233,36 +225,14 @@ fn own() -> (Vec<String>, bool) {
 }
 
 fn texts() -> Vec<String> {
-    let mut v = OWN.lock().unwrap().clone();
-    v.extend(TEXTS.lock().unwrap().iter().cloned());
-    v
+    OWN.lock().unwrap().clone()
 }
 
 /// Once a second: true when a widget's text changed.
 pub(crate) fn poll() -> bool {
     let (new, meter_changed) = own();
     let changed = std::mem::replace(&mut *OWN.lock().unwrap(), new.clone()) != new;
-    poll_mods() | changed | meter_changed
-}
-
-/// Reads the file again when it changed; true when the texts did.
-fn poll_mods() -> bool {
-    let Some(f) = file() else { return false };
-    let stamp = std::fs::metadata(&f).and_then(|m| m.modified()).ok();
-    if *STAMP.lock().unwrap() == stamp {
-        return false;
-    }
-    *STAMP.lock().unwrap() = stamp;
-    let new = parse(&std::fs::read_to_string(&f).unwrap_or_default());
-    let mut t = TEXTS.lock().unwrap();
-    let changed = *t != new;
-    *t = new;
-    changed
-}
-
-/// At most 6 widgets of at most 40 characters: a mod must not push the tray off the bar.
-fn parse(s: &str) -> Vec<String> {
-    winrust_common::mods::parse_widgets(s)
+    changed | meter_changed
 }
 
 const PAD: i32 = 10; // inside a pill, each side
@@ -385,14 +355,6 @@ mod tests {
         assert_eq!(samples, [0, 25, 50, 75, 99, 30]);
         for _ in 0..5 { assert!(super::record(&mut samples, 30)); }
         assert!(!super::record(&mut samples, 30));
-    }
-
-    #[test]
-    fn caps() {
-        let many = (0..9).map(|i| format!("w{i}")).collect::<Vec<_>>().join("\n");
-        assert_eq!(super::parse(&many).len(), 6);
-        assert_eq!(super::parse(&"x".repeat(80))[0].chars().count(), 40);
-        assert_eq!(super::parse("\n  \nCPU 5%\n"), vec!["CPU 5%"]);
     }
 
     #[test]

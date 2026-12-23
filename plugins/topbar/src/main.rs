@@ -23,7 +23,7 @@ mod app_icon; // the app-icon size rule, pure so it can be tested on any host
 mod clip;
 mod rec; // screen recording into an MP4 file
 mod icon_contrast;
-mod widgets; // the mods' widgets on the bar
+mod widgets; // processor, memory, graphics and network on the bar
 mod emoji;
 mod hist;
 mod fly;
@@ -299,8 +299,8 @@ struct Cds {
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, NepaliDate }
-pub(crate) const OPTS: [(Opt, &str); 74] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, NepaliDate }
+pub(crate) const OPTS: [(Opt, &str); 73] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -313,7 +313,6 @@ pub(crate) const OPTS: [(Opt, &str); 74] = [
     (Opt::NoToasts, "topbar-no-toasts.txt"),
     (Opt::CpuWidget, "topbar-widget-cpu.txt"),
     (Opt::MemWidget, "topbar-widget-memory.txt"),
-    (Opt::NoStore, "topbar-no-store.txt"),
     (Opt::NoAltHover, "topbar-no-alttab-hover.txt"),
     (Opt::MenuClick, "topbar-menu-click.txt"),
     (Opt::OwnMonitor, "topbar-own-monitor.txt"),
@@ -509,7 +508,7 @@ struct Layout {
     apps: (i32, i32),
     sys: (i32, i32),
     lead: i32, // how many slots the row gives to search and Task View
-    wid: (i32, i32), // the mods' widgets, between the tray icons and the system group
+    wid: (i32, i32), // the widgets, between the tray icons and the system group
     clock: (i32, i32),
     btn_x: Vec<i32>,
     btn_w: Vec<i32>,

@@ -42,11 +42,6 @@ rtaskmgr:
       - any-glob-to-any-file:
           - 'plugins/rtaskmgr-win32/**'
 
-mods:
-  - changed-files:
-      - any-glob-to-any-file:
-          - 'mods/**'
-
 plugins:
   - changed-files:
       - any-glob-to-any-file:

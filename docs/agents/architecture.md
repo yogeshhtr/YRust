@@ -12,7 +12,6 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
 | Shared crate | `common/` | `winrust-common`: translations, style, registry, services, MFT, change journal format. See `common/AGENTS.md`. |
 | Programs | `plugins/*`, `ReShell/` | The exes that run on the user's machine. |
 | Signing tool | `tools/winrust-sign` | Signs the update manifest and checks it. |
-| Mods | `mods/` | Scripts for rust-search (`.rhai`, `.txt`) plus the signed list of reviewed ones. |
 
 ## The plugins
 

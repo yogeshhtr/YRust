@@ -4,6 +4,34 @@
 //! repository; WinRust keeps only an index of approved projects and their file hashes.
 use std::fmt::Write as _;
 
+/// Where the app store reads its index: the repository's `store/` folder on main.
+pub const STORE_APPS: &str = "https://raw.githubusercontent.com/HuhDept/WinRust/main/store/";
+
+/// Remote deny list for the store (blocked commit/hash pairs).
+pub const DENY_LIST: &str = "https://raw.githubusercontent.com/HuhDept/WinRust/main/store/deny.txt";
+
+/// The app store's index (approved projects), downloaded on demand.
+pub fn store_apps_catalog() -> Option<Vec<IndexEntry>> {
+    fetch(&format!("{STORE_APPS}index.txt")).map(|t| parse_index(&t))
+}
+
+/// A text file over HTTPS with the curl.exe that ships with Windows 10 1803+ (no window, 15 s at most).
+pub fn fetch(url: &str) -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    let curl = std::path::PathBuf::from(std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into())).join(r"System32\curl.exe");
+    // -g: no {a,b} / [1-9] globbing; no redirects: both would reach hosts the caller did not name
+    let o = std::process::Command::new(curl).args(["-fsSLg", "--max-redirs", "0", "--max-time", "15", "--proto", "=https", url]).creation_flags(0x0800_0000).output().ok()?;
+    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+/// Raw bytes of a file over HTTPS (curl, no redirects, 120 s at most). None on failure.
+pub fn fetch_bytes(url: &str) -> Option<Vec<u8>> {
+    use std::os::windows::process::CommandExt;
+    let curl = std::path::PathBuf::from(std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into())).join(r"System32\curl.exe");
+    let o = std::process::Command::new(curl).args(["-fsSLg", "--max-redirs", "0", "--max-time", "120", "--proto", "=https", url]).creation_flags(0x0800_0000).output().ok()?;
+    o.status.success().then_some(o.stdout)
+}
+
 /// The categories a project can belong to.
 pub const CATEGORIES: &[&str] = &[
     "Apps",
@@ -297,7 +325,7 @@ pub fn parse_deny_list(text: &str) -> Vec<Blocked> {
 
 /// Fetch a deny list from a URL and parse it. Returns an empty list on failure (network or parse).
 pub fn fetch_deny_list(url: &str) -> Vec<Blocked> {
-    match crate::mods::fetch(url) {
+    match fetch(url) {
         Some(text) => parse_deny_list(&text),
         None => Vec::new(),
     }
@@ -394,7 +422,7 @@ pub fn fetch_manifest_text(repo: &str, commit: &str) -> Option<String> {
         return None;
     }
     let url = format!("https://raw.githubusercontent.com/{repo}/{commit}/winrust.toml");
-    let text = crate::mods::fetch(&url)?;
+    let text = fetch(&url)?;
     let m = Manifest::parse(&text).ok()?;
     m.validate().ok()?;
     Some(text)
@@ -421,7 +449,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
 
 /// Download the bytes of an https URL (curl). None on failure.
 pub fn download(url: &str) -> Option<Vec<u8>> {
-    crate::mods::fetch_bytes(url)
+    fetch_bytes(url)
 }
 
 /// Extract a zip archive's bytes into `dir` (creates it). Refuses path traversal.
@@ -462,7 +490,7 @@ pub fn install_project(entry: &IndexEntry) -> Result<std::path::PathBuf, String>
     if !pin_matches(&manifest, entry, &entry.commit) {
         return Err("manifest does not match the pinned index entry".into());
     }
-    let deny = fetch_deny_list(crate::mods::DENY_LIST);
+    let deny = fetch_deny_list(DENY_LIST);
     if is_blocked(&deny, &entry.commit, &manifest.sha256) {
         return Err("project is on the deny list".into());
     }

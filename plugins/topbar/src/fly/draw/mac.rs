@@ -210,21 +210,6 @@ pub(super) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> boo
         fill(dc, r(0, 66 - 4, w, 66 - 4 + 1), line, 0);
     }
     let sel = SEL.get();
-    // the mod store: a row like an app's, its tile in the accent
-    if let Some((sr, sa)) = rs.iter().copied().find(|(_, a)| *a == Act::Store) {
-        let sr = RECT { top: sr.top + sc(4), bottom: sr.bottom - sc(4), ..sr };
-        crate::mac::wash(dc, sr, if hot(sa) { 0.08 } else { 0.0 }, sc(10));
-        let tile = RECT { left: sr.left + sc(10), top: (sr.top + sr.bottom) / 2 - sc(14), right: sr.left + sc(38), bottom: (sr.top + sr.bottom) / 2 + sc(14) };
-        fill(dc, tile, pal().accent, sc(14));
-        SelectObject(dc, f_glyph);
-        text(dc, "\u{E719}", tile, white, DT_CENTER);
-        SelectObject(dc, f_semi);
-        text(dc, t!("Магазин модов", "Mod store", ja: "MOD ストア", pt: "Loja de mods", zh: "模组商店", tw: "模組商店", uk: "Магазин модів"), RECT { left: sr.left + sc(50), top: sr.top, right: sr.right - sc(30), bottom: (sr.top + sr.bottom) / 2 + sc(1) }, pal().text, DT_LEFT);
-        SelectObject(dc, f_small);
-        text(dc, t!("Фишки от сообщества", "Features from the community", ja: "コミュニティ製の機能", pt: "Recursos da comunidade", zh: "社区制作的功能", tw: "社群製作的功能", uk: "Фішки від спільноти"), RECT { left: sr.left + sc(50), top: (sr.top + sr.bottom) / 2 - sc(1), right: sr.right - sc(30), bottom: sr.bottom }, pal().dim, DT_LEFT);
-        SelectObject(dc, f_gs);
-        text(dc, "\u{E76C}", RECT { left: sr.right - sc(30), right: sr.right - sc(8), ..sr }, pal().dim, DT_CENTER);
-    }
     let f = filtered();
     SelectObject(dc, f_txt);
     if f.is_empty() {

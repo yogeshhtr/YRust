@@ -1,14 +1,12 @@
-//! Instant rows of the search card, shown above the file results: a calculator, Windows tools and settings by name, the
-//! commands of the user's mods, `kill <name>` for running programs. A row is one string
+//! Instant rows of the search card, shown above the file results: a calculator, Windows tools and settings by name,
+//! `kill <name>` for running programs. A row is one string
 //! "\u{1}title\u{1}subtitle\u{1}glyph\u{1}action" so it travels in the same list as the file paths.
-use winrust_common::{mods::{self, Mod}, t, tf};
+use winrust_common::{t, tf};
 
 pub const TAG: char = '\u{1}';
-/// The command of a script mod's hotkey or search command: "rhai:<script>:<h|c><index>" (rs-launcher calls the closure).
-pub const SCRIPT: &str = "rhai:";
 
 pub fn row(title: &str, sub: &str, glyph: &str, act: &str) -> String {
-    // the fields come from mods too: a TAG inside one would shift the next into the action
+    // a file or program name may hold anything: a TAG inside one would shift the next into the action
     let clean = |s: &str| s.chars().filter(|&c| !c.is_control() || matches!(c, '\t' | '\n' | '\r')).collect::<String>();
     let (title, sub, glyph, act) = (clean(title), clean(sub), clean(glyph), clean(act));
     format!("{TAG}{title}{TAG}{sub}{TAG}{glyph}{TAG}{act}")
@@ -20,20 +18,15 @@ pub fn split(r: &str) -> Option<(&str, &str, &str, &str)> {
     Some((it.next()?, it.next()?, it.next()?, it.next()?))
 }
 
-pub fn answers(q: &str, mods: &[Mod], procs: impl FnOnce() -> Vec<(u32, String)>) -> Vec<String> {
-    answers_for_language(q, mods, procs, winrust_common::lang!())
+pub fn answers(q: &str, procs: impl FnOnce() -> Vec<(u32, String)>) -> Vec<String> {
+    answers_for_language(q, procs, winrust_common::lang!())
 }
 
-fn answers_for_language(q: &str, mods: &[Mod], procs: impl FnOnce() -> Vec<(u32, String)>, lang: winrust_common::Lang) -> Vec<String> {
+fn answers_for_language(q: &str, procs: impl FnOnce() -> Vec<(u32, String)>, lang: winrust_common::Lang) -> Vec<String> {
     let q = q.trim();
     let ql = q.to_lowercase();
     let mut v = vec![];
-    // the mod store: "mods", "мод", "store", "магазин"
     let first = ql.split(' ').next().unwrap_or("");
-    if ["mod", "mods", "мод", "моды", "модов", "моди", "модів", "store", "магазин"].contains(&first) {
-        store_rows(&mut v);
-        return v;
-    }
     if ["issue", "report", "баг", "ошибка", "проблема", "issue"].contains(&first) {
         v.push(row(t!("Сообщить о проблеме", "Report an issue", ja: "問題を報告", pt: "Reportar problema", zh: "报告问题", cs: "Nahlásit problém", es: "Informar de un problema", de: "Problem melden", fr: "Signaler un problème", tr: "Sorun bildir", tw: "回報問題", ko: "문제 신고", uk: "Повідомити про проблему"), t!("Откроет GitHub с заполненным шаблоном", "Opens GitHub with a filled-in template", ja: "テンプレート付きで GitHub を開く", pt: "Abre o GitHub com um modelo preenchido", zh: "打开 GitHub 并填写模板", cs: "Otevře GitHub s předvyplněnou šablonou", es: "Abre GitHub con una plantilla rellenada", de: "Öffnet GitHub mit einer ausgefüllten Vorlage", fr: "Ouvre GitHub avec un modèle prérempli", tr: "GitHub’ı doldurulmuş bir şablonla açar", tw: "開啟 GitHub 並填入範本", ko: "채워진 템플릿으로 GitHub를 엽니다", uk: "Відкриє GitHub із заповненим шаблоном"), "\u{E90F}", "issue"));
         return v;
@@ -56,20 +49,12 @@ fn answers_for_language(q: &str, mods: &[Mod], procs: impl FnOnce() -> Vec<(u32,
     }
     let query_len = ql.chars().count();
     // A whole tool name can be two Han characters (for example Terminal in Chinese).
-    // Keep the three-character minimum for ordinary prefixes and mod commands.
+    // Keep the three-character minimum for ordinary prefixes.
     let short_ideographs = query_len == 2 && ql.chars().all(|c| matches!(c,
         '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}'
         | '\u{20000}'..='\u{2ffff}' | '\u{30000}'..='\u{323af}'));
     if query_len < 3 && !short_ideographs {
         return v;
-    }
-    for m in mods.iter().filter(|_| query_len >= 3) {
-        if let Mod::Command { name, cmd } = m {
-            if name.to_lowercase().contains(&ql) {
-                let shown = if cmd.starts_with(SCRIPT) { "" } else { cmd.as_str() }; // a script mod's command is its own name
-                v.push(row(name, &tf!("Мод  ·  {shown}", "Mod  ·  {shown}", ja: "MOD  ·  {shown}", pt: "Mod  ·  {shown}", zh: "模组  ·  {shown}", tr: "Mod · {shown}", tw: "模組  ·  {shown}", uk: "Мод  ·  {shown}"), "\u{EA86}", &format!("run:{cmd}")));
-            }
-        }
     }
     // wintools has its own Start Menu entry for these: keep Windows' row only when the command itself is typed
     let ours = !cfg!(test) && std::env::var_os("ProgramFiles").is_some_and(|p| std::path::Path::new(&p).join(r"wintools\wintools.exe").is_file());
@@ -103,20 +88,6 @@ fn answers_for_language(q: &str, mods: &[Mod], procs: impl FnOnce() -> Vec<(u32,
         v.push(row(description(k), k.0, "\u{E756}", &format!("run:{}", k.0)));
     }
     v
-}
-
-/// A store action: (install?, checked by a moderator?, file) from "modadd:v:file" / "moddel:u:file" (the store window).
-pub fn store_act(act: &str) -> Option<(bool, bool, &str)> {
-    let (add, rest) = act.strip_prefix("modadd:").map(|r| (true, r)).or_else(|| act.strip_prefix("moddel:").map(|r| (false, r)))?;
-    let (v, file) = rest.split_once(':')?;
-    Some((add, v == "v", file))
-}
-
-/// "mods" in the search card: the store opens in its own window; the folder and the how-to are one Enter away too.
-fn store_rows(v: &mut Vec<String>) {
-    v.push(row(t!("Открыть магазин модов", "Open the mod store", ja: "MOD ストアを開く", pt: "Abrir a loja de mods", zh: "打开模组商店", es: "Abrir la tienda de mods", de: "Mod-Store öffnen", fr: "Ouvrir la boutique de mods", tr: "Mod mağazasını aç", tw: "開啟模組商店", uk: "Відкрити магазин модів"), t!("Фишки от сообщества, проверенные модератором", "Features from the community, checked by a moderator", ja: "コミュニティ製の機能、モデレーター確認済み", pt: "Recursos da comunidade, verificados por um moderador", zh: "社区制作的功能，经审核员审核", es: "Funciones de la comunidad, revisadas por un moderador", de: "Funktionen aus der Community, von einem Moderator geprüft", fr: "Fonctionnalités proposées par la communauté et vérifiées par un modérateur", tr: "Topluluk özellikleri, moderatör kontrolünden geçmiş", tw: "社群製作的功能，經審核員審查", uk: "Фішки від спільноти, перевірені модератором"), "\u{E719}", "store"));
-    v.push(row(t!("Папка модов", "Mods folder", ja: "MOD フォルダー", pt: "Pasta de mods", zh: "模组文件夹", es: "Carpeta de mods", de: "Mods-Ordner", fr: "Dossier des mods", tr: "Mod klasörü", tw: "模組資料夾", uk: "Тека модів"), r"%APPDATA%\WinRust\mods", "\u{E838}", "mods"));
-    v.push(row(t!("Сделать свой мод", "Make your own mod", ja: "自分の MOD を作る", pt: "Criar seu próprio mod", zh: "制作自己的模组", es: "Crea tu propio mod", de: "Eigenen Mod erstellen", fr: "Créez votre propre mod", tr: "Kendi modunu yap", tw: "製作自己的模組", uk: "Створити власний мод"), t!("Формат и как добавить его в магазин", "The format and how to add it to the store", ja: "形式とストアへの追加方法", pt: "O formato e como adicioná-lo à loja", zh: "格式以及如何加入商店", es: "El formato y cómo añadirlo a la tienda", de: "Das Format und wie man ihn zum Store hinzufügt", fr: "Le format et la procédure pour l’ajouter à la boutique", tr: "Biçim ve mağazaya ekleme rehberi", tw: "格式與如何新增至商店", uk: "Формат і як додати його до крамниці"), "\u{E70F}", &format!("run:{}", mods::HOWTO)));
 }
 
 /// The text as arithmetic (+ - * / % ^, parentheses, decimal point or comma), when it has at least one operator.
@@ -215,21 +186,17 @@ mod tests {
 
     #[test]
     fn rows() {
-        let r = answers("2+2", &[], Vec::new);
+        let r = answers("2+2", Vec::new);
         assert_eq!(split(&r[0]).map(|x| x.3), Some("copy:4"));
-        let k = answers("kill note", &[], || vec![(10, "notepad.exe".into()), (11, "chrome.exe".into())]);
+        let k = answers("kill note", || vec![(10, "notepad.exe".into()), (11, "chrome.exe".into())]);
         assert_eq!(k.len(), 1);
         assert_eq!(split(&k[0]).map(|x| x.3), Some("kill:10"));
-        let m = answers("wifi", &[Mod::Command { name: "Restart Wi-Fi".into(), cmd: "x".into() }], Vec::new);
-        assert!(m.is_empty(), "\"wifi\" is not in \"restart wi-fi\"");
-        let m = answers("wi-fi", &[Mod::Command { name: "Restart Wi-Fi".into(), cmd: "x".into() }], Vec::new);
-        assert_eq!(split(&m[0]).map(|x| x.3), Some("run:x"));
-        assert!(answers("редактор реестра", &[], Vec::new).iter().any(|r| split(r).is_some_and(|x| x.3 == "run:regedit")));
+        assert!(answers("редактор реестра", Vec::new).iter().any(|r| split(r).is_some_and(|x| x.3 == "run:regedit")));
         assert_eq!(split(r"C:\a.txt"), None);
     }
 
     #[test]
-    fn a_mod_cannot_forge_the_action() {
+    fn a_name_cannot_forge_the_action() {
         let r = row("Calc\u{1}x\u{1}y\u{1}run:evil", "s\u{1}", "g", "copy:a\nb\u{1}");
         assert_eq!(split(&r), Some(("Calcxyrun:evil", "s", "g", "copy:a\nb")));
     }
@@ -240,7 +207,7 @@ mod tests {
         let simplified = "\u{7ec8}\u{7aef}";
         let traditional = "\u{7d42}\u{7aef}";
         let actions = |q: &str, lang| {
-            answers_for_language(q, &[], Vec::new, lang).into_iter()
+            answers_for_language(q, Vec::new, lang).into_iter()
                 .filter_map(|r| split(&r).map(|(title, _, _, action)| (title.to_owned(), action.to_owned())))
                 .collect::<Vec<_>>()
         };
@@ -265,18 +232,5 @@ mod tests {
         assert!(actions("te", Lang::En).is_empty(), "do not expand short Latin queries");
         assert!(actions("\u{7ec8}", Lang::Zh).is_empty(), "ignore one-character prefixes");
         assert!(actions("\u{7ec8}a", Lang::Zh).is_empty(), "do not expand mixed short queries");
-        let cmd = Mod::Command { name: simplified.into(), cmd: "sample-mod".into() };
-        assert!(!answers_for_language(simplified, &[cmd], Vec::new, Lang::Zh).iter()
-            .any(|r| split(r).is_some_and(|(_, _, _, action)| action == "run:sample-mod")));
-    }
-
-    #[test]
-    fn store() {
-        let acts = |q: &str| answers(q, &[], Vec::new).iter().filter_map(|r| split(r).map(|x| x.3.to_string())).collect::<Vec<_>>();
-        assert_eq!(acts("mods")[0], "store");
-        assert_eq!(acts("магазин")[0], "store");
-        assert!(!acts("modem").contains(&"store".to_string()), "only the whole word opens the store");
-        assert_eq!(store_act("moddel:v:a.rhai"), Some((false, true, "a.rhai")));
-        assert_eq!(store_act("run:x"), None);
     }
 }

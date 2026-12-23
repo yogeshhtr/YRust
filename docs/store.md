@@ -42,14 +42,14 @@ file | commit | sha256 | name | category | author | repo
 
 ## Deny list (`store/deny.txt`)
 
-One blocked pair per line: `commit sha256` or `commit | sha256`. `parse_deny_list` reads it, `is_blocked` checks a commit and hash, `fetch_deny_list` pulls the remote copy (`mods::DENY_LIST`) on install.
+One blocked pair per line: `commit sha256` or `commit | sha256`. `parse_deny_list` reads it, `is_blocked` checks a commit and hash, `fetch_deny_list` pulls the remote copy (`store::DENY_LIST`) on install.
 
 ## Submission, review and index flow
 
 1. The author puts `winrust.toml` at the root of their repository and opens a submission issue (pre-filled by `issue_url` + `submission_body`) or a pull request (pre-filled by `compare_url`).
 2. CI runs `scripts/check-store-manifest.py` on every `winrust.toml` in the pull request (`.github/workflows/store-manifest.yml`). A manifest that fails validation fails the workflow.
 3. A moderator reads the repository at a specific commit, checks the manifest and the media, and adds a line to `store/index.txt` pinning that commit and hash.
-4. The store window reads `store/index.txt` (`mods::store_apps_catalog`) and lists what is approved.
+4. The store window reads `store/index.txt` (`store::store_apps_catalog`) and lists what is approved.
 5. Installing (`store::install_project`):
    - fetch `winrust.toml` from the repository at the pinned commit and validate it;
    - `pin_matches`: the commit, the hash and the file name must match the index entry;

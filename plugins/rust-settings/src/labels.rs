@@ -3,10 +3,6 @@
 
 use super::*;
 
-pub(super) fn lang_text() -> String {
-    lang!().name().to_string()
-}
-
 pub(super) fn is_on(val: Option<u32>, on_when: u32, default: u32) -> bool {
     val.unwrap_or(default) == on_when
 }

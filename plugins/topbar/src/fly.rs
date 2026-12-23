@@ -92,7 +92,6 @@ enum Act {
     PowerNo,     // ...and no
     Media(u8),  // quick settings' player: 0 previous, 1 play / pause, 2 next
     Keyboard,   // the on-screen keyboard button in the Start search field
-    Store,      // the mod store banner, always at the top of Start
     Fav(usize), // a favourite of Start's quick access row (macOS style): index into APPS
     Link(u8),   // a place or a tool at the right of Start (macOS style): index into START_LINKS
     Tool(i32),  // Win7 tools dropdown: the bar key of the tool (SEARCH, TASKVIEW, TRASH, GEAR)
@@ -690,9 +689,6 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 nodes_v
             };
             if style() != i18n::style::Style::Win7 {
-                if store_on() {
-                    v.push((r(20, start_top(), w - 20, start_top() + 52), Act::Store));
-                }
                 if crate::mac() {
                     v.push((r(12, h - 54, (w - 16 - power_order().len() as i32 * 44 - 12).min(12 + 220), h - 10), Act::Settings("ms-settings:yourinfo"))); // who is signed in
                 }
@@ -1674,13 +1670,6 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
         Act::Link(i) => {
             link_go(i as usize);
             close();
-        }
-        Act::Store => {
-            if open_store() {
-                close();
-            } else {
-                note(t!("Магазин модов работает вместе с поиском rust-search: установите его в YRust", "The mod store comes with rust-search: install it from YRust", ja: "MOD ストアは rust-search と一緒に動作します: YRust でインストールしてください", pt: "A loja de mods vem com o rust-search: instale-o pela YRust", zh: "模组商店需要 rust-search：请在 YRust 中安装", es: "La tienda de mods viene con rust-search: instálalo desde YRust", de: "Der Mod-Store gehört zu rust-search: Installieren Sie es über YRust", fr: "La boutique de mods est fournie avec rust-search : installez-le depuis YRust", tr: "Mod mağazası rust-search ile gelir; YRust üzerinden yükle", tw: "模組商店隨附於 rust-search：請從 YRust 安裝", uk: "Магазин модів працює разом із пошуком rust-search: встановіть його у YRust"));
-            }
         }
         Act::CalPrev | Act::CalNext => {
             let (mut y, mut m) = CAL.get();

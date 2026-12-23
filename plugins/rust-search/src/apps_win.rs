@@ -1,4 +1,4 @@
-//! App store window: lists approved projects from the store index, reusing the mod store's chrome
+//! App store window: lists approved projects from the store index, drawn like the search card
 //! (title bar, close/min, accent, fonts, scroll, search). Minimal but functional: name, author,
 //! category, "Reviewed" badge, Open (author page) / Remove, and a "Report an issue" footer link.
 use super::*;
@@ -220,7 +220,7 @@ unsafe fn load(h: HWND) {
     InvalidateRect(h, null(), 0);
     let hw = h as isize;
     std::thread::spawn(move || {
-        let l = winrust_common::mods::store_apps_catalog();
+        let l = store::store_apps_catalog();
         unsafe { PostMessageW(hw as HWND, WM_APPS_DATA, 0, Box::into_raw(Box::new(l)) as isize) };
     });
 }

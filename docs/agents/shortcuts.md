@@ -16,7 +16,7 @@ Keep these outside `shortcuts.txt` (see the doc comment at the top of `common/sr
   Explorer `Ctrl+Shift+1..4`/`6` view-size and desktop-scale presets).
 - Guarded secondary fallbacks (`Win+Q` for `SearchWinS`, `Win+;` for `BarEmoji`, Explorer `Ctrl+N`/`Ctrl+D`/`F3`/`F4`/`Alt+D`/
   `Alt+Up`, PhotoView `Space`/`PgDn`/`Backspace`/`PgUp`/`0`).
-- Excluded tools: `wintools`, `rust-settings`, `rust-shortcuts`, `rust-search` user mod hotkeys/hotstrings,
+- Excluded tools: `wintools`, `rust-settings`, `rust-shortcuts`,
   and non-interactive utilities (`ReShell`, `debloat`, `purge`, `rs-du`, `rs-wallpaper`).
 
 ## 1. Register the action in `common/src/shortcuts.rs`
