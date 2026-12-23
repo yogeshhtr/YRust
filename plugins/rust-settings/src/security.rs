@@ -1393,13 +1393,11 @@ pub(super) unsafe fn paint_home(dc: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
     let b = home::back_rect(cw, a.dpi);
     unsafe {
         if !list {
-            let lit = home::FX.with_borrow_mut(|f| f.back());
-            shape(dc, b, mix(t.card, t.fg, 0.12 * lit), rd(40));
-            let nudge = (p(3) as f32 * lit) as i32;
-            text(dc, icon_s, "\u{E72B}", RECT { left: b.left - nudge, right: b.right - nudge, ..b }, t.fg, DT_CENTER);
+            let lit = if home::FX.with_borrow(|f| f.back_hover) { 0.12 } else { 0.0 };
+            shape(dc, b, mix(t.card, t.fg, lit), rd(40));
+            text(dc, icon_s, "\u{E72B}", b, t.fg, DT_CENTER);
             let (ix, iy, is) = title_icon(cw, a.dpi);
-            let whole = home::FX.with_borrow_mut(|f| f.morph()).map_or(1.0, |(_, k, _)| ((k - 0.6) / 0.4).max(0.0));
-            home::icon(dc, SECURITY_PAGE, ix, iy, is, whole, 0.0, t.square.then_some(t.accent));
+            home::icon(dc, SECURITY_PAGE, ix, iy, is, 1.0, 0.0, t.square.then_some(t.accent));
             text(dc, title, &page_title(), RECT { left: cl + p(100), top: p(18), right: cr, bottom: p(66) }, t.fg, DT_LEFT);
         } else {
             home::icon(dc, SECURITY_PAGE, (cl + p(19)) as f32, (b.top + b.bottom) as f32 / 2.0, p(34) as f32, 1.0, 0.0, t.square.then_some(t.accent));

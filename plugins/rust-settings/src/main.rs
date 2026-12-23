@@ -266,7 +266,7 @@ struct ArrDrag {
     moved: bool,
 }
 
-/// A drop-down list under a row: the values to choose from, the current one, and its animation.
+/// A drop-down list under a row: the values to choose from and the current one.
 struct Pick {
     op: Op,
     row: usize,
@@ -274,7 +274,6 @@ struct Pick {
     cur: Option<usize>,
     hover: Option<usize>,
     top: usize, // first visible item when the list is longer than PICK_MAX
-    t0: std::time::Instant,
 }
 
 const PICK_ROW: i32 = 36;
@@ -531,13 +530,6 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 }
                 0
             }
-            WM_TIMER if wp == 4 => {
-                if APP.with_borrow(|a| a.pick.as_ref().is_none_or(|pk| pk.t0.elapsed().as_millis() > 220)) {
-                    KillTimer(hwnd, 4);
-                }
-                InvalidateRect(hwnd, null(), 0);
-                0
-            }
             WM_MOUSEWHEEL if APP.with_borrow(|a| a.pick.is_some()) => {
                 // the wheel scrolls an open list instead of the page
                 let up = (wp >> 16) as i16 > 0;
@@ -625,8 +617,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 if page == BT_PAGE {
                     bt::refresh(ping);
                 }
-                // not in the middle of a scroll: reading the rows would stall a frame
-                if page != APPS_PAGE && !APP.with_borrow(|a| a.home) && !home::FX.with_borrow(|f| f.moving()) {
+                if page != APPS_PAGE && !APP.with_borrow(|a| a.home) {
                     refresh_page(hwnd); // the pages whose values change by themselves
                 }
                 SetTimer(hwnd, 2, 4000, None);

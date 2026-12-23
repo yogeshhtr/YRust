@@ -566,7 +566,7 @@ pub unsafe fn context_menu(h: HWND, list: HWND, lp: LPARAM) {
     if row < 0 {
         bg_menu(h, Some(at));
     } else if ST.with_borrow(|st| st.rows.get(row as usize).is_some_and(|r| r.name == BIN)) {
-        if let Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) = sh::show(h, &[BIN.into()], &[], Some(at), false) { properties(&BIN.into()); }
+        bin_menu(h, at);
     } else {
         if put(list, LVM_GETITEMSTATE, row as usize, LVIS_SELECTED as isize) == 0 {
             let mut item = LVITEMW { stateMask: LVIS_SELECTED | LVIS_FOCUSED, ..Default::default() };

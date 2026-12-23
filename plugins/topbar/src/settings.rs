@@ -80,20 +80,7 @@ fn flip(o: Opt) {
     crate::set_opt(o, (crate::opt(o) == 0) as u32);
 }
 
-/// Where a name longer than its place has slid to at `ms`: out to the end of its room and back, at 24 px a
-/// second, so the whole word crosses the screen but never leaves its area. `span` = the room it has to gain.
-fn slide_offset(span: i32, ms: u32) -> i32 {
-    if span <= 0 {
-        return 0;
-    }
-    let path = span as u64;
-    let t = (ms as u64 * 24 / 1000) % (2 * path);
-    (if t <= path { t } else { 2 * path - t }) as i32
-}
-
-/// The timers of the settings window: the middle button's autoscroll and the section names' slide.
-const MID_TIMER: usize = 1;
-const SLIDE_TIMER: usize = 2;
+const MID_TIMER: usize = 1; // the middle button's autoscroll
 
 /// Middle-button autoscroll, the way the browser does it: a middle click anchors a mark, the pointer's
 /// distance from it scrolls the rows at that speed, any button or key lets go again.
@@ -481,9 +468,6 @@ thread_local! {
     static RESET_ARMED: Cell<bool> = const { Cell::new(false) }; // the section reset was clicked once (it asks twice)
     static Q: RefCell<String> = const { RefCell::new(String::new()) }; // what is typed to find a setting
     static SEARCH_F: Cell<bool> = const { Cell::new(false) }; // the search field holds the keyboard (its caret shows)
-    static SLIDE: Cell<u32> = const { Cell::new(0) }; // the section names' slide: ms since it began
-    static ANIM: Cell<bool> = const { Cell::new(false) }; // the last paint drew a sliding name
-    static SLIDE_T: Cell<bool> = const { Cell::new(false) }; // the slide timer is armed
     static MID_ON: Cell<bool> = const { Cell::new(false) }; // the middle button's autoscroll is on
     static MIDS: Cell<(i32, i32)> = const { Cell::new((0, 0)) }; // its anchor (device px)
     static MID_V: Cell<i32> = const { Cell::new(0) }; // the last step it took (logical px a tick)
@@ -1781,7 +1765,6 @@ unsafe fn paint(h: HWND) {
         fill(dc, RECT { left: r.left + sc(2), top: r.top + sc(2), right: r.right - sc(2), bottom: r.bottom - sc(2) }, card, rad - sc(4));
     };
     let mut hits = Vec::new();
-    ANIM.set(false);
     fill(dc, cr, p.bg, 0);
     yrust_common::style::backdrop(dc, RECT { left: sc(SIDE_W), ..cr }, SCALE.get());
     fill(dc, RECT { right: sc(SIDE_W), ..cr }, side, 0);
@@ -1804,21 +1787,7 @@ unsafe fn paint(h: HWND) {
         SelectObject(dc, f_glyph);
         text(dc, glyph, RECT { left: r.left + sc(12), right: r.left + sc(36), ..r }, if sel { p.accent } else { p.dim }, DT_CENTER);
         SelectObject(dc, f_body);
-        // a name longer than its place slides inside it while it is the one on stage (or under the pointer):
-        // out to the end of its room and back, clipped, so it never steps out of its area
-        let tr = RECT { left: r.left + sc(46), ..r };
-        let (tw, _) = text_size(dc, f_body, name);
-        let name_c = if sel { p.text } else { mix(p.dim, p.text, 0.5) };
-        if tw > tr.right - tr.left && (sel || hov == Some(Hit::Side(i))) {
-            let off = slide_offset(tw - (tr.right - tr.left), SLIDE.get());
-            ANIM.set(true);
-            let csaved = SaveDC(dc);
-            IntersectClipRect(dc, tr.left, tr.top, tr.right, tr.bottom);
-            text(dc, name, RECT { left: tr.left - off, right: tr.left - off + tw + sc(2), ..tr }, name_c, DT_LEFT);
-            RestoreDC(dc, csaved);
-        } else {
-            text(dc, name, tr, name_c, DT_LEFT);
-        }
+        text(dc, name, RECT { left: r.left + sc(46), ..r }, if sel { p.text } else { mix(p.dim, p.text, 0.5) }, DT_LEFT);
         hits.push((r, Hit::Side(i)));
     }
 
@@ -2059,14 +2028,6 @@ unsafe fn paint(h: HWND) {
         text(dc, "\u{E70E}", RECT { left: ar.left, top: ar.top - sc(3), right: ar.right, bottom: cy }, if MID_V.get() < 0 { p.accent } else { p.dim }, DT_CENTER);
         text(dc, "\u{E70D}", RECT { left: ar.left, top: cy, right: ar.right, bottom: ar.bottom + sc(3) }, if MID_V.get() > 0 { p.accent } else { p.dim }, DT_CENTER);
     }
-    // the slide timer runs only while a name is actually sliding (arm it or retire it once, not on every paint)
-    if ANIM.get() != SLIDE_T.replace(ANIM.get()) {
-        if ANIM.get() {
-            SetTimer(h, SLIDE_TIMER, 33, None);
-        } else {
-            KillTimer(h, SLIDE_TIMER);
-        }
-    }
     let seek = SEEK.replace(None).and_then(|i| match (tops.get(i), tops.get(i + 1)) {
         (Some(&t), Some(&b)) => Some(keep_visible(SCROLL.get(), t, b, content_h(h))),
         _ => None,
@@ -2274,9 +2235,6 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                     HOVER.set(None);
                     InvalidateRect(h, null(), 0);
                 }
-            } else if wp == SLIDE_TIMER as WPARAM && ANIM.get() {
-                SLIDE.set(SLIDE.get().wrapping_add(33));
-                InvalidateRect(h, null(), 0);
             }
         }
         WM_MOUSEWHEEL => {
@@ -2336,8 +2294,6 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_DESTROY => {
             autoscroll(h, false, 0, 0);
-            KillTimer(h, SLIDE_TIMER);
-            SLIDE_T.set(false);
             WIN.set(null_mut());
             HITS.set(Vec::new());
             Q.with_borrow_mut(|q| q.clear()); // the next window opens on a section, not on the last search
@@ -2364,20 +2320,6 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_slide_stays_inside_its_area_and_comes_back() {
-        // out to the end of its room at 24 px/s, then back to the start, again and again, never past the span
-        assert_eq!(slide_offset(0, 100_000), 0);
-        assert_eq!(slide_offset(-5, 0), 0);
-        assert_eq!(slide_offset(100, 0), 0);
-        assert_eq!(slide_offset(100, 1000), 24);
-        assert_eq!(slide_offset(100, 4167), 100); // the end of its room
-        assert_eq!(slide_offset(100, 5000), 80); // on the way back
-        assert_eq!(slide_offset(100, 8334), 0); // home again: 8334 ms is a full out-and-back
-        assert_eq!(slide_offset(100, 20_000), 80); // the second run, still inside
-        assert!(slide_offset(37, 123_456) <= 37);
-    }
 
     #[test]
     fn look_names_are_clean_and_unique() {

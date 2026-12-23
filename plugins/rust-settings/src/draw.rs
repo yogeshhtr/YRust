@@ -2,7 +2,6 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
-use windows_sys::Win32::Graphics::Dwm::DwmFlush;
 use yrust_common::style::Style;
 
 /// `a` -> `b` by `t` (0..1), per channel.
@@ -317,7 +316,6 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         });
         let old = SelectObject(mem, bmp);
         let t = theme();
-        home::FX.with_borrow_mut(|f| f.begin());
         let mut fast = false; // only the scroll moved
         APP.with_borrow(|a| {
             let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
@@ -327,7 +325,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             // a switch at the right end of `inner`: None is drawn disabled
             let switch = |i: usize, inner: RECT, r: RECT, on: Option<bool>| {
                 let (w, h) = (p(42), p(24));
-                let at = home::FX.with_borrow_mut(|f| f.knob(i, on == Some(true))); // the knob glides
+                let at = f32::from(u8::from(on == Some(true)));
                 let (l, tp) = (inner.right - w, r.top + (r.bottom - r.top - h) / 2);
                 let track = if on.is_none() { mix(t.card, t.off, 0.5) } else { mix(t.off, t.accent, at) };
                 shape(mem, RECT { left: l, top: tp, right: l + w, bottom: tp + h }, track, rd(h));
@@ -347,14 +345,13 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             } else {
                 a.pages.get(a.page).map_or(0, |pg| if show_home { a.scroll } else { a.scroll.min(max_scroll(pg.rows.len(), ch * 96 / a.dpi.max(1))) })
             };
-            let scroll = home::FX.with_borrow_mut(|f| f.scroll(p(target)));
+            let scroll = p(target);
             let plain = !matches!(yrust_common::style::style(), Style::Road | Style::Ruby | Style::Win98); // no backdrop to smear
             let shift = SCROLLED.get().filter(|&(page, _, was_list)| {
-                kept && plain && cw > content_left && !show_home && !sec_home && page == a.page && was_list == list && a.pick.is_none() && a.msg.is_none() && a.prompt.is_none() && a.pending == 0 && a.drag.is_none() && a.arr.is_none() && home::FX.with_borrow(|f| f.settled())
+                kept && plain && cw > content_left && !show_home && !sec_home && page == a.page && was_list == list && a.pick.is_none() && a.msg.is_none() && a.prompt.is_none() && a.pending == 0 && a.drag.is_none() && a.arr.is_none()
             });
             let shift = shift.map(|(_, was, _)| scroll - was).filter(|&d| d != 0 && d.abs() < ch - rows_top);
-            // no highlight while rows move: half a highlight would travel with the blitted picture
-            let hover = a.hover.filter(|_| !show_home && scroll == p(target));
+            let hover = a.hover.filter(|_| !show_home);
             SCROLLED.set((!show_home && !sec_home && hover.is_none() && cw > content_left).then_some((a.page, scroll, list)));
             fast = shift.is_some();
             // the band of the window that has to be drawn
@@ -397,15 +394,12 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             }
             // back to the grid, then the page's own icon and title
             if show_back(a, list) {
-                let lit = home::FX.with_borrow_mut(|f| f.back());
+                let lit = if home::FX.with_borrow(|f| f.back_hover) { 0.12 } else { 0.0 };
                 let b = home::back_rect(cw, a.dpi);
-                shape(mem, b, mix(t.card, t.fg, 0.12 * lit), rd(40));
-                let nudge = (p(3) as f32 * lit) as i32;
-                text(mem, icon_s, "\u{E72B}", RECT { left: b.left - nudge, right: b.right - nudge, ..b }, t.fg, DT_CENTER);
+                shape(mem, b, mix(t.card, t.fg, lit), rd(40));
+                text(mem, icon_s, "\u{E72B}", b, t.fg, DT_CENTER);
                 let (ix, iy, is) = title_icon(cw, a.dpi);
-                // while its cube is breaking the small one beside the title is not there yet
-                let whole = home::FX.with_borrow_mut(|f| f.morph()).map_or(1.0, |(_, k, _)| ((k - 0.6) / 0.4).max(0.0));
-                home::icon(mem, a.page, ix, iy, is, whole, 0.0, t.square.then_some(t.accent));
+                home::icon(mem, a.page, ix, iy, is, 1.0, 0.0, t.square.then_some(t.accent));
                 text(mem, title, &pg.title, RECT { left: cl + p(100), top: p(18), right: title_right, bottom: p(70) }, t.fg, DT_LEFT);
             } else {
                 let b = home::back_rect(cw, a.dpi);
@@ -416,7 +410,6 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             // rows scroll under the title: nothing is drawn above their top edge
             let saved = SaveDC(mem);
             IntersectClipRect(mem, if list { side_w + 1 } else { 0 }, band.0.max(rows_top), cw, band.1);
-            let top_row = (target / ROW_H) as usize;
             let n = pg.rows.len();
             let is_head = |i: usize| matches!(pg.rows.get(i), Some(Row::Header(_)));
             let mut playing: Option<yrust_common::live_wallpaper::Live> = None;
@@ -425,16 +418,12 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                 if y > band.1 {
                     break;
                 }
-                // rows slide up and fade in, one after another
-                let ap = home::FX.with_borrow_mut(|f| f.appear(i.saturating_sub(top_row), 0.3));
-                let y = y + ((1.0 - home::ease_out(ap)) * p(26) as f32) as i32;
                 let r = RECT { left: cl, top: y, right: cr, bottom: y + p(ROW_H) };
                 if r.bottom <= band.0 {
                     continue;
                 }
                 if let Row::Header(s) = row {
                     text(mem, section, s, RECT { left: cl + p(16), top: r.bottom - p(30), right: cr, bottom: r.bottom - p(8) }, t.dim, DT_LEFT);
-                    home::veil(mem, r, t.bg, 1.0 - ap, 0);
                     continue;
                 }
                 // grouped card: rounded at the top of a group and at its bottom, hairlines between its rows
@@ -453,8 +442,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                     shape(mem, RECT { left: r.left + p(16), top: r.top, right: r.right - p(16), bottom: r.top + 1 }, t.sep, 0);
                 }
                 if hover == Some(i) {
-                    let k = home::FX.with_borrow_mut(|f| f.row_hover(hover));
-                    shape(mem, inset(r, p(4) + ((1.0 - k) * p(6) as f32) as i32), mix(t.card, t.hover, k), rd(9) * 2);
+                    shape(mem, inset(r, p(4)), t.hover, rd(9) * 2);
                 }
                 let inner = RECT { left: r.left + p(16), right: r.right - p(16), ..r };
                 match row {
@@ -674,7 +662,6 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                         text(mem, body, &pct, RECT { right: l - p(16), ..inner }, t.dim, DT_RIGHT);
                     }
                 }
-                home::veil(mem, r, t.bg, 1.0 - ap, 0);
             }
             RestoreDC(mem, saved);
             }
@@ -711,16 +698,8 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                 shape(mem, RECT { left: r.left + p(18), top: cy - dot / 2, right: r.left + p(18) + dot, bottom: cy + dot / 2 }, if a.connecting.is_some() { t.accent } else { t.dim }, rd(dot));
                 text(mem, body, m, RECT { left: r.left + p(36), right: r.right - p(18), ..r }, t.fg, DT_LEFT);
             }
-            // the open drop-down list: unfolds away from its row, items fade in, the current value has a check mark
-            if let (Some((pr, n, down)), Some(pk)) = (pick_geom(a, cw, ch), a.pick.as_ref()) {
-                let k = if yrust_common::motion::enabled() {
-                    let k = (pk.t0.elapsed().as_secs_f32() / 0.18).min(1.0);
-                    k * k * (3.0 - 2.0 * k)
-                } else {
-                    1.0 // animation effects off: the list is open whole from its first frame
-                };
-                let hh = ((pr.bottom - pr.top) as f32 * (0.35 + 0.65 * k)) as i32;
-                let r = if down { RECT { bottom: pr.top + hh, ..pr } } else { RECT { top: pr.bottom - hh, ..pr } };
+            // the open drop-down list; the current value has a check mark
+            if let (Some((r, n, _)), Some(pk)) = (pick_geom(a, cw, ch), a.pick.as_ref()) {
                 let rad = rd(12) * 2;
                 let light = yrust_common::style::style().light();
                 shape(mem, RECT { left: r.left - p(2), top: r.top + p(4), right: r.right + p(2), bottom: r.bottom + p(10) }, mix(t.bg, 0, if light { 0.08 } else { 0.35 }), rad + p(8));
@@ -728,18 +707,16 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                 shape(mem, inset(r, 1), t.card, rad);
                 let saved = SaveDC(mem);
                 IntersectClipRect(mem, r.left, r.top + p(2), r.right, r.bottom - p(2));
-                let off = if down { 0 } else { r.top - pr.top }; // unfolding upward: the items ride with the top edge
                 for j in 0..n {
                     let idx = pk.top + j;
-                    let ir = RECT { left: pr.left + p(6), top: pr.top + off + p(6 + PICK_ROW * j as i32), right: pr.right - p(6), bottom: pr.top + off + p(6 + PICK_ROW * (j as i32 + 1)) };
-                    let ink = |c: u32| mix(t.card, c, k);
+                    let ir = RECT { left: r.left + p(6), top: r.top + p(6 + PICK_ROW * j as i32), right: r.right - p(6), bottom: r.top + p(6 + PICK_ROW * (j as i32 + 1)) };
                     if pk.hover == Some(idx) {
-                        shape(mem, ir, ink(t.hover), rd(8) * 2);
+                        shape(mem, ir, t.hover, rd(8) * 2);
                     }
                     let sel = pk.cur == Some(idx);
-                    text(mem, body, &pk.items[idx], RECT { left: ir.left + p(12), right: ir.right - p(36), ..ir }, ink(if sel { t.accent } else { t.fg }), DT_LEFT);
+                    text(mem, body, &pk.items[idx], RECT { left: ir.left + p(12), right: ir.right - p(36), ..ir }, if sel { t.accent } else { t.fg }, DT_LEFT);
                     if sel {
-                        text(mem, icon_s, "\u{E73E}", RECT { right: ir.right - p(12), ..ir }, ink(t.accent), DT_RIGHT);
+                        text(mem, icon_s, "\u{E73E}", RECT { right: ir.right - p(12), ..ir }, t.accent, DT_RIGHT);
                     }
                 }
                 // a thin scroll thumb when not everything fits
@@ -747,34 +724,17 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                 if total > n {
                     let (th, tt) = (r.bottom - r.top - p(16), r.top + p(8));
                     let (a0, a1) = (tt + th * pk.top as i32 / total as i32, tt + th * (pk.top + n) as i32 / total as i32);
-                    shape(mem, RECT { left: r.right - p(6), top: a0, right: r.right - p(3), bottom: a1 }, mix(t.card, t.dim, 0.6 * k), rd(3) * 2);
+                    shape(mem, RECT { left: r.right - p(6), top: a0, right: r.right - p(3), bottom: a1 }, mix(t.card, t.dim, 0.6), rd(3) * 2);
                 }
                 RestoreDC(mem, saved);
-            }
-            // the cube of the tile breaks apart over its page, or flies back together on the grid
-            if !list {
-                if let Some((i, k, opening)) = home::FX.with_borrow_mut(|f| f.morph()) {
-                    if let Some(&from) = home::tiles(a.pages.len(), cw, a.dpi).get(i) {
-                        let (cx, cy) = ((from.left + from.right) as f32 / 2.0, (from.top + p(48)) as f32);
-                        let apart = home::burst(if opening { k } else { 1.0 - k });
-                        if opening {
-                            home::veil(mem, rc, t.bg, 1.0 - home::ease_out((k - 0.15) / 0.6), 0);
-                        }
-                        home::shatter(mem, i, cx, cy, p(54) as f32 * (1.0 + 1.6 * apart), apart);
-                    }
-                }
             }
         });
         BitBlt(dc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY);
         SelectObject(mem, old);
         DeleteDC(mem);
         EndPaint(hwnd, &ps);
-        // the next frame, at the display's own rate, only while something moves
-        // a scroll that has just stopped gets one full frame (hover, values that changed meanwhile)
-        if home::FX.with_borrow(|f| f.moving()) {
-            DwmFlush();
-            InvalidateRect(hwnd, null(), 0);
-        } else if fast {
+        // a scroll gets one full paint after the quick one (hover, values that changed meanwhile)
+        if fast {
             SCROLLED.set(None);
             InvalidateRect(hwnd, null(), 0);
         }
@@ -788,53 +748,44 @@ pub(super) fn title_icon(cw: i32, dpi: i32) -> (f32, f32, f32) {
     ((b.right + p(34)) as f32, (b.top + b.bottom) as f32 / 2.0, p(38) as f32)
 }
 
-/// The grid of pages: tiles rise in one after another, lift under the pointer and sink when pressed.
+/// The next paint is a whole one: another view is on screen.
+pub(super) fn forget_scroll() {
+    SCROLLED.set(None);
+}
+
+/// The grid of pages: a tile lights up under the pointer and its cube sinks when pressed.
 unsafe fn paint_home(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
     unsafe {
         let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
         let [body, title, _, _, _, icon_s] = a.fonts;
         let rd = |v: i32| if t.square { 0 } else { p(v) };
-        let scroll = home::FX.with_borrow_mut(|f| f.scroll(p(a.scroll)));
-        // the cube being glued back is drawn by the pieces, not by its tile
-        let glued = home::FX.with_borrow_mut(|f| f.morph()).filter(|m| !m.2).map(|m| m.0);
-        let head = home::FX.with_borrow_mut(|f| f.appear(0, 0.4));
-        let top = p(22) - scroll - ((1.0 - home::ease_out(head)) * p(16) as f32) as i32;
+        let scroll = p(a.scroll);
+        let top = p(22) - scroll;
         let name = t!("Параметры", "Settings", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", uk: "Параметри");
         let hr = RECT { left: 0, top, right: cw, bottom: top + p(56) };
-        text(mem, title, name, hr, mix(t.bg, t.fg, head), DT_CENTER);
+        text(mem, title, name, hr, t.fg, DT_CENTER);
         let tgl = layout_toggle_rect(cw, a.dpi, false, scroll);
         if tgl.bottom > 0 {
             shape(mem, tgl, if a.layout_hover { mix(t.card, t.fg, 0.12) } else { t.card }, rd(18));
             text(mem, icon_s, "\u{E8FD}", tgl, if a.layout_hover { t.fg } else { t.dim }, DT_CENTER);
         }
         let d = rd(18) * 2;
+        let pressed = home::FX.with_borrow(|f| f.pressed);
         let mut items = Vec::with_capacity(a.pages.len());
         for (i, (pg, r)) in a.pages.iter().zip(home::tiles(a.pages.len(), cw, a.dpi)).enumerate() {
-            let (ap, (lit, press)) = home::FX.with_borrow_mut(|f| (f.appear(i, 0.42), f.tile(i, a.hover == Some(i) || a.focus == Some(i))));
-            let e = home::ease_out(ap);
-            let dy = -scroll + ((1.0 - e) * p(40) as f32 - lit * p(6) as f32 + press * p(4) as f32) as i32;
-            let grow = (lit * p(3) as f32 - press * p(7) as f32 - (1.0 - e) * p(12) as f32) as i32;
-            let c = RECT { left: r.left - grow, top: r.top + dy - grow, right: r.right + grow, bottom: r.bottom + dy + grow };
-            let size = p(54) as f32 * (1.0 + 0.13 * lit) * (0.6 + 0.4 * home::ease_back(ap));
-            items.push((i, pg.title.as_str(), c, lit, press, e, size));
+            let lit = f32::from(u8::from(a.hover == Some(i) || a.focus == Some(i)));
+            let press = f32::from(u8::from(pressed == Some(i)));
+            let c = RECT { top: r.top - scroll, bottom: r.bottom - scroll, ..r };
+            items.push((i, pg.title.as_str(), c, lit, press));
         }
         home::with_canvas(mem, |g| {
-            for &(i, _, c, lit, press, _, size) in &items {
-                if lit > 0.0 {
-                    // the shadow deepens as the tile lifts
-                    for k in [3, 2, 1] {
-                        let s = p(4 * k);
-                        home::fill_rounded_on(g, RECT { left: c.left - s / 3, top: c.top + s, right: c.right + s / 3, bottom: c.bottom + s }, 0, 0.09 * lit, d + s);
-                    }
-                }
+            for &(i, _, c, lit, press) in &items {
                 if a.focus == Some(i) {
                     home::fill_rounded_on(g, RECT { left: c.left - p(2), top: c.top - p(2), right: c.right + p(2), bottom: c.bottom + p(2) }, t.accent, 1.0, d + p(4));
                 }
                 home::fill_rounded_on(g, c, mix(t.card, t.fg, 0.055 * lit), 1.0, d);
-                if glued != Some(i) {
-                    let mx = (c.left + c.right) as f32 / 2.0;
-                    home::icon_on(g, i, mx, (c.top + p(48)) as f32 - lit * p(2) as f32, size, 1.0, press, t.square.then_some(mix(t.dim, t.accent, lit)));
-                }
+                let mx = (c.left + c.right) as f32 / 2.0;
+                home::icon_on(g, i, mx, (c.top + p(48)) as f32, p(54) as f32, 1.0, press, t.square.then_some(mix(t.dim, t.accent, lit)));
             }
         });
         let body_px = (14.5 * a.dpi as f32 / 96.0).round() as i32;
@@ -848,13 +799,6 @@ unsafe fn paint_home(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
             for &(s, r, _, col) in &labels {
                 text(mem, body, s, r, col, DT_CENTER);
             }
-        }
-        if items.iter().any(|&(_, _, _, _, _, e, _)| 1.0 - e > 0.0) {
-            home::with_canvas(mem, |g| {
-                for &(_, _, c, _, _, e, _) in &items {
-                    home::fill_rounded_on(g, c, t.bg, 1.0 - e, d);
-                }
-            });
         }
     }
 }

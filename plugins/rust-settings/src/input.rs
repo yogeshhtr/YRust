@@ -225,31 +225,19 @@ pub(super) unsafe fn goto(hwnd: HWND, i: usize) {
             }
             _ => {}
         }
-        home::FX.with_borrow_mut(|f| f.enter(None));
+        home::FX.with_borrow_mut(|f| f.enter());
         refresh_page(hwnd);
-    }
-}
-
-/// Grows tile `i` into its page.
-pub(super) unsafe fn open_tile(hwnd: HWND, i: usize) {
-    unsafe {
-        goto(hwnd, i);
-        home::FX.with_borrow_mut(|f| f.enter(Some((i, true))));
     }
 }
 
 /// The button came up: the tile it went down on opens, unless the pointer left it.
 pub(super) unsafe fn release_tile(hwnd: HWND, lp: LPARAM) {
     unsafe {
-        let Some(i) = home::FX.with_borrow_mut(|f| {
-            let i = f.pressed;
-            f.release();
-            i
-        }) else { return };
+        let Some(i) = home::FX.with_borrow_mut(|f| f.pressed.take()) else { return };
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
         if tile_under(rc.right, (lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32) == Some(i) {
-            open_tile(hwnd, i);
+            goto(hwnd, i);
         }
         InvalidateRect(hwnd, null(), 0);
     }
@@ -286,7 +274,7 @@ pub(super) unsafe fn toggle_layout(hwnd: HWND, go_home_on_grid: bool) {
                 a.app_query.clear();
             });
             clamp_scroll(hwnd, 0);
-            home::FX.with_borrow_mut(|f| f.enter(None));
+            home::FX.with_borrow_mut(|f| f.enter());
         } else {
             let search = GetDlgItem(hwnd, APP_SEARCH);
             if !search.is_null() {
@@ -302,7 +290,7 @@ pub(super) unsafe fn toggle_layout(hwnd: HWND, go_home_on_grid: bool) {
     }
 }
 
-/// The page shrinks back into its tile (or returns from a Security sub-page to the card grid).
+/// Back to the grid (or returns from a Security sub-page to the card grid).
 pub(super) unsafe fn go_home(hwnd: HWND) {
     unsafe {
         if APP.with_borrow(|a| !a.home && a.page == SECURITY_PAGE) && !security::is_home() {
@@ -321,13 +309,12 @@ pub(super) unsafe fn go_home(hwnd: HWND) {
             SetFocus(hwnd);
             DestroyWindow(search);
         }
-        let from = APP.with_borrow_mut(|a| {
+        APP.with_borrow_mut(|a| {
             (a.pick, a.armed) = (None, None);
             (a.scroll, a.hover, a.home) = (0, None, true);
             a.app_query.clear();
-            a.page
         });
-        home::FX.with_borrow_mut(|f| f.enter(Some((from, false))));
+        home::FX.with_borrow_mut(|f| f.enter());
         InvalidateRect(hwnd, null(), 0);
     }
 }

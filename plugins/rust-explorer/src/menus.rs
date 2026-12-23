@@ -174,8 +174,6 @@ pub(super) fn copy_path_label() -> &'static str { t!("Копировать ка�
 
 pub(super) fn properties_label() -> &'static str { t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості") }
 
-pub(super) fn more_label() -> &'static str { t!("Дополнительные параметры", "Show more options", pt: "Mostrar mais opções", zh: "显示更多选项", es: "Mostrar más opciones", de: "Weitere Optionen anzeigen", fr: "Afficher plus d’options", tw: "顯示其他選項", uk: "Додаткові параметри") }
-
 pub(super) fn cmd_label() -> &'static str { t!("Открыть командную строку здесь", "Open cmd here", ja: "ここでコマンド プロンプトを開く", pt: "Abrir cmd aqui", zh: "在此处打开命令提示符", es: "Abrir cmd aquí", de: "Eingabeaufforderung hier öffnen", fr: "Ouvrir l’invite de commandes ici", tr: "cmd'yi burada aç", tw: "在此處開啟命令提示字元", uk: "Відкрити командний рядок тут") }
 
 pub(super) fn open_tab_label() -> &'static str { t!("Открыть в новой вкладке", "Open in new tab", ja: "新しいタブで開く", pt: "Abrir em nova guia", zh: "在新标签页中打开", es: "Abrir en nueva pestaña", de: "In neuem Tab öffnen", fr: "Ouvrir dans un nouvel onglet", tr: "Yeni sekmede aç", tw: "在新分頁中開啟", ko: "새 탭에서 열기", uk: "Відкрити в новій вкладці") }
@@ -218,6 +216,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], at: 
         menu::sep(m);
         add(MENU_CUT, "\u{E8C6}", t!("Вырезать", "Cut", ja: "切り取り", pt: "Recortar", zh: "剪切", es: "Cortar", de: "Ausschneiden", fr: "Couper", tw: "剪下", uk: "Вирізати"));
         add(MENU_COPY, "\u{E8C8}", t!("Копировать", "Copy", ja: "コピー", pt: "Copiar", zh: "复制", es: "Copiar", de: "Kopieren", fr: "Copier", tr: "Kopyala", tw: "複製", uk: "Копіювати"));
+        if single && paths[0].is_dir() && sh::can_paste() { add(MENU_PASTE, "\u{E77F}", t!("Вставить", "Paste", ja: "貼り付け", pt: "Colar", zh: "粘贴", es: "Pegar", de: "Einfügen", fr: "Coller", tr: "Yapıştır", tw: "貼上", uk: "Вставити")); }
         add(MENU_COPY_PATH, "\u{E71B}", copy_path_label());
         let share_entries = share::append_submenu(m, paths);
         reuse(MENU_RENAME, "\u{E8AC}");
@@ -231,10 +230,65 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], at: 
         reuse(MENU_PIN, "\u{E718}");
         menu::sep(m);
         reuse(MENU_CALC_SIZE, "\u{E9D9}");
-        reuse(MENU_OWNERS, "\u{E72E}");
         add(MENU_PROPERTIES, "\u{E946}", properties_label());
-        add(MENU_MORE, "\u{E712}", more_label());
+        // seldom needed, but only Windows' menu had them
+        let more = CreatePopupMenu();
+        menu::item(more, MENU_SHORTCUT as usize, "\u{E71B}", t!("Создать ярлык", "Create shortcut"), false);
+        let rows = [(MENU_OWNERS, "\u{E72E}"), (MENU_CMD, "\u{E756}"), (MENU_CMD_ADMIN, "\u{E7EF}"), (MENU_PS_ADMIN, "\u{E7EF}")];
+        for (id, glyph) in rows {
+            // without Terminal "cmd here" is in the menu itself
+            if id == MENU_CMD && !extra.iter().any(|e| e.0 == MENU_TERM) { continue; }
+            if let Some(&(_, label)) = extra.iter().find(|e| e.0 == id) { menu::item(more, id as usize, glyph, label, false); }
+        }
+        menu::submenu(m, "\u{E712}", t!("Ещё", "More"), more);
         (menu::track_at(h, m, at) as u32, share_entries)
+    }
+}
+
+/// Shift + right click: Windows' own menu, for the entries other programs add to it. Shift+F10 is only the keyboard's menu key.
+fn wants_shell_menu() -> bool {
+    unsafe { GetKeyState(0x10) < 0 && GetKeyState(0x79) >= 0 }
+}
+
+/// A USB stick, a memory card or a disc.
+pub(super) fn ejectable(path: &Path) -> bool {
+    path.is_absolute() && path.parent().is_none() && matches!(unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(w(&path.to_string_lossy()).as_ptr()) }, 2 | 5) // removable, CD-ROM
+}
+
+pub(super) fn eject_label() -> &'static str { t!("Извлечь", "Eject") }
+
+/// Windows says itself when the drive is in use or safe to take out.
+pub(super) fn eject(h: HWND, path: &Path) {
+    let (f, v) = (w(&path.to_string_lossy()), w("eject"));
+    let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
+    sei.fMask = 0x0C; // SEE_MASK_INVOKEIDLIST: the verb of the drive's menu
+    sei.hwnd = h;
+    sei.lpVerb = v.as_ptr(); sei.lpFile = f.as_ptr(); sei.nShow = SW_SHOWNORMAL;
+    unsafe { ShellExecuteExW(&mut sei) };
+    ui::nav_refresh();
+}
+
+fn empty_bin_label() -> &'static str { t!("Очистить корзину", "Empty Recycle Bin") }
+
+/// Windows asks first. On a thread: a full bin takes a while.
+fn empty_bin(h: HWND) {
+    let to = h as usize;
+    std::thread::spawn(move || unsafe { windows_sys::Win32::UI::Shell::SHEmptyRecycleBinW(to as HWND, ptr::null(), 0) });
+}
+
+/// The menu of the desktop's Recycle Bin.
+pub(super) fn bin_menu(h: HWND, at: POINT) {
+    let bin = PathBuf::from(BIN);
+    if wants_shell_menu() {
+        if let Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) = sh::show(h, std::slice::from_ref(&bin), &[], Some(at), false) { properties(&bin); }
+        return;
+    }
+    match quick_nav_menu(h, &bin, false, None, at) {
+        MENU_OPEN => open_nav(h, &bin),
+        MENU_EMPTY_BIN => empty_bin(h),
+        MENU_PROPERTIES => properties(&bin),
+        _ => {}
     }
 }
 
@@ -256,7 +310,7 @@ fn run_verb(h: HWND, path: &Path, verb: &str) {
     unsafe { ShellExecuteExW(&mut sei) }; // failures and a refused UAC prompt are reported by the Shell itself
 }
 
-/// The menu for the selection: the short one first, the shell's own behind "Show more options".
+/// The menu for the selection: YRust's own. Windows' menu opens only with Shift, and for a phone.
 pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT>) {
     if zipx::split_zip(dir).is_some() { return zip_menu(h, paths); }
     let mut extra = vec![
@@ -288,22 +342,24 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     if can_calc_folder_sizes(dir) && ST.with_borrow(|st| !folder_names_for(dir, &st.rows, paths).is_empty()) {
         extra.push((MENU_CALC_SIZE, calc_size_label()));
     }
-    let extra = if jobs::busy() || paths.iter().any(sh::is_portable) { &[][..] } else { &extra[..] };
+    let portable = paths.iter().any(sh::is_portable);
+    if portable { extra.clear(); }
+    // one job runs at a time: what would start another waits for it
+    if jobs::busy() { extra.retain(|(id, _)| !matches!(*id, MENU_ZIP | MENU_EXTRACT | MENU_CALC_SIZE)); }
+    let extra = &extra[..];
     // where the click was: the long menu opens at the same spot as the short one
     let at = at.or_else(|| unsafe {
         let mut pt: POINT = std::mem::zeroed();
         GetCursorPos(&mut pt);
         Some(pt)
     });
-    // Windows' menu waits for every extension before it shows. It comes first only when there is nothing of ours to offer
-    // (a phone, a running job) or with Shift, which asks for its extended verbs.
-    let picked = if extra.is_empty() || unsafe { GetKeyState(0x10) } < 0 {
+    let picked = if portable || wants_shell_menu() {
         sh::show(h, paths, extra, at, true)
     } else {
         let (id, share_entries) = quick_menu(h, paths, extra, at);
         match id {
             0 => return,
-            MENU_MORE => sh::show(h, paths, extra, at, true),
+            MENU_PASTE => Ok(sh::MenuChoice::Paste),
             id if share::is_share_id(id) => {
                 share::execute(h, id, &share_entries, paths);
                 return;
@@ -329,6 +385,15 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         }
         Ok(sh::MenuChoice::Shell { mutates }) => {
             if mutates { record_unsupported(); }
+            reload(h);
+        }
+        Ok(sh::MenuChoice::Custom(MENU_SHORTCUT)) => {
+            for p in paths {
+                if let Err(e) = sh::create_shortcut(p, p.parent().unwrap_or(dir)) {
+                    warn(h, &e); // one box: the rest would fail the same way
+                    break;
+                }
+            }
             reload(h);
         }
         Ok(sh::MenuChoice::Custom(MENU_LOCATION)) => if let Some(t) = link_target(&paths[0]) { show_in_folder(&t) },
@@ -386,7 +451,7 @@ fn pins_saved(h: HWND, saved: std::io::Result<()>) {
     if message != 0 { unsafe { PostMessageW(HWND_BROADCAST, message, h as usize, 0); } }
 }
 
-/// The short menu for a row of the left pane: YRust's own, so it shows at once; the Shell's long menu is one click away.
+/// The short menu for a row of the left pane: YRust's own, so it shows at once.
 /// Returns the picked id (0: none).
 fn quick_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &str)>, at: POINT) -> u32 {
     let real = path.is_absolute(); // no This PC / Recycle Bin: those have no folder of their own
@@ -397,19 +462,22 @@ fn quick_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &st
         if real && !desk() { add(MENU_OPEN_TAB, "\u{E8A9}", open_tab_label()); }
         if pinned { add(MENU_PIN, "\u{E718}", pins::Action::Unpin.label()); }
         if let Some((id, label)) = onedrive { add(id, "\u{E753}", label); }
-        menu::sep(m);
+        if real || is_bin(path) { menu::sep(m); }
         if real {
             add(MENU_COPY_PATH, "\u{E71B}", copy_path_label());
             if wt().is_some() { add(MENU_TERM, "\u{E756}", term_label()); } else { add(MENU_CMD, "\u{E756}", cmd_label()); }
             add(MENU_PROPERTIES, "\u{E946}", properties_label());
         }
-        menu::sep(m);
-        add(MENU_MORE, "\u{E712}", more_label());
+        if is_bin(path) {
+            add(MENU_EMPTY_BIN, "\u{E74D}", empty_bin_label());
+            add(MENU_PROPERTIES, "\u{E946}", properties_label());
+        }
+        if ejectable(path) { add(MENU_EJECT, "\u{F847}", eject_label()); }
         menu::track_at(h, m, Some(at)) as u32
     }
 }
 
-/// The Shell's own long menu for a row of the left pane (Shift, "Show more options", or a disconnected pin).
+/// The Shell's own long menu for a row of the left pane (Shift).
 fn shell_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &str)>, at: POINT) -> windows::core::Result<sh::MenuChoice> {
     let paths = [path.to_path_buf()];
     let mut extra = vec![];
@@ -431,13 +499,11 @@ pub(super) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at:
     } else if row == ui::HOME_ROW && ui::onedrive_hidden() && ui::onedrive().is_some() {
         Some((MENU_SHOW_ONEDRIVE, t!("Показать OneDrive в быстром доступе", "Show OneDrive in Quick access", ja: "OneDrive をクイック アクセスに表示する", pt: "Mostrar o OneDrive no Acesso rápido", zh: "在快速访问中显示 OneDrive", es: "Mostrar OneDrive en Acceso rápido", de: "OneDrive im Schnellzugriff anzeigen", fr: "Afficher OneDrive dans l’accès rapide", tr: "OneDrive’ı hızlı erişimde göster", tw: "在快速存取中顯示 OneDrive", uk: "Показати OneDrive у швидкому доступі")))
     } else { None };
-    // Windows' menu waits for every extension it has. Ours shows at once; Shift asks the Shell for its extended verbs.
-    let picked = if unsafe { GetKeyState(0x10) } < 0 {
+    let picked = if wants_shell_menu() {
         shell_nav_menu(h, &path, pinned_row, onedrive, at)
     } else {
         match quick_nav_menu(h, &path, pinned_row, onedrive, at) {
             0 => return,
-            MENU_MORE => shell_nav_menu(h, &path, pinned_row, onedrive, at),
             id => Ok(sh::MenuChoice::Custom(id)),
         }
     };
@@ -456,6 +522,8 @@ pub(super) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at:
         Ok(sh::MenuChoice::Custom(MENU_TERM)) => open_term(h, &path),
         Ok(sh::MenuChoice::Custom(MENU_CMD)) => open_cmd(&path),
         Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) => properties(&path),
+        Ok(sh::MenuChoice::Custom(MENU_EMPTY_BIN)) => empty_bin(h),
+        Ok(sh::MenuChoice::Custom(MENU_EJECT)) => eject(h, &path),
         Ok(_) => ui::nav_refresh(), // e.g. a drive was ejected
         Err(_) if pinned_row => unsafe {
             // The Shell may not have a menu for a disconnected folder. Its shortcut can still be removed.

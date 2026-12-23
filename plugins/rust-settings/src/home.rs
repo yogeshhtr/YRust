@@ -1,141 +1,25 @@
-//! rust-settings: the home grid of pages, the page icons (little cubes that break and glue back) and the animations.
-//! Values move towards their targets once per painted frame; `paint` asks for the next one while something still moves.
+//! rust-settings: the home grid of pages and the page icons (little cubes). Nothing here moves: every change shows at once.
 
 use super::*;
 use crate::glyphs::{GLYPHS, Seg};
-use std::{collections::HashMap, time::Instant};
+use std::collections::HashMap;
 use windows_sys::Win32::Graphics::GdiPlus::*;
 
-const BREAK: f32 = 0.65; // seconds the cube of a tile takes to break apart as its page opens
-const GLUE: f32 = 0.55; // and to come together again on the way back
-const STAGGER: f32 = 0.035;
-
+/// What the pointer is doing.
 #[derive(Default)]
 pub(super) struct Fx {
-    frame: Option<Instant>,
-    /// When the view on screen appeared (None until its first paint, so a slow start does not eat the animation).
-    shown: Option<Instant>,
-    /// The page whose cube is breaking (true: it opens) or being glued back (false: home again).
-    morph: Option<(Instant, usize, bool)>,
-    morph_start: bool,
-    tiles: Vec<f32>,    // hover / focus, 0..1 (grown dynamically to match the number of pages)
-    press: f32,         // the tile under a held button
-    pub pressed: Option<usize>,
-    row: (Option<usize>, f32),
-    back: f32,
+    pub pressed: Option<usize>, // the tile under a held button
     pub back_hover: bool,
-    switches: HashMap<usize, f32>,
-    scroll: f32,
-    jump: bool, // the next frame shows the scroll position at once, see `jump`
     wheel: f32, // the part of a wheel step smaller than a pixel
-    moving: bool,
-    dt: f32,
-    still: bool, // Windows' "animation effects" are off
 }
 
 thread_local! { pub(super) static FX: RefCell<Fx> = RefCell::new(Fx::default()) }
 
-pub(super) fn ease_out(t: f32) -> f32 {
-    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
-}
-
-/// Overshoots a little before settling.
-pub(super) fn ease_back(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0) - 1.0;
-    1.0 + 2.2 * t * t * t + 1.2 * t * t
-}
-
-/// `v` closer to `target`, by the same amount per second at any frame rate; snaps when close.
-pub(super) fn approach(v: f32, target: f32, dt: f32, speed: f32) -> f32 {
-    let n = v + (target - v) * (1.0 - (-speed * dt).exp());
-    if (target - n).abs() < 0.004 { target } else { n }
-}
-
 impl Fx {
-    pub(super) fn begin(&mut self) {
-        let now = Instant::now();
-        // after a pause the first step is one ordinary frame, not the whole pause
-        self.dt = self.frame.map_or(0.008, |f| (now - f).as_secs_f32().min(0.033));
-        self.frame = Some(now);
-        self.moving = false;
-        self.still = !yrust_common::motion::enabled();
-        self.shown.get_or_insert(now);
-        if std::mem::take(&mut self.morph_start) {
-            if let Some(m) = self.morph.as_mut() {
-                m.0 = now;
-            }
-        }
-    }
-    pub(super) fn moving(&self) -> bool {
-        self.moving
-    }
-    fn step(&mut self, v: f32, target: f32, speed: f32) -> f32 {
-        let n = if self.still { target } else { approach(v, target, self.dt, speed) };
-        self.moving |= n != target;
-        n
-    }
-    /// A new view appears; with `morph` the cube of a tile breaks apart or comes together.
-    pub(super) fn enter(&mut self, morph: Option<(usize, bool)>) {
-        self.shown = None;
-        self.morph = morph.map(|(i, opening)| (Instant::now(), i, opening));
-        self.morph_start = true;
-        self.row = (None, 0.0);
-        self.switches.clear();
-        (self.scroll, self.back_hover, self.pressed) = (0.0, false, None);
-    }
-    /// How far the `k`-th thing of the view has come in, 0..1 (linear).
-    pub(super) fn appear(&mut self, k: usize, length: f32) -> f32 {
-        if self.still {
-            return 1.0;
-        }
-        let delay = if self.morph.is_some_and(|m| m.2) { BREAK * 0.35 } else { 0.0 } + STAGGER * k.min(12) as f32;
-        let t = self.shown.map_or(0.0, |s| (s.elapsed().as_secs_f32() - delay) / length);
-        self.moving |= t < 1.0;
-        t.clamp(0.0, 1.0)
-    }
-    pub(super) fn tile(&mut self, i: usize, over: bool) -> (f32, f32) {
-        if self.tiles.len() <= i {
-            self.tiles.resize(i + 1, 0.0);
-        }
-        self.tiles[i] = self.step(self.tiles[i], over as u8 as f32, 16.0);
-        let held = self.pressed == Some(i);
-        if held {
-            self.press = self.step(self.press, 1.0, 30.0);
-        }
-        (self.tiles[i], if held { self.press } else { 0.0 })
-    }
-    pub(super) fn release(&mut self) {
-        (self.pressed, self.press) = (None, 0.0);
-    }
-    pub(super) fn row_hover(&mut self, i: Option<usize>) -> f32 {
-        if self.row.0 != i {
-            self.row = (i, 0.0);
-        }
-        self.row.1 = self.step(self.row.1, i.is_some() as u8 as f32, 18.0);
-        self.row.1
-    }
-    pub(super) fn back(&mut self) -> f32 {
-        self.back = self.step(self.back, self.back_hover as u8 as f32, 16.0);
-        self.back
-    }
-    /// Where the knob of the switch in row `i` is, 0 (off) .. 1 (on).
-    pub(super) fn knob(&mut self, i: usize, on: bool) -> f32 {
-        let target = on as u8 as f32;
-        let v = *self.switches.get(&i).unwrap_or(&target);
-        let v = self.step(v, target, 18.0);
-        self.switches.insert(i, v);
-        v
-    }
-    pub(super) fn scroll(&mut self, target: i32) -> i32 {
-        if std::mem::take(&mut self.jump) {
-            self.scroll = target as f32;
-        }
-        self.scroll = self.step(self.scroll, target as f32, 14.0);
-        self.scroll.round() as i32
-    }
-    /// The rows follow a dragged scrollbar thumb at once instead of gliding after it.
-    pub(super) fn jump(&mut self) {
-        self.jump = true;
+    /// A new view appears.
+    pub(super) fn enter(&mut self) {
+        (self.back_hover, self.pressed) = (false, None);
+        draw::forget_scroll();
     }
     /// How far (logical px) a wheel step of `delta` scrolls; touchpads send many tiny ones, so fractions add up.
     pub(super) fn wheel(&mut self, delta: i16) -> i32 {
@@ -144,26 +28,6 @@ impl Fx {
         self.wheel -= by;
         by as i32
     }
-    /// Nothing but the scroll position can be changing on the page: it has finished coming in.
-    pub(super) fn settled(&self) -> bool {
-        self.morph.is_none() && self.shown.is_some_and(|s| s.elapsed().as_secs_f32() > 1.4)
-    }
-    /// The running break or glue: (page, 0..1, opening).
-    pub(super) fn morph(&mut self) -> Option<(usize, f32, bool)> {
-        let (t0, page, opening) = self.morph?;
-        let t = if self.still { 1.0 } else if self.morph_start { 0.0 } else { t0.elapsed().as_secs_f32() / if opening { BREAK } else { GLUE } };
-        if t >= 1.0 {
-            self.morph = None;
-            return None;
-        }
-        self.moving = true;
-        Some((page, t, opening))
-    }
-}
-
-/// How far the pieces are apart (0 whole .. 1 gone) at time `t` of the break: a crack first, then they fly.
-pub(super) fn burst(t: f32) -> f32 {
-    if t < 0.22 { 0.05 * t / 0.22 } else { 0.05 + 0.95 * ease_out((t - 0.22) / 0.78) }
 }
 
 /// The tiles of the home grid (device px, not scrolled): four, three or two in a line.
@@ -352,7 +216,7 @@ pub(super) fn clear_cache() {
     CUBE_CACHE.with_borrow_mut(HashMap::clear);
 }
 
-/// Quantized square bitmap size for caching a cube rendered at `s` px so hover and shatter scale without rebuilding every frame.
+/// Quantized square bitmap size for caching a cube rendered at `s` px so it is not rebuilt on every paint.
 pub(super) fn cube_cache_px(s: f32) -> i32 {
     if s <= 64.0 { 64 } else if s <= 128.0 { 128 } else { 256 }
 }
@@ -482,68 +346,6 @@ pub(super) unsafe fn icon(dc: HDC, i: usize, cx: f32, cy: f32, s: f32, alpha: f3
     }
 }
 
-/// The cube of page `i` in nine uneven pieces, `apart` 0 (whole) .. 1 (flown off and faded).
-pub(super) unsafe fn shatter(dc: HDC, i: usize, cx: f32, cy: f32, s: f32, apart: f32) {
-    let alpha = 1.0 - apart * apart * apart;
-    if alpha <= 0.0 || s <= 0.0 {
-        return;
-    }
-    unsafe {
-        with_canvas(dc, |g| {
-            let (x, y) = (cx - s / 2.0, cy - s / 2.0);
-            let cached = cached_cube(i, s, 0.0);
-            let attrs = if cached.is_some() { alpha_attrs(alpha) } else { null_mut() };
-            if cached.is_some() {
-                GdipSetInterpolationMode(g, InterpolationModeHighQualityBilinear);
-            }
-            // the same crooked 3x3 grid every time, so the pieces glue back exactly
-            let corner = |a: usize, b: usize| {
-                let wobble = |k: usize| if k == 0 || k == 3 { 0.0 } else { ((a * 37 + b * 61 + i * 13) % 11) as f32 / 11.0 * 0.18 - 0.09 };
-                PointF { X: x + s * (a as f32 / 3.0 + wobble(a)), Y: y + s * (b as f32 / 3.0 + wobble(b)) }
-            };
-            for n in 0..9 {
-                let (a, b) = (n % 3, n / 3);
-                let q = [corner(a, b), corner(a + 1, b), corner(a + 1, b + 1), corner(a, b + 1)];
-                let (mx, my) = (q.iter().map(|p| p.X).sum::<f32>() / 4.0, q.iter().map(|p| p.Y).sum::<f32>() / 4.0);
-                let random = ((n * 53 + i * 29) % 17) as f32 / 17.0;
-                let (dx, dy) = (a as f32 - 1.0 + (random - 0.5) * 0.8, b as f32 - 1.0 + (0.5 - random) * 0.8);
-                let far = s * 2.1 * apart * (0.7 + random * 0.7);
-                let (tx, ty) = (mx + dx * far, my + dy * far + s * 1.6 * apart * apart); // and they fall
-                GdipResetWorldTransform(g);
-                GdipTranslateWorldTransform(g, tx, ty, MatrixOrderPrepend);
-                GdipRotateWorldTransform(g, (random - 0.5) * 420.0 * apart, MatrixOrderPrepend);
-                let shrink = 1.0 - 0.35 * apart;
-                GdipScaleWorldTransform(g, shrink, shrink, MatrixOrderPrepend);
-                GdipTranslateWorldTransform(g, -mx, -my, MatrixOrderPrepend);
-                let mut clip = null_mut();
-                if GdipCreatePath(FillModeAlternate, &mut clip) == Ok && !clip.is_null() {
-                    GdipAddPathPolygon(clip, q.as_ptr(), 4);
-                    GdipSetClipPath(g, clip, CombineModeReplace);
-                    if let Some((bmp, px)) = cached {
-                        GdipDrawImageRectRect(g, bmp as *mut GpImage, x, y, s, s, 0.0, 0.0, px as f32, px as f32, UnitPixel, attrs, 0, null_mut());
-                    } else {
-                        cube(g, i, x, y, s, alpha, 0.0);
-                    }
-                    GdipDeletePath(clip);
-                }
-            }
-            if !attrs.is_null() {
-                GdipDisposeImageAttributes(attrs);
-            }
-        });
-    }
-}
-
-/// Lays `color` over `r` with opacity `a`: fading what is under it, GDI text included.
-pub(super) unsafe fn veil(dc: HDC, r: RECT, color: u32, a: f32, d: i32) {
-    if a <= 0.0 {
-        return;
-    }
-    unsafe {
-        with_canvas(dc, |g| fill_rounded_on(g, r, color, a, d));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -564,26 +366,6 @@ mod tests {
     }
 
     #[test]
-    fn fx_tile_handles_more_than_eleven_pages_without_panicking() {
-        let mut fx = Fx::default();
-        fx.still = true;
-        assert_eq!(fx.tile(11, true), (1.0, 0.0));
-        assert_eq!(fx.tile(15, false), (0.0, 0.0));
-        assert_eq!(fx.tiles.len(), 16);
-    }
-
-    #[test]
-    fn values_reach_their_target() {
-        let mut v = 0.0;
-        for _ in 0..200 {
-            v = approach(v, 1.0, 0.008, 16.0);
-        }
-        assert_eq!(v, 1.0);
-        assert!(burst(0.0) == 0.0 && (burst(1.0) - 1.0).abs() < 1e-6 && burst(0.2) < 0.06);
-        assert!(ease_out(0.0) == 0.0 && ease_out(2.0) == 1.0 && (ease_back(1.0) - 1.0).abs() < 1e-6 && ease_back(0.0).abs() < 1e-6);
-    }
-
-    #[test]
     fn cube_cache_quantizers_stay_in_range() {
         assert_eq!(cube_cache_px(38.0), 64);
         assert_eq!(cube_cache_px(64.0), 64);
@@ -596,15 +378,10 @@ mod tests {
     }
 
     #[test]
-    fn the_wheel_glides_and_a_dragged_thumb_jumps() {
-        let mut fx = Fx { dt: 0.008, ..Fx::default() };
-        let first = fx.scroll(500);
-        assert!(first > 0 && first < 500 && fx.moving());
-        fx.moving = false;
-        fx.jump();
-        assert_eq!(fx.scroll(80_000), 80_000);
-        assert!(!fx.moving());
-        let next = fx.scroll(0); // the jump was for one frame: the next change glides again
-        assert!(next > 0 && next < 80_000);
+    fn small_wheel_steps_add_up() {
+        let mut fx = Fx::default();
+        assert_eq!(fx.wheel(-120), 100);
+        let small: i32 = (0..120).map(|_| fx.wheel(-1)).sum();
+        assert!((99..=100).contains(&small), "{small}"); // the last pixel may still be a rounding error away
     }
 }

@@ -206,13 +206,16 @@ const MENU_COPY: u32 = 0x9013;
 const MENU_COPY_PATH: u32 = 0x9014;
 const MENU_DELETE: u32 = 0x9015;
 const MENU_PROPERTIES: u32 = 0x9016;
-const MENU_MORE: u32 = 0x9017;
 const MENU_WALLPAPER: u32 = 0x9018;
 const MENU_LOCATION: u32 = 0x9019;
 const MENU_OPEN_TAB: u32 = 0x901A;
 const MENU_RUNAS: u32 = 0x901C;
 const MENU_RESIZE: u32 = 0x901E;
 const MENU_OWNERS: u32 = 0x901F;
+const MENU_PASTE: u32 = 0x9020;
+const MENU_SHORTCUT: u32 = 0x9021;
+const MENU_EJECT: u32 = 0x9022;
+const MENU_EMPTY_BIN: u32 = 0x9023;
 const MENU_EDIT: u32 = 0x901D;
 
 

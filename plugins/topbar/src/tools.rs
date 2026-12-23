@@ -26,9 +26,9 @@ pub(crate) unsafe fn run(bar: HWND, what: usize) {
     }
 }
 
-/// The desktop and the bars are not windows to pin.
+/// The desktop and the bars are not windows to pin. Our own desktop is a "Progman" too; "RustExplorer" is a folder window.
 fn pinnable(class: &str) -> bool {
-    !matches!(class, "Progman" | "WorkerW" | "RustExplorer" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+    !matches!(class, "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
 }
 
 /// The window in front goes above all others, or back among them.
@@ -286,6 +286,6 @@ mod tests {
     #[test]
     fn the_desktop_and_the_bars_are_not_pinned() {
         assert!(!pinnable("Progman") && !pinnable("Shell_TrayWnd"));
-        assert!(pinnable("Notepad"));
+        assert!(pinnable("Notepad") && pinnable("RustExplorer"));
     }
 }

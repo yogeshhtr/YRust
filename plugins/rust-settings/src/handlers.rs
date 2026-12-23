@@ -243,7 +243,7 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, wp: WPARAM) -> LRESULT {
                     None
                 });
                 if let Some(i) = open {
-                    open_tile(hwnd, i);
+                    goto(hwnd, i);
                 }
                 InvalidateRect(hwnd, null(), 0);
             }

@@ -80,7 +80,7 @@ pub(super) unsafe fn sync(hwnd: HWND) {
             GetClientRect(hwnd, &mut rc); // the width the view has now
         }
         let info = APP.with_borrow_mut(|a| fit(a, rc.right, rc.bottom));
-        // an unchanged bar is not redrawn: this runs on every frame of an animation
+        // an unchanged bar is not redrawn: this runs on every paint
         let mut now = SCROLLINFO { cbSize: size_of::<SCROLLINFO>() as u32, fMask: SIF_RANGE | SIF_PAGE | SIF_POS, ..Default::default() };
         if GetScrollInfo(hwnd, SB_VERT, &mut now) == 0 || (now.nMax, now.nPage, now.nPos) != (info.nMax, info.nPage, info.nPos) {
             SetScrollInfo(hwnd, SB_VERT, &info, 1);
@@ -107,9 +107,6 @@ pub(super) unsafe fn on_vscroll(hwnd: HWND, wp: WPARAM) -> LRESULT {
             Some(())
         });
         if moved.is_some() {
-            if thumb {
-                home::FX.with_borrow_mut(|f| f.jump());
-            }
             sync(hwnd); // the thumb sits where the view is, also once released
             InvalidateRect(hwnd, null(), 0);
         }
