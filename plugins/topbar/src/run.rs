@@ -138,7 +138,7 @@ unsafe fn note_suppress(sent: bool) {
 
 /// A key between Win down and up, so Windows does not open its Start on the release. When SendInput is blocked (a protected
 /// game in front) the Win release retries it, and a stock Start that opens anyway is pushed back behind ours.
-unsafe fn suppress_start() {
+pub(super) unsafe fn suppress_start() {
     WIN_ALONE.store(false, Relaxed);
     let queued = queue_mask(0);
     if !queued {
@@ -400,6 +400,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
         let next_win = win_down_after(prev_win, k.vkCode, down0);
         if next_win != prev_win {
             WIN_DOWN.store(next_win, Relaxed);
+            crate::tools::win_held(next_win != 0 && !REMOTE_FG.load(Relaxed));
             if k.vkCode == b'L' as u32 && down0 {
                 WIN_ALONE.store(false, Relaxed); // Win+L release goes to the Secure Desktop
             }
@@ -506,7 +507,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
                 return 1;
             }
-            for (action, what) in [(Action::BarOnTop, crate::tools::ON_TOP), (Action::BarPlainPaste, crate::tools::PLAIN_PASTE), (Action::BarAwake, crate::tools::AWAKE), (Action::BarScratch, crate::tools::SCRATCH)] {
+            for (action, what) in [(Action::BarOnTop, crate::tools::ON_TOP), (Action::BarPlainPaste, crate::tools::PLAIN_PASTE), (Action::BarAwake, crate::tools::AWAKE), (Action::BarScratch, crate::tools::SCRATCH), (Action::BarHop, crate::tools::HOP)] {
                 if is(action) {
                     if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
                         eat_win();

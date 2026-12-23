@@ -164,7 +164,7 @@ fn arr(r: RECT) -> [i32; 4] {
 }
 
 /// The windows that have a button on the bars (the bar's own filter), front first; never the desktop.
-unsafe fn app_windows() -> Vec<HWND> {
+pub(super) unsafe fn app_windows() -> Vec<HWND> {
     let mut v: Vec<HWND> = Vec::new();
     EnumWindows(Some(collect), &mut v as *mut _ as LPARAM);
     v.retain(|&w| {

@@ -185,7 +185,7 @@ unsafe fn reset_section(h: HWND, s: usize) {
             crate::arrange::LOCK.store(0xFF, Relaxed);
             off!(Opt::NoMenuHints);
         }
-        10 => off!(Opt::Awake, Opt::MemSaver, Opt::MemWarn),
+        10 => off!(Opt::Awake, Opt::MemSaver, Opt::MemWarn, Opt::GrabMove),
         // the Reset section: everything at once, the way its own row does
         _ => {
             i18n::style::reset_all();
@@ -1346,9 +1346,16 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 toggle(t!("Предупреждать о нехватке памяти", "Warn when memory runs low"), crate::opt(Opt::MemWarn) != 0, || {
                     crate::set_opt(Opt::MemWarn, (crate::opt(Opt::MemWarn) == 0) as u32);
                 }),
+                head(t!("Мышь", "Mouse")),
+                toggle(t!("Win + перетаскивание двигает окно, правой кнопкой — меняет размер", "Win + drag moves a window, with the right button it sizes it"), crate::opt(Opt::GrabMove) != 0, || {
+                    crate::set_opt(Opt::GrabMove, (crate::opt(Opt::GrabMove) == 0) as u32);
+                }),
+                toggle(t!("Ctrl показывает, где указатель", "Pressing Ctrl shows where the pointer is"), crate::tools::sonar(), || {
+                    crate::tools::set_sonar(!crate::tools::sonar());
+                }),
                 head(t!("Клавиши (нажмите, чтобы изменить)", "Shortcuts (click to change)")),
             ];
-            v.extend([Action::BarOnTop, Action::BarScratch, Action::BarPlainPaste, Action::BarAwake].map(|a| {
+            v.extend([Action::BarOnTop, Action::BarScratch, Action::BarHop, Action::BarPlainPaste, Action::BarAwake].map(|a| {
                 Row::new(a.label(), Kind::Action, |_| {
                     let _ = i18n::shortcuts::open_tool(None);
                 })

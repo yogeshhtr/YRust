@@ -8,6 +8,7 @@ pub(crate) const ON_TOP: usize = 0;
 pub(crate) const PLAIN_PASTE: usize = 1;
 pub(crate) const AWAKE: usize = 2;
 pub(crate) const SCRATCH: usize = 3;
+pub(crate) const HOP: usize = 4;
 
 const MAX_CHARS: usize = 4_000_000; // a longer text is not worth a stalled bar
 
@@ -16,6 +17,7 @@ pub(crate) unsafe fn run(bar: HWND, what: usize) {
         ON_TOP => on_top(bar),
         PLAIN_PASTE => plain_paste(bar),
         SCRATCH => scratch(bar),
+        HOP => hop(),
         _ => {
             crate::set_opt(Opt::Awake, (crate::opt(Opt::Awake) == 0) as u32);
             keep_awake();
@@ -77,6 +79,108 @@ unsafe fn scratch(bar: HWND) {
     HELD.set((front as isize, owner(front)));
     ShowWindowAsync(front, SW_MINIMIZE);
     crate::shot::say(bar, t!("Окно убрано: та же клавиша вернёт его", "Window put away: the same keys bring it back").into());
+}
+
+/// Alt+`: the program's window that was in front longest ago, so pressing on goes through all of them.
+unsafe fn hop() {
+    let front = GetAncestor(GetForegroundWindow(), GA_ROOT);
+    if front.is_null() {
+        return;
+    }
+    let exe = exe_of(front);
+    if let Some(w) = crate::snap::app_windows().into_iter().rev().find(|&w| w != front && !exe.is_empty() && exe_of(w) == exe) {
+        crate::activate::bring_fast(w);
+    }
+}
+
+/// Windows' own circles around the pointer when Ctrl is pressed; its setting, not ours, so it works without the bar too.
+pub(crate) fn sonar() -> bool {
+    let mut on = 0i32;
+    unsafe { SystemParametersInfoW(SPI_GETMOUSESONAR, 0, (&raw mut on).cast(), 0) != 0 && on != 0 }
+}
+
+pub(crate) fn set_sonar(on: bool) {
+    unsafe { SystemParametersInfoW(SPI_SETMOUSESONAR, 0, on as usize as *mut _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) };
+}
+
+/// A window being dragged with Win held: the window, the pointer and the window's place at the start, sizing instead of moving.
+#[derive(Clone, Copy)]
+struct Grab {
+    w: isize,
+    at: (i32, i32),
+    r: [i32; 4],
+    size: bool,
+}
+
+/// The dragged window's place (left, top, right, bottom) once the pointer has moved by `d`. Sizing takes the nearest corner.
+fn grabbed(g: &Grab, d: (i32, i32)) -> [i32; 4] {
+    const MIN: i32 = 160;
+    let mut r = g.r;
+    if !g.size {
+        return [r[0] + d.0, r[1] + d.1, r[2] + d.0, r[3] + d.1];
+    }
+    if g.at.0 * 2 < g.r[0] + g.r[2] { r[0] = (r[0] + d.0).min(r[2] - MIN); } else { r[2] = (r[2] + d.0).max(r[0] + MIN); }
+    if g.at.1 * 2 < g.r[1] + g.r[3] { r[1] = (r[1] + d.1).min(r[3] - MIN); } else { r[3] = (r[3] + d.1).max(r[1] + MIN); }
+    r
+}
+
+thread_local! {
+    static MOUSE: Cell<isize> = const { Cell::new(0) }; // the mouse hook, on the keyboard hook's thread
+    static GRAB: Cell<Option<Grab>> = const { Cell::new(None) };
+    static WIN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// From the keyboard hook. The mouse is watched only while Win is down (or a drag goes on): the pointer costs nothing else.
+pub(crate) unsafe fn win_held(down: bool) {
+    WIN.set(down);
+    if down && MOUSE.get() == 0 && crate::opt(Opt::GrabMove) != 0 {
+        MOUSE.set(SetWindowsHookExW(WH_MOUSE_LL, Some(grab_hook), GetModuleHandleW(null()), 0) as isize);
+    } else if !down && GRAB.get().is_none() {
+        end_grab();
+    }
+}
+
+unsafe fn end_grab() {
+    GRAB.set(None);
+    let hook = MOUSE.replace(0);
+    if hook != 0 {
+        UnhookWindowsHookEx(hook as _);
+    }
+}
+
+unsafe extern "system" fn grab_hook(n: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if n >= 0 {
+        let at = (*(lp as *const MSLLHOOKSTRUCT)).pt;
+        match (wp as u32, GRAB.get()) {
+            (m @ (WM_LBUTTONDOWN | WM_RBUTTONDOWN), None) if WIN.get() => {
+                let w = GetAncestor(WindowFromPoint(at), GA_ROOT);
+                let (mut pid, mut class, mut r) = (0, [0u16; 64], zeroed::<RECT>());
+                GetWindowThreadProcessId(w, &mut pid);
+                let len = GetClassNameW(w, class.as_mut_ptr(), 64).max(0) as usize;
+                let size = m == WM_RBUTTONDOWN;
+                let fixed = size && GetWindowLongW(w, GWL_STYLE) as u32 & WS_THICKFRAME == 0;
+                if !w.is_null() && pid != std::process::id() && !fixed && IsZoomed(w) == 0 && pinnable(&String::from_utf16_lossy(&class[..len])) && GetWindowRect(w, &mut r) != 0 {
+                    crate::run::suppress_start(); // letting Win go must not open Start
+                    GRAB.set(Some(Grab { w: w as isize, at: (at.x, at.y), r: [r.left, r.top, r.right, r.bottom], size }));
+                    return 1;
+                }
+            }
+            (WM_MOUSEMOVE, Some(g)) => {
+                let [l, t, r, b] = grabbed(&g, (at.x - g.at.0, at.y - g.at.1));
+                // asynchronous: a hung program must not hold the pointer
+                SetWindowPos(g.w as HWND, null_mut(), l, t, r - l, b - t, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | if g.size { 0 } else { SWP_NOSIZE });
+            }
+            (m, Some(g)) if m == if g.size { WM_RBUTTONUP } else { WM_LBUTTONUP } => {
+                GRAB.set(None);
+                if !WIN.get() {
+                    end_grab();
+                }
+                return 1;
+            }
+            _ => {}
+        }
+    }
+    CallNextHookEx(null_mut(), n, wp, lp)
 }
 
 /// Low: under 5% of the memory left, or 400 MB. Over again at twice that, so the tip does not flicker around the line.
@@ -157,6 +261,17 @@ mod tests {
         assert_eq!(awake_flags(0), ES_CONTINUOUS);
         assert_eq!(awake_flags(1) & ES_DISPLAY_REQUIRED, 0);
         assert_ne!(awake_flags(2) & ES_DISPLAY_REQUIRED, 0);
+    }
+
+    #[test]
+    fn a_grabbed_window_moves_or_takes_the_nearest_corner() {
+        let g = Grab { w: 0, at: (10, 10), r: [0, 0, 1000, 800], size: false };
+        assert_eq!(grabbed(&g, (5, -5)), [5, -5, 1005, 795]);
+        let g = Grab { size: true, ..g };
+        assert_eq!(grabbed(&g, (5, 5)), [5, 5, 1000, 800], "top left");
+        let g = Grab { at: (900, 700), ..g };
+        assert_eq!(grabbed(&g, (5, 5)), [0, 0, 1005, 805], "bottom right");
+        assert_eq!(grabbed(&g, (-5000, 0)), [0, 0, 160, 800], "never inside out");
     }
 
     #[test]

@@ -35,6 +35,7 @@ mod shellwin; // registers the window as a shell window: "Show in folder" from o
 mod classic; // the desktop hands Explorer's own folder windows (explorer.exe /select) over to us (#342)
 mod menu; // the folder's own menu, painted in our colours
 mod preview; // the picture next to the pointer over pictures and videos
+mod filetools; // rename several, resize pictures, what is using a file
 mod quicklook; // Space: the selected file in a window of its own, without its program
 mod copy_conflicts;
 mod task_dialog;
@@ -210,6 +211,8 @@ const MENU_WALLPAPER: u32 = 0x9018;
 const MENU_LOCATION: u32 = 0x9019;
 const MENU_OPEN_TAB: u32 = 0x901A;
 const MENU_RUNAS: u32 = 0x901C;
+const MENU_RESIZE: u32 = 0x901E;
+const MENU_OWNERS: u32 = 0x901F;
 const MENU_EDIT: u32 = 0x901D;
 
 

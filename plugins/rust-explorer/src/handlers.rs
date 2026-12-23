@@ -632,6 +632,7 @@ pub(super) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             Action::ExplorerBack => unsafe { PostMessageW(h, WM_NAV, 1, 0); },
             Action::ExplorerForward => unsafe { PostMessageW(h, WM_NAV, 2, 0); },
             Action::ExplorerProperties => unsafe { PostMessageW(h, WM_NAV, 3, 0); },
+            Action::ExplorerRename if paths.len() > 1 && !this_pc(&dir) && !in_zip() && !paths.iter().any(sh::is_portable) => filetools::rename_many(h, &paths),
             Action::ExplorerRename => if !this_pc(&dir) && !in_zip() {
                 let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
                 if i >= 0 { put(list, LVM_EDITLABELW, i as usize, 0); }

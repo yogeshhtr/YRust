@@ -176,6 +176,8 @@ pub unsafe fn init_shell_popup(m: HMENU) {
                 crate::MENU_RENAME => "\u{E8AC}",
                 crate::MENU_CMD | crate::MENU_TERM => "\u{E756}",
                 crate::MENU_CODE => "\u{E943}",
+                crate::MENU_RESIZE => "\u{E7B8}",
+                crate::MENU_OWNERS => "\u{E72E}",
                 crate::MENU_CALC_SIZE => "\u{E9D9}",
                 _ => "",
             },

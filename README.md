@@ -24,6 +24,12 @@ YRust is a fork of [WinRust](https://github.com/HuhDept/WinRust), which wrote mo
 | **Low-memory warning** | Says when memory runs low and which program uses the most | Bar settings → Tools |
 | **YRust window for uploads** | Browsers and other apps pick files in a YRust window, several at once | YRust Settings → Default apps |
 | **Nepali date** | The Bikram Sambat date by the clock and in the calendar, in English letters or Nepali script. Works offline; dates after 2083 BS are estimates | Bar settings → Clock |
+| **Rename many files** | Select several files and press F2: replace a piece of text in all the names, or give them one name with numbers. Ctrl+Z undoes it | YRust Explorer |
+| **Resize pictures** | Right-click pictures → Resize pictures. Makes smaller copies, the originals stay | YRust Explorer |
+| **What is using this?** | Right-click a file or folder to see which programs hold it, and go to them or close them | YRust Explorer |
+| **Drag windows from anywhere** | Hold Win and drag to move a window, with the right button to size it | Bar settings → Tools |
+| **Find the pointer** | Pressing Ctrl shows where the pointer is (a setting of Windows itself) | Bar settings → Tools |
+| **Next window of the same program** | Alt+` | |
 | **Keep on top** | Win+Ctrl+T keeps a window above the others | |
 | **Scratchpad window** | Win+Ctrl+J puts a window away, the same keys bring it back | |
 | **Paste as plain text** | Win+Ctrl+Alt+V. Only the text stays on the clipboard | |

@@ -298,7 +298,7 @@ fn recreate_created(path: &Path, dir: bool) -> Result<(), String> {
 }
 
 /// Same-volume undo/redo move without MOVEFILE_REPLACE_EXISTING: a file that appeared at the destination must never be overwritten.
-fn move_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(super) fn move_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
     let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
