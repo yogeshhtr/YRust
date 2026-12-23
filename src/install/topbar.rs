@@ -68,6 +68,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
             run("reg", &["add", RUN_KEY, "/v", "reshell", "/t", "REG_SZ", "/d", &format!("\"{}\"", rsh.display()), "/f"])?; // fallback
         }
         let _ = yrust_common::launch::program(&rsh.to_string_lossy());
+        crate::task::run_others("reshell");
         run(dst.to_str().unwrap(), &["--restore"])?; // clean state in case a killed instance left the taskbar hidden
         // The bar runs elevated (a task with the highest run level starts it at logon without a UAC prompt): that lets it close
         // elevated windows and click elevated apps' tray icons. It starts everything else through explorer, i.e. unelevated.
@@ -85,6 +86,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
 }
 
 pub(crate) fn bar_uninstall() -> Result<(), String> {
+    warn_others_signed_in();
     let _ = run("reg", &["delete", RUN_KEY, "/v", "topbar", "/f"]);
     let _ = crate::task::delete("topbar");
     let _ = run("reg", &["delete", RUN_KEY, "/v", "reshell", "/f"]);

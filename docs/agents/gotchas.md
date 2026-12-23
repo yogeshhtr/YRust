@@ -65,3 +65,15 @@ through `t!`/`tf!` with Russian (the tests) and English. Without `ja:`/`pt:`/`zh
 
 Documents are in English only. Benchmarks in the README change only after a new
 real measurement (`scripts\bench.ps1`). The note about the unsigned exe and SmartScreen stays until the exe is signed.
+
+## Several accounts on one PC
+
+Programs, services and `%ProgramData%\YRust` settings are shared; sign-in tasks and HKCU are not.
+
+- `user_task` (`src/install/session.rs`) registers the installing account's task under its plain name (`topbar`) and a copy
+  `topbar-<SID>` for everybody else with a profile. A shared "Users" task will not do: Windows lets a program that is not
+  elevated start only its own account's task. From such a program use `common::accounts::run_task`.
+- An account created after the install gets its copies at the next install or update of the plugin.
+- HKCU of the other accounts is set at their sign-in (`adopt_account` in `rs-shell`) and undone by `forget_other_accounts`
+  on uninstall, which loads the registry file of accounts that are signed out.
+- The search service answers the installing account and the PC's administrators only: its index knows every file name.

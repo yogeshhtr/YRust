@@ -328,6 +328,37 @@ fn restore_folder_bindings() -> Result<(), String> {
     if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) }
 }
 
+/// The other accounts' folders go back to Windows too: rs-shell pointed them to rust-explorer at their sign-in
+/// (`adopt_account`), only where nothing else was registered, so there is nothing to restore but the empty place.
+fn forget_other_accounts() {
+    let me = task_sid();
+    for sid in yrust_common::accounts::others_signed_in(&me) {
+        for verb in RX_FOLDERS {
+            if our_folder_binding(&sid, verb).unwrap_or(false) {
+                soft(verb, clear_folder_binding(&sid, verb));
+            }
+        }
+        let _ = yrust_common::reg::delete_value(&i18n::reg::for_user(RX_SWITCH, &sid), "ReplaceExplorer");
+    }
+    // the rest are signed out: their part of the registry is a file, loaded for the moment
+    const HIVE: &str = r"HKU\yrust-uninstall";
+    let exe = rx_dir().join("rust-explorer.exe");
+    for (sid, dir) in yrust_common::accounts::profiles() {
+        let file = dir.join(r"AppData\Local\Microsoft\Windows\UsrClass.dat");
+        if sid == me || !file.is_file() || yrust_common::reg::exists(&format!(r"HKU\{sid}"), None) || run("reg", &["load", HIVE, &file.display().to_string()]).is_err() {
+            continue;
+        }
+        for verb in RX_FOLDERS {
+            let key = verb.replace(r"HKCU\Software\Classes", HIVE);
+            let command = yrust_common::reg::get_text(&format!(r"{key}\command"), "").unwrap_or_default();
+            if folder_backup::uses_executable(&command, &exe.to_string_lossy()) {
+                soft(&key, run("reg", &["delete", &key, "/f"]));
+            }
+        }
+        soft(HIVE, run("reg", &["unload", HIVE]));
+    }
+}
+
 pub(crate) fn rx_lnk() -> PathBuf {
     program_data().join(r"plugin-launcher\rs-overlay.lnk")
 }
@@ -488,6 +519,8 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
     // Only undo the installer-owned switch. NativeDesktop is a user preference that must survive a reinstall.
     let _ = yrust_common::reg::delete_value(RX_SWITCH, "ReplaceExplorer");
     let folder_restore = restore_folder_bindings();
+    forget_other_accounts();
+    warn_others_signed_in();
     for n in ["rs-shell.exe", "rust-explorer.exe"] {
         let _ = run("taskkill", &["/f", "/im", n]);
     }

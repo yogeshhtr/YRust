@@ -50,6 +50,7 @@ pub(crate) fn install() -> Result<(), String> {
         // with the desktop user's normal token (launch::program): started from here it would inherit admin rights, and
         // every file opened from search would run elevated too.
         let _ = yrust_common::launch::program(&dst.to_string_lossy());
+        crate::task::run_others("rs-launcher");
         if has_wsearch() {
             j.set_svc("WSearch", "disabled")?;
             let _ = run("sc.exe", &["stop", "WSearch"]);

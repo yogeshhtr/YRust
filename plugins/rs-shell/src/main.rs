@@ -571,8 +571,27 @@ fn start_native_explorer() {
     log(&format!("native explorer start requested: {started}"));
 }
 
+/// The installer sets up only the account it runs in. Another account gets the same at its sign-in: folders open in
+/// rust-explorer (unless another file manager has them) and Explorer is replaced, until this account turns that off.
+fn adopt_account() {
+    let Some(fm) = yrust_common::file_manager().filter(|f| f.parent() == Some(dir().as_path())) else { return };
+    for class in ["Directory", "Folder", "Drive"] {
+        let verb = format!(r"HKCU\Software\Classes\{class}\shell\open");
+        if !reg::exists(&verb, None) {
+            let key = format!(r"{verb}\command");
+            // DelegateExecute first: with the command alone Windows would still use its own handler
+            reg::set_text(&key, "DelegateExecute", "");
+            reg::set_text(&key, "", &format!("\"{}\" \"%1\"", fm.display()));
+        }
+    }
+    if reg::get_dword(r"HKCU\Software\rs-shell", "ReplaceExplorer").is_none() {
+        reg::set_dword(r"HKCU\Software\rs-shell", "ReplaceExplorer", 1);
+    }
+}
+
 fn overlay() {
     unsafe { windows_sys::Win32::System::Console::FreeConsole() };
+    adopt_account();
     let policy = DesktopPolicy::new(replace_on(), reg::get_dword(r"HKCU\Software\rs-shell", "NativeDesktop") == Some(1));
     let replace = policy.replace;
     log(&format!("overlay start (replace explorer: {replace}, native desktop: {})", !policy.custom_desktop));

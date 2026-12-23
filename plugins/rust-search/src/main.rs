@@ -569,11 +569,12 @@ fn list_files(idx: &Index, drive: char, request: &str, rules: &[Exclude]) -> Str
     format!("{LIST}ok\n{}", paths.join("\n"))
 }
 
-/// Pipe security: only SYSTEM, Administrators and `allow` (a user SID) get access. None = Windows' default for a pipe
+/// Pipe security: only SYSTEM, Administrators and `allow` (user SIDs, with commas) get access. None = Windows' default for a pipe
 /// (full control for SYSTEM, Administrators and the owner; others may read but cannot send a query).
 fn pipe_security(allow: Option<&str>) -> Result<Option<SECURITY_ATTRIBUTES>, String> {
-    let Some(sid) = allow else { return Ok(None) };
-    let sddl: Vec<u16> = format!("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;{sid})").encode_utf16().chain([0]).collect();
+    let Some(allow) = allow else { return Ok(None) };
+    let users: String = allow.split(',').map(|sid| format!("(A;;GRGW;;;{sid})")).collect();
+    let sddl: Vec<u16> = format!("D:(A;;GA;;;SY)(A;;GA;;;BA){users}").encode_utf16().chain([0]).collect();
     let mut sd = ptr::null_mut();
     let ok = unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), 1, &mut sd, ptr::null_mut()) };
     if ok == 0 {
@@ -710,7 +711,8 @@ fn task_script(drives: &[char], exe: &str, sid: &str) -> String {
 }
 
 /// Runs `rs --serve` for every fixed NTFS drive at boot, as SYSTEM, from Program Files (admin-only writable:
-/// a SYSTEM task must never run a binary from a user-writable folder). The installing user gets the pipes.
+/// a SYSTEM task must never run a binary from a user-writable folder). The installing user gets the pipes, and so do the other
+/// administrators (without elevation "Administrators" does not count for them). Not everybody: the index knows every file name.
 fn install() -> Result<(), String> {
     // the installer passes the signed-in user's SID when UAC was answered with another administrator
     let (sid, who) = match env::var(yrust_common::reg::SID_ENV).ok().filter(|s| yrust_common::reg::valid_sid(s)) {
@@ -723,6 +725,13 @@ fn install() -> Result<(), String> {
     if !yrust_common::reg::valid_sid(&sid) {
         return Err(yrust_common::tf!("cannot determine your SID from: {who}", "cannot determine your SID from: {who}", tw: "無法從以下內容判斷你的 SID：{who}", uk: "не вдалося визначити ваш SID із: {who}"));
     }
+    let mut allow = vec![sid];
+    for s in ps("(Get-LocalGroupMember -SID S-1-5-32-544).SID.Value").unwrap_or_default().lines().map(str::trim) {
+        if yrust_common::accounts::is_person(s) && !allow.iter().any(|a| a == s) {
+            allow.push(s.into());
+        }
+    }
+    let allow = allow.join(",");
     let drives = fixed_ntfs_drives();
     if drives.is_empty() {
         return Err(yrust_common::t!("no fixed NTFS drives found", "no fixed NTFS drives found", tw: "找不到使用 NTFS 的固定式磁碟機", uk: "не знайдено фіксованих дисків NTFS").into());
@@ -735,7 +744,7 @@ fn install() -> Result<(), String> {
     if me.canonicalize().ok() != dst.canonicalize().ok() {
         std::fs::copy(&me, &dst).map_err(|e| yrust_common::tf!("copy to {}: {e}", "copy to {}: {e}", tw: "無法複製到 {}：{e}", uk: "копіювання до {}: {e}", dst.display()))?;
     }
-    let off: Vec<String> = ps(&task_script(&drives, &dst.display().to_string(), &sid))?.lines().filter_map(|l| l.trim().strip_prefix("off ")).map(|d| format!("{d}:")).collect();
+    let off: Vec<String> = ps(&task_script(&drives, &dst.display().to_string(), &allow))?.lines().filter_map(|l| l.trim().strip_prefix("off ")).map(|d| format!("{d}:")).collect();
     let names: Vec<String> = drives.iter().map(|d| format!("{d}:")).filter(|d| !off.contains(d)).collect();
     println!("{}", yrust_common::tf!("installed to {} for {} and started; runs at every boot. Query with: rs <term>", "installed to {} for {} and started; runs at every boot. Query with: rs <term>", tw: "已安裝至 {}，並啟動 {} 的搜尋服務。服務會在每次開機時啟動。查詢方式：rs <關鍵字>", uk: "встановлено до {} для {} і запущено; запускається під час кожного завантаження. Запит: rs <term>", dst.display(), names.join(" ")));
     if !off.is_empty() {

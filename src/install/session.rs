@@ -191,10 +191,29 @@ pub(crate) fn logon_task(name: &str, exe: &Path) -> bool {
     user_task(name, exe, "", false, crate::task::When::Logon).is_ok()
 }
 
-/// A task for the desktop user (their interactive token).
+/// A task for the desktop user (their interactive token), and a copy for every other account of this PC: the programs are
+/// installed for all of them. Without its copy an account signs in to plain Windows.
 pub(crate) fn user_task(name: &str, exe: &Path, args: &str, highest: bool, when: crate::task::When) -> Result<(), String> {
     let sid = task_sid();
+    crate::task::delete_others(name); // accounts that are gone, or this one if another account installed before
+    for (other, _) in yrust_common::accounts::profiles().iter().filter(|(s, _)| *s != sid) {
+        let copy = yrust_common::accounts::task_name(name, other);
+        if let Err(e) = (crate::task::Task { name: &copy, exe, args, user: Some(other), highest, when }).register() {
+            log(&e); // e.g. a deleted account whose folder stayed
+        }
+    }
     crate::task::Task { name, exe, args, user: Some(&sid), highest, when }.register()
+}
+
+/// Uninstalling ends the programs in every account at once, but only this session gets its taskbar and desktop back here.
+pub(crate) fn warn_others_signed_in() {
+    if !yrust_common::accounts::others_signed_in(&task_sid()).is_empty() {
+        let text = t!("другие пользователи вошли в систему: им нужно выйти и войти снова, чтобы вернулась панель задач Windows", "other accounts are signed in: they need to sign out and in again to get the Windows taskbar back");
+        let mut warn = WARN.lock().unwrap();
+        if !warn.iter().any(|w| w == text) {
+            warn.push(text.into());
+        }
+    }
 }
 
 pub(crate) fn profile_path() -> String {

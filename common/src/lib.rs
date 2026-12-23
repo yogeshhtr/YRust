@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 
 pub mod about;
+pub mod accounts;
 #[cfg(feature = "audio")]
 pub mod audio;
 pub mod apps;

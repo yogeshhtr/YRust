@@ -3,7 +3,7 @@
 use std::path::Path;
 use windows::Win32::Foundation::{VARIANT_FALSE, VARIANT_TRUE};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
-use windows::Win32::System::TaskScheduler::{ITaskFolder, ITaskService, TASK_CREATE_OR_UPDATE, TASK_LOGON_INTERACTIVE_TOKEN, TASK_LOGON_SERVICE_ACCOUNT, TaskScheduler};
+use windows::Win32::System::TaskScheduler::{IRegisteredTask, ITaskFolder, ITaskService, TASK_CREATE_OR_UPDATE, TASK_LOGON_INTERACTIVE_TOKEN, TASK_LOGON_SERVICE_ACCOUNT, TaskScheduler};
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::BSTR;
 
@@ -85,23 +85,38 @@ fn root() -> Result<ITaskFolder, String> {
     }
 }
 
-/// Starts a registered task now.
+/// The copies of a task that belong to the other accounts: "topbar-S-1-5-21-…" (see `yrust_common::accounts::task_name`).
+fn copies(name: &str) -> String {
+    format!("{name}-S-1-")
+}
+
+/// Starts the other accounts' copies of a task; one whose account is not signed in does not start.
+pub fn run_others(name: &str) {
+    run_prefix(&copies(name));
+}
+
+/// Starts a registered task now, for every account that is signed in.
 pub fn run(name: &str) -> Result<(), String> {
+    run_others(name);
     unsafe { root()?.GetTask(&BSTR::from(name)).and_then(|t| t.Run(&VARIANT::default())) }.map(|_| ()).map_err(|e| format!("task {name}: {e}"))
+}
+
+/// The root-folder tasks whose name starts with `prefix`.
+fn with_prefix(prefix: &str) -> Vec<(String, IRegisteredTask)> {
+    let Ok(folder) = root() else { return vec![] };
+    let Ok(tasks) = (unsafe { folder.GetTasks(0) }) else { return vec![] };
+    let count = unsafe { tasks.Count() }.unwrap_or(0);
+    (1..=count).filter_map(|i| {
+        let t = unsafe { tasks.get_Item(&VARIANT::from(i)) }.ok()?;
+        let name = unsafe { t.Name() }.ok()?.to_string();
+        name.starts_with(prefix).then_some((name, t))
+    }).collect()
 }
 
 /// Starts every enabled root-folder task whose name starts with `prefix`. Returns how many started.
 pub fn run_prefix(prefix: &str) -> usize {
-    let Ok(folder) = root() else { return 0 };
-    let Ok(tasks) = (unsafe { folder.GetTasks(0) }) else { return 0 };
-    let count = unsafe { tasks.Count() }.unwrap_or(0);
     let mut started = 0;
-    for i in 1..=count {
-        let Ok(t) = (unsafe { tasks.get_Item(&VARIANT::from(i)) }) else { continue };
-        let Ok(name) = (unsafe { t.Name() }) else { continue };
-        if !name.to_string().starts_with(prefix) {
-            continue;
-        }
+    for (_, t) in with_prefix(prefix) {
         if unsafe { t.Enabled() }.ok() == Some(VARIANT_TRUE) && unsafe { t.Run(&VARIANT::default()) }.is_ok() {
             started += 1;
         }
@@ -109,8 +124,17 @@ pub fn run_prefix(prefix: &str) -> usize {
     started
 }
 
-/// Removes a task; a missing one is not an error worth reporting (callers ignore the result).
+/// Removes the other accounts' copies of a task.
+pub fn delete_others(name: &str) {
+    let Ok(folder) = root() else { return };
+    for (copy, _) in with_prefix(&copies(name)) {
+        let _ = unsafe { folder.DeleteTask(&BSTR::from(copy), 0) };
+    }
+}
+
+/// Removes a task and the other accounts' copies; a missing one is not an error worth reporting (callers ignore the result).
 pub fn delete(name: &str) -> Result<(), String> {
+    delete_others(name);
     unsafe { root()?.DeleteTask(&BSTR::from(name), 0) }.map_err(|e| format!("task {name}: {e}"))
 }
 
