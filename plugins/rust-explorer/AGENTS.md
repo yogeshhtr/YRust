@@ -36,5 +36,6 @@ The file manager, Recycle Bin and desktop. `main.rs` holds types, shared state, 
 | `ui.rs` | the look of the window: tabs, toolbar, address pill, status line, the themed file list |
 | `thumbq.rs` | which picture of a folder is made next: the rows on screen first, cached ones before those to make, then their neighbours (pure, tested). |
 | `undo.rs` | Ctrl+Z / Ctrl+Y: undo and redo file operations made through this window (rename, new folder / file, recycle, paste). |
+| `verbs.rs` | the menu rows of other programs ("Open Git Bash here"), read from the registry (command lines tested); entries made by a DLL stay in Windows' menu (Shift). |
 | `viewmode.rs` | the named views (extra large, large, medium, small icons, details) and their menu. |
 | `zipx.rs` | Our own ZIP: CRC-32, inflate, deflate (LZ77 + dynamic Huffman) and the container with ZIP64. No crates. shortc |

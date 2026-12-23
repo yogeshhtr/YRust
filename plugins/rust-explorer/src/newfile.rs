@@ -269,7 +269,7 @@ fn fallback_label(ext: &str) -> String {
 }
 
 /// `@dll,-id` resource strings (and `%VARS%`) as the text Windows shows; plain strings pass through.
-fn resolve_string(s: &str) -> String {
+pub(super) fn resolve_string(s: &str) -> String {
     let s = expand_env(s.trim());
     if !s.starts_with('@') { return s; }
     let src = w(&s);
@@ -284,12 +284,12 @@ fn resolve_string(s: &str) -> String {
 }
 
 /// Menu text without stray resource ampersands and outer whitespace.
-fn clean(s: &str) -> String {
+pub(super) fn clean(s: &str) -> String {
     let s = s.replace("&&", "\u{1}").replace('&', "").replace('\u{1}', "&");
     s.trim().to_string()
 }
 
-fn expand_env(s: &str) -> String {
+pub(super) fn expand_env(s: &str) -> String {
     let mut out = String::new();
     let mut rest = s;
     while let Some(i) = rest.find('%') {

@@ -28,6 +28,7 @@ YRust is made by [Yogesh SN](https://yogeshsn.com.np). It is a fork of [WinRust]
 | **Switch user** | A button in place of Hibernate on the bar and in Start, and an item in Win+X, that goes to the sign-in screen while your programs keep running. Shows when the PC has another account | Bar settings → Buttons on the bar |
 | **Nepali date** | The Bikram Sambat date under the time and in the calendar, in English letters or Nepali script. Works offline; dates after 2083 BS are estimates | Bar settings → Clock |
 | **Rename many files** | Select several files and press F2: replace a piece of text in all the names, or give them one name with numbers. Ctrl+Z undoes it | YRust Explorer |
+| **Other programs in the right-click menu** | "Open Git Bash here", "Play with VLC" and the like are in YRust's own menu. The few entries that need the program's DLL are in Windows' menu: Shift + right-click | YRust Explorer |
 | **Resize pictures** | Right-click pictures → Resize pictures. Makes smaller copies, the originals stay | YRust Explorer |
 | **What is using this?** | Right-click a file or folder to see which programs hold it, and go to them or close them | YRust Explorer |
 | **Drag windows from anywhere** | Hold Win and drag to move a window, with the right button to size it | Bar settings → Tools |

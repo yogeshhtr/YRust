@@ -186,7 +186,7 @@ pub(super) fn calc_all_sizes_label() -> &'static str { t!("Вычислить р
 
 /// The short menu for the selection: YRust's own, so it shows at once. `extra` = the items the long menu has on top,
 /// their labels are reused here. Returns `(picked_id, share_entries)` (id 0: none).
-pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], at: Option<POINT>) -> (u32, Vec<share::ShareEntry>) {
+pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], others: &verbs::Verbs, at: Option<POINT>) -> (u32, Vec<share::ShareEntry>) {
     let single = paths.len() == 1;
     unsafe {
         let m = CreatePopupMenu();
@@ -229,6 +229,10 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], at: 
         reuse(MENU_CODE, "\u{E943}");
         reuse(MENU_PIN, "\u{E718}");
         menu::sep(m);
+        if !others.is_empty() {
+            others.append(m);
+            menu::sep(m);
+        }
         reuse(MENU_CALC_SIZE, "\u{E9D9}");
         add(MENU_PROPERTIES, "\u{E946}", properties_label());
         // seldom needed, but only Windows' menu had them
@@ -356,7 +360,9 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     let picked = if portable || wants_shell_menu() {
         sh::show(h, paths, extra, at, true)
     } else {
-        let (id, share_entries) = quick_menu(h, paths, extra, at);
+        let others = verbs::Verbs::item(paths);
+        let (id, share_entries) = quick_menu(h, paths, extra, &others, at);
+        if others.run(h, id, here) { return; }
         match id {
             0 => return,
             MENU_PASTE => Ok(sh::MenuChoice::Paste),

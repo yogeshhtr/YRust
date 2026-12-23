@@ -238,6 +238,9 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         if code().is_some() { menu::item(term, 19, "\u{E943}", code_label(), false); }
         menu::submenu(m, "\u{E756}", t!("Терминал", "Terminal", ja: "ターミナル", pt: "Terminal", zh: "在终端中打开", es: "Terminal", de: "Terminal", fr: "Terminal", tr: "Terminal", tw: "在終端機中開啟", uk: "Термінал"), term);
     }
+    // what other programs add here, such as "Open Git Bash here"
+    let others = verbs::Verbs::background(&cur_dir());
+    others.append(m);
     menu::sep(m);
     if !desk() {
         let sort = CreatePopupMenu();
@@ -307,6 +310,7 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     let id = menu::track_at(h, m, at);
     if choices.run(h, id) { return; }
     let dir = cur_dir();
+    if others.run(h, id as u32, &dir) { return; }
     match id {
         90 | 91 | 1000.. if desk() => return layouts_menu.run(h, id),
         7 => return set_icons_hidden(!icons_hidden()), // the list is still filled: no reload (#267)
