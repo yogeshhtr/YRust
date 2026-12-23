@@ -679,10 +679,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     let _frame = style().glass().then(|| liquid::frame(dc, bits, cr.right, h));
     let bg = if style().glass() {
         let _b = liquid::Span::new("  bar-base");
-        // the glass is made for where the bar stands, also while it slides in or out
-        liquid::home(mac_dock().then(|| (bar_x_w().0, bar_top())));
         liquid::base(hwnd, bits, cr.right, h, mac::radius(h), liquid::Mat::Bar, true);
-        liquid::home(None);
         Vec::new()
     } else {
         // the background (gradient, facets, hairlines) is the same every frame: drawn once per size / style, then copied

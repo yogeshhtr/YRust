@@ -48,7 +48,7 @@ shell disables `explorer.exe`. Running them to "try a change" changes the user's
 ## One Cargo project lives outside the workspace
 
 `plugins/rust-search` needs `panic = "unwind"` (its service threads must not take the process down). The workspace profile is
-`panic = "abort"`. It has its own `target\` and `Cargo.lock`. `vendor/rust-glass` is another project. A workspace-wide
+`panic = "abort"`. It has its own `target\` and `Cargo.lock`. A workspace-wide
 `cargo test` does not cover them: use `scripts\check.ps1`.
 
 ## Formatting

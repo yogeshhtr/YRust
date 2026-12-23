@@ -168,7 +168,6 @@ pub(crate) unsafe fn update() {
             return;
         }
         ST.with_borrow_mut(|s| s.hwnd = h);
-        liquid::aside(h); // the dock's glass does not see it
         h
     } else {
         hwnd
@@ -197,9 +196,6 @@ pub(crate) unsafe fn update() {
     // way: the dock is still in the picture then)
     let (fresh, look) = ST.with_borrow(|s| (s.sig != sig, s.sig != 0 && v >= 1.0 && p <= 0.0 && look_ms() > 0 && t.saturating_sub(s.look) >= look_ms()));
     if fresh || look {
-        if look || ST.with_borrow(|s| s.sig != 0) {
-            liquid::refresh(hwnd);
-        }
         // a look alone (the same icons and words over new glass): the picture on screen goes over to the new one
         let old = ST.with_borrow(|s| if look && !fresh && s.shown && !s.bits.is_null() { std::slice::from_raw_parts(s.bits, (s.w * s.h) as usize).to_vec() } else { Vec::new() });
         render(hwnd, &apps, &words, p_.accent, p_.text);
@@ -330,9 +326,7 @@ unsafe fn render(hwnd: HWND, apps: &[(HICON, bool)], words: &[(String, u32)], ac
     let old = SelectObject(dc, bmp);
 
     // 1. the dock's glass, made for where the notch rests
-    liquid::home(Some((crate::barmon::left() + (crate::barmon::width() - wi) / 2, crate::barmon::top() + crate::barmon::height() - vis)));
     liquid::base(hwnd, bits, wi, hi, rad, liquid::Mat::Bar, true);
-    liquid::home(None);
 
     // 2. what stands on it
     {

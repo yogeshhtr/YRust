@@ -50,13 +50,12 @@ start the installer through `explorer.exe` (details in `docs/agents/gotchas.md`)
 | `src/cli.rs`, `src/ui.rs`, `src/update/` | command line, window, self update |
 | `common/` | `winrust-common`: `t!`/`tf!` translations, style, registry, services, processes, MFT. Look here before writing a helper |
 | `plugins/*`, `ReShell/` | the programs; the big ones have their own `AGENTS.md` (see the table above) |
-| `vendor/rust-glass/` | glass renderer, an own Cargo project |
 | `mods/` | rust-search mods and the signed list of reviewed ones |
 | `docs/agents/` | architecture, gotchas, build and test notes for agents |
 | `scripts/` | build, check, update and screenshot scripts (PowerShell) |
 | `payload.txt` | the only list of embedded exes |
 
-One Cargo workspace (`target\`), except `plugins/rust-search` and `vendor/rust-glass`: they need `panic = "unwind"`
+One Cargo workspace (`target\`), except `plugins/rust-search`: it needs `panic = "unwind"`
 or are separate projects. More in `docs/agents/gotchas.md`.
 
 Full build: `scripts\build-all.ps1`. Adding a plugin: `docs/agents/build-and-test.md`.

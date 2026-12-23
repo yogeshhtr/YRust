@@ -469,7 +469,6 @@ pub(crate) unsafe fn tick(hwnd: HWND) {
     AGE.set(age);
     let every = i18n::style::glass_cfg().look as u32;
     if over && every > 0 && age.is_multiple_of(every) && HOT.get() == NONE && !fly::any_open() {
-        liquid::refresh(hwnd);
         InvalidateRect(hwnd, null(), 0);
     }
     corner_place(hwnd);
@@ -488,7 +487,6 @@ pub(crate) unsafe fn tick(hwnd: HWND) {
     }
     let (was, was_at) = UNDER.replace((over, at));
     if over != was || (over && at != was_at) {
-        liquid::refresh(hwnd);
         InvalidateRect(hwnd, null(), 0);
     }
 }
@@ -1144,18 +1142,6 @@ pub(crate) unsafe fn dib(wdc: HDC, w: i32, h: i32) -> (HBITMAP, *mut u32) {
     let mut bits = null_mut();
     let bmp = CreateDIBSection(wdc, &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
     (bmp, bits as *mut u32)
-}
-
-/// A first install: opens the welcome page of Oxid's settings, once. The mark is written before the page opens, so a
-/// bar that starts again in the meantime does not open a second one. The page runs as the user, not as the
-/// administrator the bar is: the settings it writes have to stay the user's own files.
-pub(crate) unsafe fn welcome() {
-    if !crate::mac() || !i18n::style::welcome_due() {
-        return;
-    }
-    let Some(app) = std::env::current_exe().ok().map(|p| p.with_file_name("oxid-settings.exe")).filter(|p| p.exists()) else { return };
-    i18n::style::welcome_seen();
-    i18n::launch::executable_args(&app, &["--welcome"]);
 }
 
 /// The name of the account the bar runs as, as Windows shows it ("Ada Lovelace"); a local account has only its user

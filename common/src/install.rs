@@ -461,7 +461,7 @@ pub enum CompState {
 pub fn component_exe_paths(id: &str) -> Vec<PathBuf> {
     let pf = PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into()));
     match id {
-        "topbar" => vec![pf.join(r"topbar\topbar.exe"), pf.join(r"topbar\reshell.exe"), pf.join(r"topbar\oxid-settings.exe")],
+        "topbar" => vec![pf.join(r"topbar\topbar.exe"), pf.join(r"topbar\reshell.exe")],
         "rust-explorer" => vec![pf.join(r"rust-explorer\rs-shell.exe"), pf.join(r"rust-explorer\rust-explorer.exe")],
         "rust-explorer-app" => vec![pf.join(r"winrust-files\rs-files.exe")],
         "rust-search" => vec![pf.join(r"rs-search\rs-launcher.exe"), pf.join(r"rs-search\rs.exe")],
@@ -618,7 +618,7 @@ pub fn restart_stale_component(
                 "topbar.exe" => (Some("topbar"), true),
                 "reshell.exe" => (Some("reshell"), true),
                 "rs-launcher.exe" => (Some("rs-launcher"), true),
-                "oxid-settings.exe" | "photoview.exe" | "debloat.exe" | "purge.exe" => (None, false),
+                "photoview.exe" | "debloat.exe" | "purge.exe" => (None, false),
                 _ => (None, true),
             };
             if should_relaunch {

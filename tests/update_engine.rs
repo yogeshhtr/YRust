@@ -66,21 +66,21 @@ fn swaps_outdated_exe_installs_companion_and_records_version() {
     let base = "https://example.test/releases";
     let (transport, pubkey) = build_release(base, "v0.8.7", &[
         ("topbar.exe", b"new-topbar"),
-        ("oxid-settings.exe", b"new-oxid"),
+        ("reshell.exe", b"new-reshell"),
         ("purge.exe", b"not-installed"),
     ]);
     let resolve = |name: &str| match name {
-        "topbar.exe" | "oxid-settings.exe" => vec![bar.join(name)],
+        "topbar.exe" | "reshell.exe" => vec![bar.join(name)],
         "purge.exe" => vec![root.join("purge").join(name)],
         _ => vec![],
     };
 
     let cfg = ReleaseConfig { base, work: &work, home: &home, running_own: None, key: &pubkey, approved: None };
     let msg = check_release(&cfg, &transport, &resolve, &copy_place).unwrap();
-    assert!(msg.contains("topbar.exe") && msg.contains("oxid-settings.exe"));
+    assert!(msg.contains("topbar.exe") && msg.contains("reshell.exe"));
     assert!(!msg.contains("purge.exe"));
     assert_eq!(fs::read(bar.join("topbar.exe")).unwrap(), b"new-topbar");
-    assert_eq!(fs::read(bar.join("oxid-settings.exe")).unwrap(), b"new-oxid");
+    assert_eq!(fs::read(bar.join("reshell.exe")).unwrap(), b"new-reshell");
     assert!(!root.join("purge").join("purge.exe").exists());
     assert_eq!(fs::read_to_string(home.join("version.txt")).unwrap(), "v0.8.7");
     let _ = fs::remove_dir_all(&root);
@@ -174,9 +174,9 @@ fn manual_check_requires_consent_and_pins_the_version() {
 #[test]
 fn plugin_staleness_compares_installed_files_with_the_installer_payload() {
     let root = temp_root("plugin-stale");
-    let (installed, gone) = (root.join("topbar.exe"), root.join("oxid-settings.exe"));
+    let (installed, gone) = (root.join("topbar.exe"), root.join("reshell.exe"));
     let mut expected = |n: &str| match n {
-        "topbar.exe" | "oxid-settings.exe" => Some(sha256_hex(b"new")),
+        "topbar.exe" | "reshell.exe" => Some(sha256_hex(b"new")),
         _ => None,
     };
     let mut on_disk = |p: &Path| fs::read(p).ok().map(|b| sha256_hex(&b));
@@ -184,7 +184,7 @@ fn plugin_staleness_compares_installed_files_with_the_installer_payload() {
     fs::write(&installed, b"new").unwrap();
     assert!(!engine::plugin_stale(&[("topbar.exe", installed.clone())], &mut expected, &mut on_disk));
     // a missing companion next to its host is stale
-    assert!(engine::plugin_stale(&[("topbar.exe", installed.clone()), ("oxid-settings.exe", gone.clone())], &mut expected, &mut on_disk));
+    assert!(engine::plugin_stale(&[("topbar.exe", installed.clone()), ("reshell.exe", gone.clone())], &mut expected, &mut on_disk));
     // an older installed copy is stale
     fs::write(&installed, b"old").unwrap();
     assert!(engine::plugin_stale(&[("topbar.exe", installed.clone())], &mut expected, &mut on_disk));

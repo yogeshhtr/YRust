@@ -31,7 +31,7 @@ mod alt_order; // Alt+Tab order: normal windows before always-on-top overlays
 mod slider; // the sliders' arithmetic, kept pure so it can be tested without Windows
 mod file_manager;
 mod mac; // the macOS style's dock
-mod liquid; // its Liquid Glass, drawn by rust-glass
+mod liquid; // layered surfaces with soft corners, and the frame trace
 mod fade; // the glass going over from one look to the next, pure
 mod quick;
 mod tray;
@@ -1020,7 +1020,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_TIMER if wp == 41 => mac::width_step(hwnd),
         WM_TIMER if wp == 43 => {
             KillTimer(hwnd, 43);
-            liquid::refresh(hwnd);
             InvalidateRect(hwnd, null(), 0);
         }
         WM_TIMER if wp == 42 => {
@@ -1370,7 +1369,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 return 0;
             }
             fly::close_now();
-            liquid::refresh(hwnd);
             reset_drift_gate();
             DISPLAY_AT.set(now_ms());
             barmon::apply();
@@ -1379,7 +1377,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_DISPLAYCHANGE => {
             fly::close_now();
-            liquid::refresh(hwnd);
             reset_drift_gate();
             DISPLAY_AT.set(now_ms());
             barmon::apply(); // the chosen monitor may have come, gone or moved
@@ -1660,7 +1657,6 @@ fn main() {
         hist::init(hwnd);
         island::update(); // the Dynamic Island, when it is switched on
         bar_anim(hwnd); // the bar slides in (it starts hidden above the screen)
-        mac::welcome(); // a first install of Oxid: its welcome page, once
         SetTimer(hwnd, 3, 250, None); // fullscreen watch
         windows_sys::Win32::UI::Accessibility::SetWinEventHook(0x000A, 0x000B, null_mut(), Some(snap_proc), 0, 0, 0); // EVENT_SYSTEM_MOVESIZESTART..END
         // Foreground includes our own popups, so opening Start or another panel dismisses the tray.

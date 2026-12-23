@@ -22,7 +22,6 @@ const APPS = [
   tool("player", 7), tool("notify", 8),
   app("reshell", "ReShell/", 0), app("debloat", "plugins/debloat/", 0),
   app("purge", "plugins/purge/", 0), app("rs-du", "plugins/rs-du/", 0), app("rs-shell", "plugins/rs-shell/", 0),
-  ["oxid-settings", "plugins/oxid-settings/oxid.ico", "plugins/oxid-settings/app.rc", 0],
 ];
 
 // The looks, in the order of common/src/icons.rs: the styles' palettes (common/src/style.rs). `own`: the style is
@@ -107,7 +106,6 @@ jobs.forEach((j, i) => {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, Buffer.concat([head, ...pngs]));
   // Oxid's window and header logo is a picture of its own
-  if (j.id === "oxid-settings") writeFileSync(join(dirname(path), "oxid.png"), pngs.at(-1));
 });
 
 const MARK = "// window icons by style and variant (scripts/make-icons.mjs): id * 100 + variant * 10 + look";

@@ -10,7 +10,6 @@ powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -p topbar  # one work
 It covers the workspace and `plugins/rust-search`. If `payload\` has no exes it builds the plugins first, because
 the installer embeds them (`build.rs`) and does not compile with an empty payload.
 
-`vendor/rust-glass` is a separate project: run `cargo test` inside it if you change it.
 
 ## Build
 

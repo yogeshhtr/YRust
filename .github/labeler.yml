@@ -30,7 +30,6 @@ rust-settings:
   - changed-files:
       - any-glob-to-any-file:
           - 'plugins/rust-settings/**'
-          - 'plugins/oxid-settings/**'
 
 rs-shell:
   - changed-files:

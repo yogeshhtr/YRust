@@ -76,12 +76,11 @@ members = [
     "plugins/rust-settings",
     "plugins/rust-shortcuts",
     "plugins/wintools",
-    "plugins/oxid-settings",
     "tools/winrust-sign",
 ]
 # Stay separate projects with their own target\ and Cargo.lock, because they need panic = "unwind" (the profile below is
 # shared by every member): rust-search's service threads must not take the process down.
-exclude = ["plugins/rust-search", "vendor/rust-glass"]
+exclude = ["plugins/rust-search"]
 
 [profile.release]
 opt-level = "s"
@@ -137,9 +136,3 @@ unnecessary_sort_by = "allow"
 
 [lints]
 workspace = true
-
-[profile.release.package.topbar]
-opt-level = 3 # the macOS style writes its glass and its fills into pixels itself: speed over size
-
-[profile.release.package.rust-glass]
-opt-level = 3 # Liquid Glass: per-frame work for the macOS style

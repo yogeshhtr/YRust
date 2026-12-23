@@ -1,31 +1,18 @@
-//! Liquid Glass for the macOS style, drawn by rust-glass (vendor/rust-glass, MIT or Apache-2.0).
+//! Layered surfaces with per-pixel alpha and soft round corners, painted on a plain fill.
 //!
-//! rust-glass bends, blurs and lights whatever is drawn below its glass, inside its own frame. A shell's glass sits over
-//! the desktop, so each surface (the dock, Start, menus, panels) is made like this:
-//!
-//! 1. The screen behind the window is copied, once: when the surface appears, and for the dock again only when what is
-//!    behind it changed (the wallpaper, a window dragged under it). Never while painting a frame.
-//! 2. A worker thread that owns the GPU draws that copy as the backdrop and a glass shape over it, off screen, and
-//!    hands back the pixels. The GPU starts in the background: until it is ready, surfaces are a plain fill.
-//! 3. The result is kept with its rounded corners cut in (soft edges, no rim, no shadow). A frame then costs one copy
-//!    of that picture; the bar paints its icons and text over it with GDI as before.
-//! 4. The frame is shown as a layered window with per-pixel alpha. Fills are solid: a highlight is exactly its colour.
+//! They were the Liquid Glass of the Oxid style. YRust has neither the style nor its GPU renderer; what is left is what
+//! the shared painting code calls: the plain surface, its frame, the fast fills and the trace.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed};
-use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
-use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::sync::OnceLock;
 
-use rust_glass::headless::Headless;
-use rust_glass::prelude::*;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-/// Which glass a surface is made of.
+/// What a surface is made of.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Mat {
     /// The dock: clear enough to see the wallpaper through.
@@ -36,161 +23,19 @@ pub(crate) enum Mat {
     Label,
 }
 
-struct Job {
-    w: u32,
-    h: u32,
-    ppp: f32,
-    bg: Vec<u8>,
-    /// The glass, in pixels of the frame: x, y, width, height, corner radius.
-    shape: [f32; 5],
-    mat: Mat,
-    tint: f32,
-    clarity: f32,
-    light: bool,
-}
-
-static TX: OnceLock<Mutex<SyncSender<(Job, SyncSender<Vec<u8>>)>>> = OnceLock::new();
-static READY: AtomicBool = AtomicBool::new(false);
-/// 0 = not tried, 1 = starting, 2 = running, 3 = no GPU (or it stopped answering).
-static STATE: AtomicU8 = AtomicU8::new(0);
-static FAILS: AtomicU8 = AtomicU8::new(0); // renders in a row the GPU did not answer
-static PAUSED: AtomicU64 = AtomicU64::new(0); // plain surfaces until this moment, ms
-
-/// Starts the GPU worker in the background (it takes seconds on a cold start). Safe to call often.
-pub(crate) fn warm() {
-    if STATE.compare_exchange(0, 1, Relaxed, Relaxed).is_err() {
-        return;
-    }
-    let (tx, rx) = sync_channel::<(Job, SyncSender<Vec<u8>>)>(4);
-    let _ = TX.set(Mutex::new(tx));
-    std::thread::spawn(move || {
-        struct Reset;
-        impl Drop for Reset {
-            fn drop(&mut self) {
-                READY.store(false, Relaxed);
-                STATE.store(3, Relaxed);
-            }
-        }
-        let _reset = Reset;
-        let Ok(mut hl) = Headless::new(64, 64, 1.0) else {
-            return;
-        };
-        hl.set_full_redraw(true);
-        let mut scene = Scene { img: None, next: None, shape: [0.0; 5], mat: Mat::Panel, tint: 0.3, clarity: 0.4, light: true };
-        // one frame first: shaders and pipelines are built before the first surface needs them
-        hl.step(&mut scene, 1.0 / 60.0, &[]);
-        READY.store(true, Relaxed);
-        STATE.store(2, Relaxed);
-        // the dock was painted plain so far: now it can be glass
-        unsafe { InvalidateRect(crate::BAR.load(Relaxed) as HWND, std::ptr::null(), 0) };
-        while let Ok((job, reply)) = rx.recv() {
-            hl.resize(job.w, job.h, job.ppp);
-            scene.next = Some((job.w, job.h, job.bg));
-            scene.shape = job.shape;
-            scene.mat = job.mat;
-            scene.tint = job.tint;
-            scene.clarity = job.clarity;
-            scene.light = job.light;
-            hl.step(&mut scene, 1.0 / 60.0, &[]);
-            let _ = reply.send(hl.pixels());
-        }
-    });
-}
-
-pub(crate) fn ready() -> bool {
-    READY.load(Relaxed) && STATE.load(Relaxed) == 2 && unsafe { crate::now_ms() } >= PAUSED.load(Relaxed)
-}
-
-struct Scene {
-    img: Option<ImageId>,
-    next: Option<(u32, u32, Vec<u8>)>,
-    shape: [f32; 5],
-    mat: Mat,
-    tint: f32,
-    clarity: f32,
-    light: bool,
-}
-
-impl App for Scene {
-    fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
-        if let Some((w, h, px)) = self.next.take() {
-            if let Some(old) = self.img.take() {
-                ctx.remove_image(old);
-            }
-            self.img = Some(ctx.add_image(w, h, px));
-        }
-        ctx.theme.dark = !self.light;
-        ctx.theme.adaptive = false;
-        ctx.theme.glass_tint = self.tint;
-        let s = ctx.screen;
-        let whole = rect(0.0, 0.0, 1.0, 1.0);
-        if let Some(id) = self.img {
-            // the copy covers the frame exactly; the stretched one under it fills what lies past the frame's edge
-            ctx.background().image(s.expand(64.0), 0.0, id, whole, Color::WHITE);
-            ctx.background().image(s, 0.0, id, whole, Color::WHITE);
-        }
-        let ppp = ctx.pixels_per_point;
-        let [x, y, w, h, r] = self.shape;
-        if w <= 0.0 || h <= 0.0 {
-            return;
-        }
-        // rust-glass's own materials, as its author tuned them: the bar is its REGULAR glass, moving towards its
-        // CLEAR glass as the clarity setting rises; panels are its THICK glass. Only what would be drawn outside
-        // the shape is switched off (the window is exactly the shape: a shadow or a spill would be cut off square).
-        let k = self.clarity.clamp(0.0, 1.0);
-        let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
-        let mut m = if self.mat == Mat::Bar {
-            let (r, c, t) = (Material::REGULAR, Material::CLEAR, k * 0.85);
-            Material {
-                refraction: mix(r.refraction, c.refraction, t),
-                depth: mix(r.depth, c.depth, t),
-                outer_refraction: mix(r.outer_refraction, c.outer_refraction, t),
-                dispersion: mix(r.dispersion, c.dispersion, t),
-                blur: mix(r.blur * 1.25, c.blur, t),
-                light_range: (mix(r.light_range.0, c.light_range.0, t), 1.0),
-                dark_range: (mix(r.dark_range.0, c.dark_range.0, t), mix(r.dark_range.1, c.dark_range.1, t * 0.6)),
-                saturation: mix(r.saturation, c.saturation, t),
-                rim: mix(r.rim, c.rim, t),
-                inner_glow: mix(r.inner_glow, c.inner_glow, t),
-                inner_shadow: mix(r.inner_shadow, c.inner_shadow, t),
-                ..r
-            }
-        } else {
-            let mut m = Material::THICK;
-            m.blur *= 1.35 - 0.7 * k;
-            m
-        };
-        m.shadow = 0.0;
-        m.light_spill = 0.0;
-        Panel::new("surface", rect(x / ppp, y / ppp, w / ppp, h / ppp)).corner(Corner::Radius(r / ppp)).material(m).padding(0.0).show(ctx, |_| {});
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 struct Key {
-    serial: u64,
-    x: i32,
-    y: i32,
     w: i32,
     h: i32,
     radius: i32,
     mat: u8,
-    tint: u8,
-    clarity: u8,
     light: bool,
-    gpu: bool,
 }
 
 /// What a surface remembers between frames.
 #[derive(Default)]
 struct Cache {
-    /// The screen copy: its rectangle on screen and its pixels (BGRA), and a number that changes with every copy.
-    cap: Area,
-    cap_px: Vec<u32>,
-    serial: u64,
-    /// The copy is out of date (the dock: something moved behind it).
-    stale: bool,
-    /// A frame of this window is on screen (so a new copy has to leave the window out).
+    /// A frame of this window is on screen.
     shown: bool,
     /// The finished surface: what it was made from, its pixels (premultiplied BGRA, corners cut) and, per row,
     /// where the fully solid pixels start and end.
@@ -351,36 +196,9 @@ unsafe fn fade_frame_with(hwnd: HWND, frame: &mut [u32], w: i32, h: i32, lean: b
     })
 }
 
-#[derive(Clone, Copy, Default, PartialEq)]
-struct Area {
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-}
-
 thread_local! {
     static CACHE: RefCell<HashMap<isize, Cache>> = RefCell::new(HashMap::new());
 }
-static SERIAL: AtomicU64 = AtomicU64::new(1);
-
-/// The screen behind `hwnd` changed: its next frame copies it again.
-pub(crate) fn refresh(hwnd: HWND) {
-    CACHE.with_borrow_mut(|c| {
-        if let Some(e) = c.get_mut(&(hwnd as isize)) {
-            e.stale = true;
-        }
-    });
-}
-
-thread_local! { static HOME: std::cell::Cell<Option<(i32, i32)>> = const { std::cell::Cell::new(None) }; }
-
-/// Where the window stands when it is not sliding in or out: the next `base` makes its glass for that place
-/// instead of where the window is right now.
-pub(crate) fn home(at: Option<(i32, i32)>) {
-    HOME.set(at);
-}
-
 /// Forgets a window that closed.
 pub(crate) fn forget(hwnd: HWND) {
     CACHE.with_borrow_mut(|c| c.remove(&(hwnd as isize)));
@@ -391,73 +209,7 @@ pub(crate) fn forget(hwnd: HWND) {
     }
 }
 
-unsafe fn grab(r: Area) -> Vec<u32> {
-    let (w, h) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
-    let sdc = GetDC(null_mut());
-    if sdc.is_null() {
-        return vec![0; (w * h) as usize];
-    }
-    let dc = CreateCompatibleDC(sdc);
-    let mut bi: BITMAPINFO = std::mem::zeroed();
-    bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: 0, ..std::mem::zeroed() };
-    let mut bits = null_mut();
-    let bmp = CreateDIBSection(sdc, &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-    let px = if !dc.is_null() && !bmp.is_null() && !bits.is_null() {
-        let old = SelectObject(dc, bmp);
-        BitBlt(dc, 0, 0, w, h, sdc, r.left, r.top, SRCCOPY);
-        GdiFlush();
-        let px = std::slice::from_raw_parts(bits as *const u32, (w * h) as usize).to_vec();
-        SelectObject(dc, old);
-        px
-    } else {
-        vec![0; (w * h) as usize]
-    };
-    if !bmp.is_null() {
-        DeleteObject(bmp);
-    }
-    if !dc.is_null() {
-        DeleteDC(dc);
-    }
-    ReleaseDC(null_mut(), sdc);
-    px
-}
-
-static ASIDE: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
-
-/// A window no glass sees behind itself (the dock's notch: the dock stands up over it, and would keep its icons as
-/// smudges in its glass).
-pub(crate) fn aside(hwnd: HWND) {
-    ASIDE.store(hwnd as isize, Relaxed);
-}
-
-/// Copies the screen for the glass of `hwnd` (`shown`: it is on screen, and is left out), without the window set aside.
-unsafe fn grab_for(hwnd: HWND, shown: bool, r: Area) -> Vec<u32> {
-    let aside = ASIDE.load(Relaxed) as HWND;
-    let out = !aside.is_null() && aside != hwnd && IsWindowVisible(aside) != 0;
-    if out {
-        SetWindowDisplayAffinity(aside, 0x11);
-        if !shown {
-            windows_sys::Win32::Graphics::Dwm::DwmFlush();
-        }
-    }
-    let px = if shown { grab_behind(hwnd, r) } else { grab(r) };
-    if out {
-        SetWindowDisplayAffinity(aside, 0);
-    }
-    px
-}
-
-/// Copies the screen behind a window that is on screen: the window is left out of screen copies
-/// (WDA_EXCLUDEFROMCAPTURE) for just this copy, so screenshots and screen sharing still show it.
-unsafe fn grab_behind(hwnd: HWND, r: Area) -> Vec<u32> {
-    SetWindowDisplayAffinity(hwnd, 0x11);
-    windows_sys::Win32::Graphics::Dwm::DwmFlush();
-    let px = grab(r);
-    SetWindowDisplayAffinity(hwnd, 0);
-    px
-}
-
-/// Timings for tuning: set WINRUST_GLASS_TRACE to a file name and every capture and render is written there.
+/// Timings for tuning: set WINRUST_GLASS_TRACE to a file name and every surface and frame is written there.
 fn trace(what: &str, t0: std::time::Instant, w: i32, h: i32) {
     static F: OnceLock<Option<String>> = OnceLock::new();
     if let Some(f) = F.get_or_init(|| std::env::var("WINRUST_GLASS_TRACE").ok()) {
@@ -529,162 +281,33 @@ fn cut(px: &mut [u32], w: i32, h: i32, radius: i32) -> Vec<(i32, i32)> {
     spans
 }
 
-/// Fills the frame of a surface (`bits`: `w` x `h` BGRA pixels) with its glass: the whole client area is one shape
-/// with corners of `radius` px. `live`: the surface stays on screen (the dock), so its screen copy spans the screen's
-/// width (the dock's width changes) and is taken again after `refresh`.
+/// Fills the frame of a surface (`bits`: `w` x `h` BGRA pixels): the whole client area is one shape with corners of
+/// `radius` px. `live`: the surface stays on screen (a dock), so a new fill fades in.
 pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i32, mat: Mat, live: bool) {
     if bits.is_null() || w <= 0 || h <= 0 {
         return;
     }
     let frame = std::slice::from_raw_parts_mut(bits, (w * h) as usize);
-    let cfg = winrust_common::style::glass_cfg();
     let light = winrust_common::style::mac_light();
-    let gpu = cfg.liquid && mat != Mat::Label;
-    if gpu {
-        warm();
-    }
-    let id = hwnd as isize;
-    let mut wr: RECT = std::mem::zeroed();
-    GetWindowRect(hwnd, &mut wr);
-    if let Some((x, y)) = HOME.get() {
-        (wr.left, wr.top) = (x, y);
-    }
-    let m = crate::sc(28); // room around the glass: its blur and bend read the backdrop past its edge
-    let (vx, vy) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
-    let (vr, vb) = (vx + GetSystemMetrics(SM_CXVIRTUALSCREEN), vy + GetSystemMetrics(SM_CYVIRTUALSCREEN));
-    let scene = Area { left: wr.left - m, top: wr.top - m, right: wr.left + w + m, bottom: wr.top + h + m };
-    let need = Area { left: scene.left.max(vx), top: scene.top.max(vy), right: scene.right.min(vr), bottom: scene.bottom.min(vb) };
-    let want = if live { Area { left: vx, right: vr, ..need } } else { need };
-    let use_gpu = gpu && ready();
-    if use_gpu {
-        let (have, shown) = CACHE.with_borrow(|c| {
-            c.get(&id).map_or((false, false), |e| {
-                let covers = !e.cap_px.is_empty() && e.cap.left <= need.left && e.cap.right >= need.right && e.cap.top <= need.top && e.cap.bottom >= need.bottom;
-                (covers && !(live && e.stale), e.shown)
-            })
-        });
-        if !have {
-            let t0 = std::time::Instant::now();
-            let px = grab_for(hwnd, shown, want);
-            trace(if shown { "capture-behind" } else { "capture" }, t0, want.right - want.left, want.bottom - want.top);
-            CACHE.with_borrow_mut(|c| {
-                if c.len() > 12 {
-                    c.retain(|&k, _| k == id || IsWindow(k as HWND) != 0);
-                }
-                let e = c.entry(id).or_default();
-                // the same picture as before (nothing moved behind the glass): the glass made from it stands
-                if e.cap != want || e.cap_px != px {
-                    e.cap = want;
-                    e.cap_px = px;
-                    e.serial = SERIAL.fetch_add(1, Relaxed);
-                }
-                e.stale = false;
-            });
-        }
-    }
     CACHE.with_borrow_mut(|c| {
+        let id = hwnd as isize;
+        if c.len() > 12 {
+            c.retain(|&k, _| k == id || IsWindow(k as HWND) != 0);
+        }
         let e = c.entry(id).or_default();
         e.live = live;
-        let key = Key { serial: if use_gpu { e.serial } else { 0 }, x: scene.left, y: scene.top, w, h, radius, mat: mat as u8, tint: cfg.tint, clarity: cfg.clarity, light, gpu: use_gpu };
+        let key = Key { w, h, radius, mat: mat as u8, light };
         if e.key != key || e.baked.len() != frame.len() {
             let t0 = std::time::Instant::now();
-            let (sw, sh) = (w + 2 * m, h + 2 * m);
-            // The glass is rendered small and stretched: it is a blur, so nothing is lost, and a panel opens in a
-            // fraction of the time (a third of the size is a ninth of the pixels to upload, render and read back).
-            // The bar is rendered pixel for pixel: its bend and its rim are fine detail. A panel is a deep blur:
-            // rendered at half size and stretched it looks the same and opens in a quarter of the time.
-            let f = if mat == Mat::Panel && crate::SCALE.get() >= 2.0 { 2 } else { 1 };
-            let (lw, lh) = ((sw + f - 1) / f, (sh + f - 1) / f);
-            let mut glass = None;
-            if use_gpu {
-                // the backdrop of the scene, cut from the copy and averaged down (black where it runs off the screen)
-                let (cw, ch) = (e.cap.right - e.cap.left, e.cap.bottom - e.cap.top);
-                let (ox, oy) = (scene.left - e.cap.left, scene.top - e.cap.top);
-                let mut bg = vec![0u8; (lw * lh * 4) as usize];
-                for ly in 0..lh {
-                    for lx in 0..lw {
-                        let (mut r, mut g, mut b, mut n) = (0u32, 0u32, 0u32, 0u32);
-                        for dy in 0..f {
-                            let sy = oy + ly * f + dy;
-                            if sy < 0 || sy >= ch {
-                                continue;
-                            }
-                            for dx in 0..f {
-                                let sx = ox + lx * f + dx;
-                                if sx < 0 || sx >= cw {
-                                    continue;
-                                }
-                                let p = e.cap_px[(sy * cw + sx) as usize];
-                                r += p >> 16 & 255;
-                                g += p >> 8 & 255;
-                                b += p & 255;
-                                n += 1;
-                            }
-                        }
-                        let o = ((ly * lw + lx) * 4) as usize;
-                        if n > 0 {
-                            bg[o] = (r / n) as u8;
-                            bg[o + 1] = (g / n) as u8;
-                            bg[o + 2] = (b / n) as u8;
-                        }
-                        bg[o + 3] = 255;
-                    }
-                }
-                let k = 1.0 / f as f32;
-                let (reply, got) = sync_channel(1);
-                let job = Job { w: lw as u32, h: lh as u32, ppp: crate::SCALE.get().max(0.5) * k, bg, shape: [m as f32 * k, m as f32 * k, w as f32 * k, h as f32 * k, radius as f32 * k], mat, tint: cfg.tint as f32 / 100.0, clarity: cfg.clarity as f32 / 100.0, light };
-                let sent = match TX.get().and_then(|t| t.lock().ok()) {
-                    Some(t) => match t.try_send((job, reply)) {
-                        Ok(()) => true,
-                        Err(TrySendError::Disconnected(_)) => {
-                            READY.store(false, Relaxed);
-                            STATE.store(3, Relaxed);
-                            false
-                        }
-                        Err(TrySendError::Full(_)) => false,
-                    },
-                    None => false,
-                };
-                glass = if sent { got.recv_timeout(Duration::from_millis(400)).ok().filter(|px| px.len() == (lw * lh * 4) as usize) } else { None };
-                // a busy GPU (4K, capture overlays) misses a few frames: pause and try again, never give up for good (#928)
-                if glass.is_some() {
-                    FAILS.store(0, Relaxed);
-                } else if FAILS.fetch_add(1, Relaxed) >= 2 {
-                    FAILS.store(0, Relaxed);
-                    PAUSED.store(unsafe { crate::now_ms() } + 30_000, Relaxed);
-                }
-            }
             let mut baked = vec![0xFF00_0000 | flat(mat, light); frame.len()];
-            if let Some(px) = &glass {
-                // stretched back, between the four nearest: 8-bit fixed point
-                let at = |v: i32, max: i32| {
-                    let u = (((v + m) * 2 + 1) * 256 / (2 * f) - 128).clamp(0, (max - 1) * 256);
-                    ((u >> 8) as usize, ((u >> 8) + 1).min(max - 1) as usize, (u & 255) as u32)
-                };
-                let xs: Vec<(usize, usize, u32)> = (0..w).map(|x| at(x, lw)).collect();
-                for y in 0..h {
-                    let (y0, y1, wy) = at(y, lh);
-                    let (r0, r1) = (&px[y0 * lw as usize * 4..(y0 + 1) * lw as usize * 4], &px[y1 * lw as usize * 4..(y1 + 1) * lw as usize * 4]);
-                    let dst = &mut baked[(y * w) as usize..((y + 1) * w) as usize];
-                    for (d, &(x0, x1, wx)) in dst.iter_mut().zip(&xs) {
-                        let ch = |c: usize| {
-                            let top = r0[x0 * 4 + c] as u32 * (256 - wx) + r0[x1 * 4 + c] as u32 * wx;
-                            let bot = r1[x0 * 4 + c] as u32 * (256 - wx) + r1[x1 * 4 + c] as u32 * wx;
-                            (top * (256 - wy) + bot * wy) >> 16
-                        };
-                        *d = 0xFF00_0000 | ch(0) << 16 | ch(1) << 8 | ch(2);
-                    }
-                }
-            }
             e.spans = cut(&mut baked, w, h, radius);
-            // on screen with glass of this size: the frame goes over to the new glass (see `fade_frame`)
+            // on screen with a fill of this size: the frame goes over to the new one (see `fade_frame`)
             let old = std::mem::replace(&mut e.baked, baked);
             if e.shown && e.was.is_empty() && old.len() == e.last.len() && old.len() == frame.len() {
                 e.was = old;
             }
-            // a failed render is tried again on the next frame (until the GPU is given up on)
-            e.key = if use_gpu && glass.is_none() { Key::default() } else { key };
-            trace(if glass.is_some() { "glass" } else { "plain" }, t0, w, h);
+            e.key = key;
+            trace("plain", t0, w, h);
         }
         frame.copy_from_slice(&e.baked);
     });
@@ -1014,7 +637,7 @@ mod tests {
             // half a second later the dock is painted again (the same picture)
             let back = |ms| CACHE.with_borrow_mut(|c| {
                 let f = c.get_mut(&(hwnd as isize)).unwrap().fade.as_mut().unwrap();
-                f.t0 -= Duration::from_millis(ms);
+                f.t0 -= std::time::Duration::from_millis(ms);
             });
             back(500);
             frame.copy_from_slice(&new);

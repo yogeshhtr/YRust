@@ -82,14 +82,13 @@ pub(super) unsafe fn place(hwnd: HWND) {
 
 /// The macOS style's frosted glass and hairline border on a bar or panel window, or neither in the other styles.
 pub(crate) unsafe fn mac_glass(hwnd: HWND) {
-    // the macOS style: a layered window with per-pixel alpha, its glass drawn by rust-glass (liquid.rs)
+    // the macOS style: a layered window with per-pixel alpha, see liquid.rs
     if mac() {
         // square for Windows (DWMWCP_DONOTROUND): the corners are in the picture, and a window Windows rounds gets a
         // shadow and a clip of its own radius, which showed around the glass
         let square: i32 = 1;
         DwmSetWindowAttribute(hwnd, 33, &square as *const i32 as _, 4);
         liquid::adopt(hwnd);
-        liquid::warm();
     } else if !GetPropW(hwnd, wide("liquid").as_ptr()).is_null() {
         liquid::release(hwnd);
         settings::apply_opacity(hwnd);
