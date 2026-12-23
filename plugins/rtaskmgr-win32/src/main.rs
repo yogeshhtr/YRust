@@ -1,6 +1,6 @@
 #![windows_subsystem = "windows"]
 #[macro_use]
-extern crate winrust_common;
+extern crate yrust_common;
 mod app;
 mod boost;
 mod data;
@@ -67,7 +67,7 @@ fn net_selftest(out: &str) {
 
 /// (Re)registers the global "show the task manager" hotkey from the shortcut settings (none = off).
 fn sync_hotkey(hwnd: winapi::shared::windef::HWND) {
-    use winrust_common::shortcuts::{get, Action};
+    use yrust_common::shortcuts::{get, Action};
     unsafe { UnregisterHotKey(hwnd, 1) };
     let s = get(Action::TaskmgrToggle);
     if !s.is_none() {
@@ -98,7 +98,7 @@ fn bring_running_forward(hidden: bool) -> bool {
             return false; // окна не нашли (у первой копии другой язык): лучше второе окно, чем никакого
         }
         ShowWindow(h, if IsIconic(h) != 0 { SW_RESTORE } else { SW_SHOW });
-        winrust_common::fg::force(h as _); // a plain SetForegroundWindow is refused over another app's window (#272)
+        yrust_common::fg::force(h as _); // a plain SetForegroundWindow is refused over another app's window (#272)
         true
     }
 }
@@ -280,7 +280,7 @@ fn main() {
     // global hotkey (default Ctrl+Alt+T), changeable in rust-shortcuts
     let hwnd = app.win.handle.hwnd().unwrap();
     sync_hotkey(hwnd);
-    winrust_common::shortcuts::allow_broadcast(hwnd as _); // this window may be elevated
+    yrust_common::shortcuts::allow_broadcast(hwnd as _); // this window may be elevated
 
     // второй запуск присылает это сообщение: показать окно вместо второго диспетчера задач
     let activate_msg = single::activate_message();
@@ -340,12 +340,12 @@ fn main() {
                 a.on_wheel(((w >> 16) & 0xFFFF) as i16);
                 Some(0)
             }
-            winrust_common::touch::WM_GESTURENOTIFY => unsafe {
-                winrust_common::touch::allow_vertical_pan(hwnd as _);
+            yrust_common::touch::WM_GESTURENOTIFY => unsafe {
+                yrust_common::touch::allow_vertical_pan(hwnd as _);
                 None
             },
-            winrust_common::touch::WM_GESTURE => unsafe {
-                if let Some(steps) = winrust_common::touch::vertical_pan_steps(hwnd as _, l, 24) {
+            yrust_common::touch::WM_GESTURE => unsafe {
+                if let Some(steps) = yrust_common::touch::vertical_pan_steps(hwnd as _, l, 24) {
                     if steps != 0 {
                         a.on_wheel((-steps).saturating_mul(120).clamp(i16::MIN as i32, i16::MAX as i32) as i16);
                     }
@@ -369,8 +369,8 @@ fn main() {
                 winapi::um::wingdi::SetBkColor(w as _, th.panel.c());
                 Some(a.edit_brush.get())
             },
-            m if m == winrust_common::shortcuts::msg() => {
-                winrust_common::shortcuts::reload();
+            m if m == yrust_common::shortcuts::msg() => {
+                yrust_common::shortcuts::reload();
                 sync_hotkey(hwnd);
                 a.invalidate();
                 Some(0)
@@ -435,7 +435,7 @@ fn main() {
     // started by a hotkey or another process: Windows may keep it behind the app in front (#272)
     if app.win.visible() {
         if let Some(h) = app.win.handle.hwnd() {
-            winrust_common::fg::force(h as _);
+            yrust_common::fg::force(h as _);
         }
     }
 

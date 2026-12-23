@@ -553,7 +553,7 @@ pub fn pick_file(owner: HWND, initial: &str) -> Option<String> {
         t!("Программы", "Programs", ja: "プログラム", pt: "Programas", zh: "程序", tw: "程式", uk: "Програми"),
         t!("Все файлы", "All files", ja: "すべてのファイル", pt: "Todos os arquivos", zh: "所有文件", tw: "所有檔案", uk: "Усі файли"));
     if !initial.trim().is_empty() { return native_pick_file(owner, initial, &spec); }
-    winrust_picker::choose(owner as _, &spec, || native_pick_file(owner, initial, &spec).map(Into::into))
+    yrust_picker::choose(owner as _, &spec, || native_pick_file(owner, initial, &spec).map(Into::into))
         .map(|p| p.to_string_lossy().into_owned())
 }
 

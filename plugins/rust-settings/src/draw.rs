@@ -3,7 +3,7 @@
 
 use super::*;
 use windows_sys::Win32::Graphics::Dwm::DwmFlush;
-use winrust_common::style::Style;
+use yrust_common::style::Style;
 
 /// `a` -> `b` by `t` (0..1), per channel.
 pub(super) fn mix(a: u32, b: u32, t: f32) -> u32 {
@@ -12,10 +12,10 @@ pub(super) fn mix(a: u32, b: u32, t: f32) -> u32 {
 }
 
 pub(super) fn theme() -> Theme {
-    let p = winrust_common::style::pal();
+    let p = yrust_common::style::pal();
     let up = |t: f32| mix(p.bg, p.text, t);
-    let card = winrust_common::style::card();
-    Theme { bg: p.bg, side: up(0.03), card, sep: up(0.1), hover: mix(card, p.text, 0.045), accent: p.accent, fg: p.text, dim: p.dim, off: up(0.2), square: winrust_common::style::style().square() }
+    let card = yrust_common::style::card();
+    Theme { bg: p.bg, side: up(0.03), card, sep: up(0.1), hover: mix(card, p.text, 0.045), accent: p.accent, fg: p.text, dim: p.dim, off: up(0.2), square: yrust_common::style::style().square() }
 }
 
 /// Fills `r`; `d` is the corner diameter (0 = square corners). Rounded shapes go through GDI+ for smooth edges;
@@ -60,7 +60,7 @@ pub(super) unsafe fn text(dc: HDC, font: isize, s: &str, r: RECT, color: u32, fl
     unsafe {
         SelectObject(dc, font as _);
         SetBkMode(dc, TRANSPARENT as _);
-        winrust_common::dwrite::draw_text(dc, s, r, color, flags | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        yrust_common::dwrite::draw_text(dc, s, r, color, flags | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
     }
 }
 
@@ -68,7 +68,7 @@ pub(super) unsafe fn text(dc: HDC, font: isize, s: &str, r: RECT, color: u32, fl
 pub(super) unsafe fn text_width(dc: HDC, font: isize, s: &str) -> i32 {
     unsafe {
         SelectObject(dc, font as _);
-        winrust_common::dwrite::measure_text(dc, s, 0, DT_SINGLELINE | DT_NOPREFIX).0
+        yrust_common::dwrite::measure_text(dc, s, 0, DT_SINGLELINE | DT_NOPREFIX).0
     }
 }
 
@@ -152,7 +152,7 @@ pub(super) fn max_scroll(rows: usize, ch: i32) -> i32 {
 pub(super) unsafe fn frame(hwnd: HWND) {
     let t = theme();
     let set = |attr: u32, v: u32| unsafe { windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(hwnd, attr, &v as *const u32 as _, 4) };
-    set(20, !winrust_common::style::style().light() as u32); // dark caption buttons, except on the light style
+    set(20, !yrust_common::style::style().light() as u32); // dark caption buttons, except on the light style
     set(35, t.side); // caption colour: one surface with the sidebar
     set(36, t.fg); // caption text
     set(34, t.sep); // border
@@ -165,15 +165,15 @@ pub(super) fn refresh_fonts() {
     thread_local! {
         static LAST_FACE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     }
-    let mono = winrust_common::style::style().mono();
-    let face = winrust_common::style::ui_face();
+    let mono = yrust_common::style::style().mono();
+    let face = yrust_common::style::ui_face();
     APP.with_borrow_mut(|a| {
         let same_face = LAST_FACE.with_borrow(|f| f.as_str() == face);
         if a.fonts[0] != 0 && a.mono == mono && same_face {
             return;
         }
         let font = |h: f32, w: i32, face: &str| unsafe { CreateFontW(-((h * a.dpi as f32 / 96.0).round() as i32), 0, 0, 0, w, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr()) as isize };
-        let icons = winrust_common::style::icon_face();
+        let icons = yrust_common::style::icon_face();
         let new = [font(14.5, 400, face), font(28.0, 600, face), font(16.0, 400, icons), font(12.0, 400, face), font(12.5, 600, face), font(13.0, 400, icons)];
         for f in a.fonts.into_iter().filter(|&f| f != 0) {
             unsafe { DeleteObject(f as _) };
@@ -236,7 +236,7 @@ unsafe fn scaled_wallpaper(dc: HDC, path: Option<&std::path::Path>, w: i32, h: i
                 GetObjectW(frame as _, size_of::<BITMAP>() as i32, &mut info as *mut _ as _);
                 let src = CreateCompatibleDC(dc);
                 let was = SelectObject(src, frame as _);
-                let (x, y, cw, ch) = winrust_common::live_wallpaper::fill_crop(info.bmWidth, info.bmHeight, w, h);
+                let (x, y, cw, ch) = yrust_common::live_wallpaper::fill_crop(info.bmWidth, info.bmHeight, w, h);
                 SetStretchBltMode(mem, HALFTONE);
                 StretchBlt(mem, 0, 0, w, h, src, x, y, cw, ch, SRCCOPY);
                 SelectObject(src, was);
@@ -250,7 +250,7 @@ unsafe fn scaled_wallpaper(dc: HDC, path: Option<&std::path::Path>, w: i32, h: i
                 GdipGetImageWidth(img, &mut iw);
                 GdipGetImageHeight(img, &mut ih);
                 if GdipCreateFromHDC(mem, &mut g) == Ok {
-                    let (x, y, cw, ch) = winrust_common::live_wallpaper::fill_crop(iw as i32, ih as i32, w, h);
+                    let (x, y, cw, ch) = yrust_common::live_wallpaper::fill_crop(iw as i32, ih as i32, w, h);
                     GdipSetInterpolationMode(g, InterpolationModeHighQualityBicubic);
                     GdipDrawImageRectRectI(g, img, 0, 0, w, h, x, y, cw, ch, UnitPixel, null(), 0, null_mut());
                     GdipDeleteGraphics(g);
@@ -348,7 +348,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                 a.pages.get(a.page).map_or(0, |pg| if show_home { a.scroll } else { a.scroll.min(max_scroll(pg.rows.len(), ch * 96 / a.dpi.max(1))) })
             };
             let scroll = home::FX.with_borrow_mut(|f| f.scroll(p(target)));
-            let plain = !matches!(winrust_common::style::style(), Style::Road | Style::Ruby | Style::Win98); // no backdrop to smear
+            let plain = !matches!(yrust_common::style::style(), Style::Road | Style::Ruby | Style::Win98); // no backdrop to smear
             let shift = SCROLLED.get().filter(|&(page, _, was_list)| {
                 kept && plain && cw > content_left && !show_home && !sec_home && page == a.page && was_list == list && a.pick.is_none() && a.msg.is_none() && a.prompt.is_none() && a.pending == 0 && a.drag.is_none() && a.arr.is_none() && home::FX.with_borrow(|f| f.settled())
             });
@@ -370,7 +370,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             }
             if shift.is_none() {
                 if cw > content_left {
-                    winrust_common::style::backdrop(mem, RECT { left: content_left, ..rc }, a.dpi as f32 / 96.0);
+                    yrust_common::style::backdrop(mem, RECT { left: content_left, ..rc }, a.dpi as f32 / 96.0);
                 }
                 if list {
                     paint_sidebar(mem, a, &t, cw, ch);
@@ -419,7 +419,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             let top_row = (target / ROW_H) as usize;
             let n = pg.rows.len();
             let is_head = |i: usize| matches!(pg.rows.get(i), Some(Row::Header(_)));
-            let mut playing: Option<winrust_common::live_wallpaper::Live> = None;
+            let mut playing: Option<yrust_common::live_wallpaper::Live> = None;
             for (i, row) in pg.rows.iter().enumerate().skip(((scroll - p(8)) / p(ROW_H).max(1)).max(0) as usize) {
                 let y = p(ROWS_TOP + ROW_H * i as i32) - scroll;
                 if y > band.1 {
@@ -484,7 +484,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                     }
                     Row::State(label, value, tone) => {
                         let (ink, check) = match tone {
-                            Tone::Good => (winrust_common::style::GOOD, true),
+                            Tone::Good => (yrust_common::style::GOOD, true),
                             Tone::Todo => (t.accent, false),
                             Tone::Off => (t.dim, false),
                         };
@@ -537,8 +537,8 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                         let (dx, cy) = (sr.right - sw - p(8) - dot, (r.top + r.bottom) / 2);
                         let dc = match (ad.up, ad.internet) {
                             (false, _) => t.off,
-                            (_, Some(true)) => winrust_common::style::GOOD,
-                            (_, Some(false)) => winrust_common::style::WARN,
+                            (_, Some(true)) => yrust_common::style::GOOD,
+                            (_, Some(false)) => yrust_common::style::WARN,
                             _ => t.accent,
                         };
                         shape(mem, RECT { left: dx, top: cy - dot / 2, right: dx + dot, bottom: cy - dot / 2 + dot }, dc, rd(dot));
@@ -579,7 +579,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                             let (w, h) = (p(64), p(36));
                             let top = (inner.top + inner.bottom - h) / 2;
                             picture(mem, RECT { left: inner.left, top, right: inner.left + w, bottom: top + h }, rd(8), (v.preview.clone(), None));
-                            let playing = playing.get_or_insert_with(winrust_common::live_wallpaper::Live::load);
+                            let playing = playing.get_or_insert_with(yrust_common::live_wallpaper::Live::load);
                             let chosen = live::chosen(playing, &v.path);
                             text(mem, body, label, RECT { left: inner.left + w + p(14), right: inner.right - p(30), ..inner }, if chosen { t.accent } else { t.fg }, DT_LEFT);
                             if chosen {
@@ -588,13 +588,13 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                         } else {
                         let armed = a.armed.as_deref() == Some(label.as_str());
                         let lw = text_width(mem, body, label).min((inner.right - inner.left) * 3 / 5);
-                        text(mem, body, label, RECT { right: inner.left + lw, ..inner }, if armed { winrust_common::style::BAD } else { t.fg }, DT_LEFT);
+                        text(mem, body, label, RECT { right: inner.left + lw, ..inner }, if armed { yrust_common::style::BAD } else { t.fg }, DT_LEFT);
                         let value = if armed { t!("Нажмите ещё раз", "Click again", ja: "もう一度クリック", pt: "Clique de novo", zh: "再次点击", es: "Haz clic de nuevo", de: "Erneut klicken", fr: "Cliquez à nouveau", tr: "Tekrar tıkla", tw: "再按一下", uk: "Натисніть ще раз").to_string() } else { value.clone() };
                         let default = match cmd {
                             Cmd::DefaultApps(_, done) => Some(*done),
                             _ => None,
                         };
-                        let ink = if armed { winrust_common::style::BAD } else if default == Some(true) { winrust_common::style::GOOD } else if default == Some(false) || matches!(cmd, Cmd::Vpn(v) if v.on) || value == t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено") { t.accent } else { t.dim };
+                        let ink = if armed { yrust_common::style::BAD } else if default == Some(true) { yrust_common::style::GOOD } else if default == Some(false) || matches!(cmd, Cmd::Vpn(v) if v.on) || value == t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено") { t.accent } else { t.dim };
                         text(mem, body, &value, RECT { left: inner.left + lw + p(16), right: inner.right - p(22), ..inner }, ink, DT_RIGHT);
                         // a finished default shows a check; a row that still needs setup keeps the arrow
                         let (glyph, icon_ink) = match default {
@@ -611,8 +611,8 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                         let w = (h * GetSystemMetrics(SM_CXSCREEN) / GetSystemMetrics(SM_CYSCREEN).max(1)).min(r.right - r.left - p(32));
                         let sv = SaveDC(mem);
                         IntersectClipRect(mem, r.left, r.top, r.right, r.bottom);
-                        let playing = playing.get_or_insert_with(winrust_common::live_wallpaper::Live::load);
-                        picture(mem, RECT { left: mid - w / 2, top: top + p(10), right: mid - w / 2 + w, bottom: top + p(10) + h }, rd(12), live::shown(playing).unwrap_or_else(winrust_common::wallpaper::stamp));
+                        let playing = playing.get_or_insert_with(yrust_common::live_wallpaper::Live::load);
+                        picture(mem, RECT { left: mid - w / 2, top: top + p(10), right: mid - w / 2 + w, bottom: top + p(10) + h }, rd(12), live::shown(playing).unwrap_or_else(yrust_common::wallpaper::stamp));
                         RestoreDC(mem, sv);
                     }
                     Row::Styles(k) | Row::Swatches(k) => {
@@ -702,7 +702,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                     Prompt::Key(n, false) => tf!("Пароль «{}»", "Password for \"{}\"", ja: "「{}」のパスワード", pt: "Senha de \"{}\"", zh: "“{}”的密码", es: "Contraseña para «{}»", de: "Kennwort für „{}“", fr: "Mot de passe pour « {} »", tr: "\"{}\" için parola", tw: "「{}」的密碼", uk: "Пароль «{}»", n.ssid),
                 };
                 let label = a.msg.clone().unwrap_or(ask);
-                text(mem, body, &label, RECT { left: r.left + p(18), right: e.left - p(14), ..r }, if a.msg.is_some() { winrust_common::style::BAD } else { t.fg }, DT_LEFT);
+                text(mem, body, &label, RECT { left: r.left + p(18), right: e.left - p(14), ..r }, if a.msg.is_some() { yrust_common::style::BAD } else { t.fg }, DT_LEFT);
             } else if let Some(m) = &a.msg {
                 shape(mem, r, t.sep, rad);
                 shape(mem, inset(r, 1), t.card, rad);
@@ -713,7 +713,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             }
             // the open drop-down list: unfolds away from its row, items fade in, the current value has a check mark
             if let (Some((pr, n, down)), Some(pk)) = (pick_geom(a, cw, ch), a.pick.as_ref()) {
-                let k = if winrust_common::motion::enabled() {
+                let k = if yrust_common::motion::enabled() {
                     let k = (pk.t0.elapsed().as_secs_f32() / 0.18).min(1.0);
                     k * k * (3.0 - 2.0 * k)
                 } else {
@@ -722,7 +722,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                 let hh = ((pr.bottom - pr.top) as f32 * (0.35 + 0.65 * k)) as i32;
                 let r = if down { RECT { bottom: pr.top + hh, ..pr } } else { RECT { top: pr.bottom - hh, ..pr } };
                 let rad = rd(12) * 2;
-                let light = winrust_common::style::style().light();
+                let light = yrust_common::style::style().light();
                 shape(mem, RECT { left: r.left - p(2), top: r.top + p(4), right: r.right + p(2), bottom: r.bottom + p(10) }, mix(t.bg, 0, if light { 0.08 } else { 0.35 }), rad + p(8));
                 shape(mem, r, t.sep, rad);
                 shape(mem, inset(r, 1), t.card, rad);
@@ -844,7 +844,7 @@ unsafe fn paint_home(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
             .collect();
         let bounds = RECT { left: 0, top: 0, right: cw, bottom: ch };
         let flags = DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
-        if !winrust_common::dwrite::draw_text_batch(mem, bounds, winrust_common::style::ui_face(), 400, flags, &labels) {
+        if !yrust_common::dwrite::draw_text_batch(mem, bounds, yrust_common::style::ui_face(), 400, flags, &labels) {
             for &(s, r, _, col) in &labels {
                 text(mem, body, s, r, col, DT_CENTER);
             }
@@ -914,7 +914,7 @@ unsafe fn paint_sidebar(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
         });
         let bounds = RECT { left: 0, top: nav_top, right: side, bottom: ch };
         let flags = DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS;
-        if !winrust_common::dwrite::draw_text_batch(mem, bounds, winrust_common::style::ui_face(), 400, flags, &labels) {
+        if !yrust_common::dwrite::draw_text_batch(mem, bounds, yrust_common::style::ui_face(), 400, flags, &labels) {
             for &(s, r, _, col) in &labels {
                 text(mem, body, s, r, col, DT_LEFT);
             }

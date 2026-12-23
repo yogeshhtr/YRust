@@ -70,11 +70,11 @@ impl Ui {
         DeleteObject(f);
     }
     unsafe fn text(&self, s: &str, b: Box4, size: f32, weight: i32, color: u32, flags: u32) {
-        self.text_in(s, b, size, weight, color, flags, winrust_common::style::sans_face());
+        self.text_in(s, b, size, weight, color, flags, yrust_common::style::sans_face());
     }
     /// Width of a single line of text, logical px.
     unsafe fn width(&self, s: &str, size: f32, weight: i32) -> f32 {
-        let f = self.font(size, weight, winrust_common::style::sans_face());
+        let f = self.font(size, weight, yrust_common::style::sans_face());
         let of = SelectObject(self.dc, f);
         let mut r: RECT = zeroed();
         DrawTextW(self.dc, wide(s).as_ptr(), -1, &mut r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
@@ -129,7 +129,7 @@ const ID_CUSTOM: usize = 12;
 const ID_TRY: usize = 13; // "try without installing" on the first page, nothing installed yet
 const ID_UPD_PAGE: usize = 15; // first page: "Update" lists the installed components to update (#539)
 const ID_SHORTCUTS: usize = 16; // opens rust-shortcuts.exe when installed
-const ID_DEFAULT_APPS: usize = 17; // done page: opens Default apps for WinRust Notepad
+const ID_DEFAULT_APPS: usize = 17; // done page: opens Default apps for YRust Notepad
 const MODE_CARDS: [usize; 2] = [ID_RECOMMENDED, ID_CUSTOM];
 pub(crate) const ID_CHECK: usize = 100; // + plugin index: the whole row toggles it
 pub(crate) const STARTING: usize = usize::MAX - 1; // JOB before apply() picks its first step
@@ -220,7 +220,7 @@ fn back_box() -> Box4 {
     [p[0] - 10.0 - BTN_W, p[1], p[0] - 10.0, p[3]]
 }
 
-/// "Remove WinRust": plain red text at the bottom left of the first page.
+/// "Remove YRust": plain red text at the bottom left of the first page.
 pub(crate) fn rollback_box(_w: f32) -> Box4 {
     [X0 - 4.0, BTN_Y, X0 + 170.0, BTN_Y + BTN_H]
 }
@@ -229,7 +229,7 @@ fn shortcuts_box() -> Box4 {
     [X0 + 172.0, BTN_Y, X0 + 254.0, BTN_Y + BTN_H]
 }
 
-/// "Try for 15 minutes": where "Remove WinRust" is once something is installed, a bit wider.
+/// "Try for 15 minutes": where "Remove YRust" is once something is installed, a bit wider.
 fn try_box() -> Box4 {
     [X0 - 4.0, BTN_Y, X0 + 330.0, BTN_Y + BTN_H]
 }
@@ -240,7 +240,7 @@ fn card_box(k: usize) -> Box4 {
     [X0, t, X1, t + 90.0]
 }
 
-/// "WinRust Notepad as default…": plain accent text at the bottom left of the done page, like "Remove WinRust" on the first.
+/// "YRust Notepad as default…": plain accent text at the bottom left of the done page, like "Remove YRust" on the first.
 fn default_apps_box() -> Box4 {
     [X0 - 4.0, BTN_Y, back_box()[0] - 12.0, BTN_Y + BTN_H]
 }
@@ -248,7 +248,7 @@ fn default_apps_box() -> Box4 {
 thread_local! { static SHOW_DEFAULT: Cell<Option<bool>> = const { Cell::new(None) }; } // computed once per job
 
 /// After installing wintools, when the signed-in user's .txt still opens with another program: Windows lets only the user
-/// pick the default, so the done page links to Settings > Default apps > WinRust Notepad, where one click sets it.
+/// pick the default, so the done page links to Settings > Default apps > YRust Notepad, where one click sets it.
 fn show_default_link() -> bool {
     SHOW_DEFAULT.with(|c| {
         c.get().unwrap_or_else(|| {
@@ -260,11 +260,11 @@ fn show_default_link() -> bool {
     })
 }
 
-/// The user's handler for .txt is WinRust Notepad (UserChoiceLatest on newer Windows 11, else UserChoice).
+/// The user's handler for .txt is YRust Notepad (UserChoiceLatest on newer Windows 11, else UserChoice).
 fn text_default_is_ours() -> bool {
     let base = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.txt";
     let choice = reg_str(&format!(r"{base}\UserChoiceLatest\ProgId"), "ProgId").or_else(|| reg_str(&format!(r"{base}\UserChoice"), "ProgId"));
-    choice.is_some_and(|p| p.eq_ignore_ascii_case("WinRustText"))
+    choice.is_some_and(|p| p.eq_ignore_ascii_case("YRustText"))
 }
 
 /// The custom page's list, top down: (section, None) is a section's caption, (section, Some(plugin)) a component's row.
@@ -375,7 +375,7 @@ unsafe fn check(ui: &Ui, b: Box4, on: bool, dim: bool) {
     let c = if dim { lerp(ACCENT, BG, 0.5) } else { ACCENT };
     if on {
         ui.round(b, 2.0, c, c);
-        ui.text_in("\u{E73E}", b, 11.0, 700, ON_ACCENT, DT_CENTER | DT_VCENTER | DT_SINGLELINE, winrust_common::style::icon_face());
+        ui.text_in("\u{E73E}", b, 11.0, 700, ON_ACCENT, DT_CENTER | DT_VCENTER | DT_SINGLELINE, yrust_common::style::icon_face());
     } else {
         ui.round(b, 2.0, BG, if dim { BORDER } else { rgb(120, 120, 120) });
     }
@@ -454,7 +454,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let w = cw as f32 / s;
     let hover = HOVER.get();
     let hot = |id: usize| hover == Some(id);
-    let icons = winrust_common::style::icon_face();
+    let icons = yrust_common::style::icon_face();
     let hair = 1.0 / s;
     let page = PAGE.get();
     let mode = INSTALL_MODE.get();
@@ -516,7 +516,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             };
             title(&ui, t!("Параметры установки", "Installation options", ja: "インストール オプション", pt: "Opções de instalação", zh: "安装选项", es: "Opciones de instalación", de: "Installationsoptionen", fr: "Options d’installation", tr: "Kurulum seçenekleri", tw: "安裝選項", ko: "설치 옵션", uk: "Параметри встановлення"), &sub);
             // the system check
-            let admin = winrust_common::proc::elevated();
+            let admin = yrust_common::proc::elevated();
             let checks = [
                 (admin, if admin { t!("Права администратора есть", "Running as administrator", ja: "管理者として実行中", pt: "Executando como administrador", zh: "正以管理员身份运行", es: "Ejecutándose como administrador", de: "Als Administrator ausgeführt", fr: "Exécution en tant qu’administrateur", tr: "Yönetici olarak çalışıyor", tw: "正以系統管理員身分執行", ko: "관리자 권한으로 실행 중", uk: "Права адміністратора є") } else { t!("Нет прав администратора: запустите от имени администратора", "Not an administrator: run the installer as administrator", ja: "管理者ではありません: 管理者として実行してください", pt: "Sem direitos de administrador: execute como administrador", zh: "没有管理员权限：请以管理员身份运行", es: "Sin permisos de administrador: ejecuta el instalador como administrador", de: "Kein Administrator: Starten Sie das Setup als Administrator", fr: "Vous n’êtes pas administrateur : relancez l’installeur en tant qu’administrateur", tr: "Yönetici izni yok: kurucuyu yönetici olarak aç", tw: "沒有系統管理員權限：請以系統管理員身分執行安裝程式", ko: "관리자 권한이 없습니다. 설치 프로그램을 관리자 권한으로 실행하세요.", uk: "Немає прав адміністратора: запустіть від імені адміністратора") }),
                 (true, t!("Точка восстановления создаётся, если включена защита системы", "A restore point is made if System Protection is on", ja: "システムの保護が有効なら復元ポイントを作成します", pt: "Um ponto de restauração é criado se a Proteção do Sistema estiver ativa", zh: "如果已开启系统保护，将创建还原点", es: "Se crea un punto de restauración si la Protección del sistema está activada", de: "Ein Wiederherstellungspunkt wird erstellt, wenn der Systemschutz aktiviert ist", fr: "Un point de restauration sera créé si la protection du système est activée", tr: "Sistem Koruması açıksa geri yükleme noktası oluşturulur", tw: "如果已開啟系統保護，將會建立還原點", ko: "시스템 보호가 켜져 있으면 복원 지점을 만듭니다.", uk: "Точка відновлення створюється, якщо ввімкнено захист системи")),
@@ -557,7 +557,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             if n_inst > 0 {
                 let rb = rollback_box(w);
                 ui.text(t!("Удалить YRust", "Remove YRust", ja: "YRust を削除", pt: "Remover a YRust", zh: "移除 YRust", es: "Quitar YRust", de: "YRust entfernen", fr: "Désinstaller YRust", tr: "YRust'u kaldır", tw: "移除 YRust", ko: "YRust 제거", uk: "Видалити YRust"), rb, 13.0, 400, if hot(ID_ROLLBACK) { lerp(BAD, TEXT, 0.3) } else { BAD }, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
-                if winrust_common::shortcuts::tool_exe().is_some() {
+                if yrust_common::shortcuts::tool_exe().is_some() {
                     ui.text(t!("Горячие клавиши…", "Shortcuts…", ja: "ショートカット…", pt: "Atalhos…", zh: "快捷键设置…", tw: "快速鍵…", uk: "Гарячі клавіші…"), shortcuts_box(), 13.0, 600, if hot(ID_SHORTCUTS) { TEXT } else { ACCENT }, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
                 }
             }
@@ -835,7 +835,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
             if n_inst && inside(rollback_box(w)) {
                 return Some(ID_ROLLBACK);
             }
-            if n_inst && winrust_common::shortcuts::tool_exe().is_some() && inside(shortcuts_box()) {
+            if n_inst && yrust_common::shortcuts::tool_exe().is_some() && inside(shortcuts_box()) {
                 return Some(ID_SHORTCUTS);
             }
             if !n_inst && inside(try_box()) {
@@ -1007,10 +1007,10 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
     let repaint = || InvalidateRect(hwnd, null(), 0);
     match (PAGE.get(), id) {
         (_, ID_UPDATE) => {
-            let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(format!("{}/latest", update::BASE)).spawn();
+            let _ = Command::new(yrust_common::launch::system_program("explorer.exe")).arg(format!("{}/latest", update::BASE)).spawn();
         }
         (_, ID_SHORTCUTS) => {
-            let _ = winrust_common::shortcuts::open_tool(None);
+            let _ = yrust_common::shortcuts::open_tool(None);
         }
         (0, ID_RECOMMENDED | ID_CUSTOM) => {
             INSTALL_MODE.set(id);
@@ -1124,8 +1124,8 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
         (3, ID_DEFAULT_APPS) => {
             // the installer runs elevated: explorer.exe opens Settings as the desktop user; one click there sets the default
             // RegisteredApplications keeps the English name in every UI language
-            let uri = winrust_common::settings::default_apps_uri("YRust Notepad");
-            let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(uri).spawn();
+            let uri = yrust_common::settings::default_apps_uri("YRust Notepad");
+            let _ = Command::new(yrust_common::launch::system_program("explorer.exe")).arg(uri).spawn();
         }
         (3, ID_BACK) => {
             reset_selection();

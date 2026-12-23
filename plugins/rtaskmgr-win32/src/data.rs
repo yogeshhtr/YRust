@@ -715,7 +715,7 @@ mod tests {
     fn priority_rule_child() {
         use std::io::Read;
         // `cargo test -- --ignored` must not leave a developer waiting on stdin.
-        if std::env::var_os("WINRUST_PRIORITY_RULE_TEST_CHILD").is_none() {
+        if std::env::var_os("YRUST_PRIORITY_RULE_TEST_CHILD").is_none() {
             return;
         }
         let mut byte = [0];
@@ -735,7 +735,7 @@ mod tests {
         }
         let spawn = || TestChild(Command::new(std::env::current_exe().unwrap())
             .args(["--ignored", "--exact", "data::tests::priority_rule_child", "--test-threads=1"])
-            .env("WINRUST_PRIORITY_RULE_TEST_CHILD", "1")
+            .env("YRUST_PRIORITY_RULE_TEST_CHILD", "1")
             .creation_flags(0x08000000) // CREATE_NO_WINDOW
             .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
         let image = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().to_string();

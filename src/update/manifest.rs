@@ -1,8 +1,8 @@
 //! The signed update manifest. A release carries `manifest.txt` and `manifest.sig` (hex ed25519 signature of the exact bytes
-//! of manifest.txt, made with the owner's private key by `winrust-sign`). The installer holds only the public key, so a
+//! of manifest.txt, made with the owner's private key by `yrust-sign`). The installer holds only the public key, so a
 //! swapped release asset fails the signature and nothing is installed. Also a test target (no crate:: imports here).
 //!
-//!   winrust-manifest 1
+//!   yrust-manifest 1
 //!   version v0.5.4
 //!   <sha256 hex> <file name>      one line per released exe
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
@@ -38,11 +38,11 @@ pub(crate) enum VersionAction {
 
 /// Decides whether `new_v` is a rollback, already completely installed, or should be applied.
 /// `recorded` is `version.txt` (written only after every file in a release succeeded);
-/// `running_own` is the installed `WinRust.exe`'s own version when running from Program Files.
+/// `running_own` is the installed `YRust.exe`'s own version when running from Program Files.
 ///
-/// Rollbacks are checked against the highest known version so a fresh install or newer `WinRust.exe`
+/// Rollbacks are checked against the highest known version so a fresh install or newer `YRust.exe`
 /// never downgrades (#429). Up-to-date skips trust `recorded` when present so a partial update that
-/// replaced `WinRust.exe` before another file failed still retries the remaining files (#648).
+/// replaced `YRust.exe` before another file failed still retries the remaining files (#648).
 pub(crate) fn version_action(new_v: &[u64], recorded: Option<&[u64]>, running_own: Option<&[u64]>) -> VersionAction {
     if recorded.max(running_own).is_some_and(|floor| new_v < floor) {
         return VersionAction::Rollback;
@@ -78,7 +78,7 @@ fn safe_name(n: &str) -> bool {
 
 fn parse(text: &str) -> Result<Manifest, String> {
     let mut lines = text.lines().map(str::trim_end).filter(|l| !l.is_empty());
-    if lines.next() != Some("winrust-manifest 1") {
+    if lines.next() != Some("yrust-manifest 1") {
         return Err("not a YRust manifest".into());
     }
     let version = lines.next().and_then(|l| l.strip_prefix("version ")).filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || ".-".contains(c))).ok_or("manifest has no version")?;
@@ -103,7 +103,7 @@ mod tests {
         (text.as_bytes().to_vec(), hex(&k.sign(text.as_bytes()).to_bytes()), hex(k.verifying_key().as_bytes()))
     }
 
-    const GOOD: &str = "winrust-manifest 1\nversion v0.5.4\n\
+    const GOOD: &str = "yrust-manifest 1\nversion v0.5.4\n\
         e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 topbar.exe\n\
         e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 Task manager.exe\n";
 
@@ -130,7 +130,7 @@ mod tests {
     #[test]
     fn unsafe_names_are_refused_even_when_signed() {
         for bad in [r"..\x.exe", "a/b.exe", "evil.dll", r"C:\x.exe"] {
-            let (t, s, k) = signed(&format!("winrust-manifest 1\nversion v1\n{} {bad}\n", "0".repeat(64)));
+            let (t, s, k) = signed(&format!("yrust-manifest 1\nversion v1\n{} {bad}\n", "0".repeat(64)));
             assert!(verify(&t, &s, &k).is_err(), "{bad}");
         }
     }
@@ -163,9 +163,9 @@ mod tests {
         let v3 = ver("v0.8.3").unwrap();
         let v4 = ver("v0.8.4").unwrap();
         let v5 = ver("v0.8.5").unwrap();
-        // WinRust.exe updated to v0.8.4, another plugin failed so version.txt stayed at v0.8.3 (#648)
+        // YRust.exe updated to v0.8.4, another plugin failed so version.txt stayed at v0.8.3 (#648)
         assert_eq!(version_action(&v4, Some(&v3), Some(&v4)), VersionAction::Proceed);
-        // Rollback below the already-updated WinRust.exe is still refused (#429)
+        // Rollback below the already-updated YRust.exe is still refused (#429)
         assert_eq!(version_action(&v3, Some(&v3), Some(&v4)), VersionAction::Rollback);
         // A still-newer release also proceeds
         assert_eq!(version_action(&v5, Some(&v3), Some(&v4)), VersionAction::Proceed);

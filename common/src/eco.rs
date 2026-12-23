@@ -21,7 +21,7 @@ const KEEP: &[&str] = &[
 ];
 
 pub(crate) fn profile_file() -> Option<PathBuf> {
-    Some(PathBuf::from(crate::launch::program_data_dir()).join(r"WinRust\profile.txt"))
+    Some(PathBuf::from(crate::launch::program_data_dir()).join(r"YRust\profile.txt"))
 }
 
 /// The "Game" profile is on (rtaskmgr writes `game` as the first line of profile.txt).
@@ -142,9 +142,118 @@ pub fn auto_loop() {
     }
 }
 
+/// The program that holds the most memory of its own, all its processes together: (exe name in lower case, bytes).
+pub fn heaviest() -> Option<(String, u64)> {
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    let mut sum: HashMap<String, u64> = HashMap::new();
+    for (pid, name) in processes() {
+        let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if h.is_null() {
+            continue;
+        }
+        let mut m: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+        m.cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        if unsafe { K32GetProcessMemoryInfo(h, &mut m, m.cb) } != 0 {
+            *sum.entry(name).or_default() += m.PagefileUsage as u64;
+        }
+        unsafe { CloseHandle(h) };
+    }
+    sum.into_iter().max_by_key(|e| e.1)
+}
+
+/// How long a program must have been out of the front before `saver_loop` lets Windows take its memory first.
+const AWAY: Duration = Duration::from_secs(5 * 60);
+
+/// Programs in front now or lately keep their memory; `seen` = when each was last in front.
+fn gone_away(name: &str, front: &str, seen: &HashMap<String, std::time::Instant>, now: std::time::Instant) -> bool {
+    !exempt(name, front) && seen.get(name).is_some_and(|t| now.duration_since(*t) >= AWAY)
+}
+
+/// The priority of a process's pages: when memory runs short, Windows takes the low ones first.
+fn memory_priority(h: HANDLE) -> Option<u32> {
+    let mut m = MEMORY_PRIORITY_INFORMATION { MemoryPriority: 0 };
+    let ok = unsafe { GetProcessInformation(h, ProcessMemoryPriority, (&mut m as *mut MEMORY_PRIORITY_INFORMATION).cast(), size_of::<MEMORY_PRIORITY_INFORMATION>() as u32) };
+    (ok != 0).then_some(m.MemoryPriority)
+}
+
+fn set_memory_priority(h: HANDLE, priority: u32) -> bool {
+    let m = MEMORY_PRIORITY_INFORMATION { MemoryPriority: priority };
+    unsafe { SetProcessInformation(h, ProcessMemoryPriority, (&m as *const MEMORY_PRIORITY_INFORMATION).cast(), size_of::<MEMORY_PRIORITY_INFORMATION>() as u32) != 0 }
+}
+
+/// Endless loop for topbar, while `on`: programs that were in front once and then left alone for `AWAY` get low memory
+/// priority, so when RAM runs short their pages go before those of the program in use. Back in front, or `on` false: as before.
+/// Programs never seen in front (services, tray programs) are not touched. Nothing is trimmed: a program that nobody needs
+/// the memory of keeps it, and opens as fast as before.
+pub fn saver_loop(on: impl Fn() -> bool) {
+    let mut seen: HashMap<String, std::time::Instant> = HashMap::new();
+    let mut lowered: HashMap<u32, (u64, u32)> = HashMap::new(); // pid -> (creation time, the priority it had)
+    let back = |pid: u32, (born, was): (u64, u32)| {
+        if let Some(h) = open(pid) {
+            if unsafe { times(h) }.is_some_and(|t| t.0 == born) {
+                set_memory_priority(h, was);
+            }
+            unsafe { CloseHandle(h) };
+        }
+    };
+    loop {
+        thread::sleep(TICK);
+        if !on() {
+            lowered.drain().for_each(|(p, c)| back(p, c));
+            seen.clear();
+            continue;
+        }
+        let mut fg = 0u32;
+        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut fg) };
+        let procs = processes();
+        let front = procs.iter().find(|p| p.0 == fg).map(|p| p.1.clone()).unwrap_or_default();
+        let now = std::time::Instant::now();
+        if !front.is_empty() {
+            seen.insert(front.clone(), now);
+        }
+        lowered.retain(|p, _| procs.iter().any(|q| q.0 == *p)); // exited
+        for (pid, name) in &procs {
+            if *name == front {
+                if let Some(c) = lowered.remove(pid) {
+                    back(*pid, c);
+                }
+            } else if !lowered.contains_key(pid) && gone_away(name, &front, &seen, now) {
+                let Some(h) = open(*pid) else { continue }; // protected, or another user's
+                if let (Some((born, _)), Some(was)) = (unsafe { times(h) }, memory_priority(h)) {
+                    if was > MEMORY_PRIORITY_LOW && set_memory_priority(h, MEMORY_PRIORITY_LOW) {
+                        lowered.insert(*pid, (born, was));
+                    }
+                }
+                unsafe { CloseHandle(h) };
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_programs_left_alone_give_way() {
+        let start = std::time::Instant::now();
+        let seen = HashMap::from([("chrome.exe".to_string(), start), ("discord.exe".to_string(), start)]);
+        assert!(!gone_away("chrome.exe", "", &seen, start + AWAY / 2), "used lately");
+        assert!(gone_away("chrome.exe", "code.exe", &seen, start + AWAY));
+        assert!(!gone_away("chrome.exe", "chrome.exe", &seen, start + AWAY), "in front");
+        assert!(!gone_away("discord.exe", "", &seen, start + AWAY), "never touched");
+        assert!(!gone_away("backup.exe", "", &seen, start + AWAY), "never seen in front");
+    }
+
+    #[test]
+    fn memory_priority_is_set_and_put_back() {
+        let h = open(std::process::id()).unwrap();
+        let was = memory_priority(h).unwrap();
+        assert!(set_memory_priority(h, MEMORY_PRIORITY_LOW));
+        assert_eq!(memory_priority(h), Some(MEMORY_PRIORITY_LOW));
+        assert!(set_memory_priority(h, was));
+        unsafe { CloseHandle(h) };
+    }
 
     #[test]
     fn rule() {
@@ -153,6 +262,11 @@ mod tests {
         assert!(exempt("game.exe", "game.exe") && exempt("audiodg.exe", "game.exe") && exempt("discord.exe", ""));
         assert!(!exempt("chrome.exe", "game.exe"));
         assert!(KEEP.iter().all(|k| k.to_lowercase() == *k), "names are compared in lower case");
+    }
+
+    #[test]
+    fn some_program_holds_the_most_memory() {
+        assert!(heaviest().is_some_and(|(name, bytes)| !name.is_empty() && bytes > 0));
     }
 
     #[test]

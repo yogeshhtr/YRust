@@ -1,6 +1,6 @@
-//! One place for every configurable keyboard shortcut of the WinRust programs.
+//! One place for every configurable keyboard shortcut of the YRust programs.
 //!
-//! The choices live in %APPDATA%\WinRust\shortcuts.txt (`id = Ctrl+Alt+T`, only the lines that differ from the defaults;
+//! The choices live in %APPDATA%\YRust\shortcuts.txt (`id = Ctrl+Alt+T`, only the lines that differ from the defaults;
 //! `none` disables a shortcut). Programs read them through `get` (re-reads the file at most once a second) or, inside a
 //! low-level keyboard hook where no file access is allowed, through `cached`. A change broadcasts `msg()`: every program
 //! calls `reload()` and re-registers what it registered.
@@ -241,13 +241,13 @@ impl Tool {
         match self {
             Tool::Search => pf(r"rs-search\rs.exe") || pf(r"rs-search\rs-launcher.exe"),
             Tool::Topbar => pf(r"topbar\topbar.exe") || user_bin("topbar.exe") || !crate::proc::pids("topbar.exe").is_empty(),
-            Tool::Explorer => pf(r"rust-explorer\rust-explorer.exe") || pf(r"winrust-files\rs-files.exe") || user_bin("rust-explorer.exe"),
+            Tool::Explorer => pf(r"rust-explorer\rust-explorer.exe") || pf(r"yrust-files\rs-files.exe") || user_bin("rust-explorer.exe"),
             Tool::TaskMgr => pf(r"rtaskmgr\rtaskmgr-win32.exe"),
             Tool::PhotoView => pf(r"photoview\photoview.exe"),
             Tool::WizTree => {
-                pf(r"winrust-disk\wiztree.exe")
+                pf(r"yrust-disk\wiztree.exe")
                     || std::fs::read(program_file(r"wiztree\wiztree.exe"))
-                        .is_ok_and(|b| b.windows(12).any(|w| w == b"WinRust Disk"))
+                        .is_ok_and(|b| b.windows(10).any(|w| w == b"YRust Disk"))
             }
         }
     }
@@ -293,6 +293,7 @@ actions! {
     BarOnTop, "topbar.on_top", Topbar, true, (W | C, 0x54), ("Окно поверх остальных", "Keep the window on top", "Keep the window on top", "Keep the window on top", "Keep the window on top", "Keep the window on top", "Keep the window on top");
     BarPlainPaste, "topbar.plain_paste", Topbar, true, (W | C | A, 0x56), ("Вставить как простой текст", "Paste as plain text", "Paste as plain text", "Paste as plain text", "Paste as plain text", "Paste as plain text", "Paste as plain text");
     BarAwake, "topbar.keep_awake", Topbar, true, (0, 0), ("Не давать ПК засыпать", "Keep the PC awake", "Keep the PC awake", "Keep the PC awake", "Keep the PC awake", "Keep the PC awake", "Keep the PC awake");
+    BarScratch, "topbar.scratchpad", Topbar, true, (W | C, 0x4A), ("Окно под рукой: убрать / вернуть", "Scratchpad window: put away / bring back", "Scratchpad window: put away / bring back", "Scratchpad window: put away / bring back", "Scratchpad window: put away / bring back", "Scratchpad window: put away / bring back", "Scratchpad window: put away / bring back");
     BarSnapLeft, "topbar.snap_left", Topbar, true, (W, 0x25), ("Закрепить окно слева", "Snap window left", "ウィンドウを左にスナップ", "Ajustar janela à esquerda", "将窗口贴靠到左侧", "將視窗貼齊左側", "Закріпити вікно ліворуч");
     BarSnapRight, "topbar.snap_right", Topbar, true, (W, 0x27), ("Закрепить окно справа", "Snap window right", "ウィンドウを右にスナップ", "Ajustar janela à direita", "将窗口贴靠到右侧", "將視窗貼齊右側", "Закріпити вікно праворуч");
     BarSnapUp, "topbar.snap_up", Topbar, true, (W, 0x26), ("Развернуть / вверх", "Snap window up / maximize", "ウィンドウを上にスナップ / 最大化", "Ajustar janela acima / maximizar", "将窗口贴靠到上方 / 最大化", "將視窗貼齊上方 / 最大化", "Розгорнути / вгору");
@@ -406,15 +407,15 @@ fn now_ms() -> u64 {
 }
 
 pub fn file() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("WINRUST_SHORTCUTS") {
+    if let Some(p) = std::env::var_os("YRUST_SHORTCUTS") {
         return Some(p.into());
     }
     let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(crate::launch::program_data_dir()));
-    Some(base.join("WinRust").join("shortcuts.txt"))
+    Some(base.join("YRust").join("shortcuts.txt"))
 }
 
 fn legacy_launcher_file() -> Option<PathBuf> {
-    if std::env::var_os("WINRUST_SHORTCUTS").is_some() {
+    if std::env::var_os("YRUST_SHORTCUTS").is_some() {
         return None;
     }
     std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("launcher-hotkey.txt"))
@@ -498,7 +499,7 @@ pub fn msg() -> u32 {
     static M: AtomicU32 = AtomicU32::new(0);
     match M.load(Relaxed) {
         0 => {
-            let n: Vec<u16> = "WinRustShortcutsChanged\0".encode_utf16().collect();
+            let n: Vec<u16> = "YRustShortcutsChanged\0".encode_utf16().collect();
             let m = unsafe { RegisterWindowMessageW(n.as_ptr()) };
             M.store(m, Relaxed);
             m
@@ -651,7 +652,7 @@ mod tests {
 
     #[test]
     fn write_atomic_handles_bare_and_nested_paths() {
-        let base = std::env::temp_dir().join(format!("winrust-atomic-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("yrust-atomic-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let nested = base.join("sub").join("shortcuts.txt");
         write_atomic(&nested, "search.open = Ctrl+Space\n").unwrap();
@@ -664,10 +665,10 @@ mod tests {
 
     #[test]
     fn migrates_legacy_launcher_hotkey_once() {
-        let base = std::env::temp_dir().join(format!("winrust-hotkey-mig-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("yrust-hotkey-mig-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let shortcuts = base.join("WinRust").join("shortcuts.txt");
+        let shortcuts = base.join("YRust").join("shortcuts.txt");
         let legacy = base.join("launcher-hotkey.txt");
 
         // 1. "off" (with BOM/whitespace/case) migrates to "none" and deletes the legacy file

@@ -1,4 +1,4 @@
-// WinRust installer (plugin-launcher.exe): a small dark Win32 window and a command line that install / remove the plugins.
+// YRust installer (plugin-launcher.exe): a small dark Win32 window and a command line that install / remove the plugins.
 // The plugin exes are embedded (payload.txt, build.rs); a cargo target\release build reads payload\ two levels up in the repository. Needs admin (see app.manifest).
 //   main.rs     the plugin table (PLUGINS) and shared state
 //   install/    what each plugin changes in the system and how it is undone
@@ -6,8 +6,8 @@
 #![windows_subsystem = "windows"]
 #![allow(unsafe_op_in_unsafe_fn)]
 #[macro_use]
-extern crate winrust_common;
-use winrust_common as i18n;
+extern crate yrust_common;
+use yrust_common as i18n;
 mod cli;
 mod install;
 mod notify_ui;
@@ -52,8 +52,8 @@ const BORDER: u32 = rgb(62, 62, 62);
 const TEXT: u32 = rgb(240, 240, 240);
 const DIM: u32 = rgb(160, 160, 160);
 const ACCENT: u32 = rgb(118, 185, 0);
-const GOOD: u32 = winrust_common::style::GOOD;
-const BAD: u32 = winrust_common::style::BAD;
+const GOOD: u32 = yrust_common::style::GOOD;
+const BAD: u32 = yrust_common::style::BAD;
 const WM_DONE: u32 = WM_APP + 1;
 const WM_MOUSELEAVE: u32 = 0x02A3; // not exported by windows-sys under the enabled features
 
@@ -284,7 +284,7 @@ fn main() {
         input.GdiplusVersion = 1;
         GdiplusStartup(&mut token, &input, null_mut());
         let hi = GetModuleHandleW(null());
-        let cls = wide("WinRust");
+        let cls = wide("YRust");
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: cls.as_ptr(), ..zeroed() };
         RegisterClassW(&wc);
         let s = ui::scale();
@@ -293,7 +293,7 @@ fn main() {
         AdjustWindowRect(&mut r, style, 0);
         let title = wide("YRust");
         let hwnd = CreateWindowExW(0, cls.as_ptr(), title.as_ptr(), style | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, null_mut(), null_mut(), hi, null());
-        winrust_common::icons::apply(hwnd, 1);
+        yrust_common::icons::apply(hwnd, 1);
         let h = hwnd as isize;
         thread::spawn(move || {
             if update::look_for_update().is_some() {

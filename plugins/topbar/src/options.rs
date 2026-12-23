@@ -192,7 +192,7 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
 
 /// Launches of the app called `name` (lower case). Shared with the search card, which counts its launches too.
 pub(super) fn uses(name: &str) -> u32 {
-    winrust_common::usage::count(name)
+    yrust_common::usage::count(name)
 }
 
 /// Counts one launch of the shortcut at `path` (by file name, so the same app pinned and in Start counts together).
@@ -203,7 +203,7 @@ pub(super) fn bump(path: &str) {
 /// Counts one launch of the app called `name` (Start search ranks by it).
 pub(super) fn bump_name(name: &str) {
     let name = name.to_lowercase();
-    winrust_common::usage::bump(&name); // on top of what the search card counted since
+    yrust_common::usage::bump(&name); // on top of what the search card counted since
     stamp(&name);
     RECENT_GEN.fetch_add(1, Relaxed); // also when the stamp was too fresh to write: the count changed
 }

@@ -6,9 +6,9 @@ fn main() {
         // the source tree stops existing when another checkout shares the same target directory.
         let dir=std::env::var("CARGO_MANIFEST_DIR").unwrap();
         let out=std::env::var("OUT_DIR").unwrap();
-        let manifest=std::path::Path::new(&out).join("winrust-picker.manifest");
+        let manifest=std::path::Path::new(&out).join("yrust-picker.manifest");
         std::fs::copy(std::path::Path::new(&dir).join("../app.manifest"), &manifest).expect("app.manifest");
-        println!("cargo:rustc-link-arg-bin=winrust-picker=/MANIFEST:EMBED");
-        println!("cargo:rustc-link-arg-bin=winrust-picker=/MANIFESTINPUT:{}", manifest.display());
+        println!("cargo:rustc-link-arg-bin=yrust-picker=/MANIFEST:EMBED");
+        println!("cargo:rustc-link-arg-bin=yrust-picker=/MANIFESTINPUT:{}", manifest.display());
     }
 }

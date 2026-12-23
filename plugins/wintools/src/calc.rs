@@ -1,7 +1,7 @@
 //! Standard, scientific, programmer and unit converter modes, with history and memory.
 use crate::gui::*;
 use std::cell::{Cell, RefCell};
-use winrust_common::t;
+use yrust_common::t;
 
 const FUNCS: [&str; 10] = ["sqrt", "asin", "acos", "atan", "sin", "cos", "tan", "abs", "log", "ln"];
 const WORDS: [&str; 6] = ["exp", "pi", "xor", "and", "or", "e"];

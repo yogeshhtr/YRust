@@ -17,10 +17,10 @@ use windows_sys::Win32::{
     System::Time::{FileTimeToSystemTime, SystemTimeToFileTime},
     UI::Shell::ShellExecuteW,
 };
-use winrust_common::{style::pal, t};
+use yrust_common::{style::pal, t};
 
 fn history() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"WinRust\notifications.tsv"))
+    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"YRust\notifications.tsv"))
 }
 
 /// The file whose presence means "do not disturb".

@@ -7,7 +7,7 @@ use windows_sys::Win32::{
     Foundation::{FILETIME, SYSTEMTIME},
     System::{EventLog::*, Time::*},
 };
-use winrust_common::{t, tf};
+use yrust_common::{t, tf};
 
 const COUNT: usize = 1000; // shortcut: newest 1000 per log, add paging when someone needs older ones
 const LOGS: [&str; 4] = ["System", "Application", "Security", "Setup"]; // first in the list, then every other channel

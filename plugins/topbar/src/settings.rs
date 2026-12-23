@@ -1,10 +1,10 @@
 //! topbar: the bar's settings window (the gear, "Bar settings" in the bar's right-click menu): sections on the left, the
-//! rows of the chosen one on the right, drawn like rust-settings in the WinRust style. Every change applies at once.
+//! rows of the chosen one on the right, drawn like rust-settings in the YRust style. Every change applies at once.
 //! Keys: Up/Down move, Left/Right pick in a row of choices, Enter/Space switch, Tab goes between the two sides, Esc closes.
 use super::*;
 use std::rc::Rc;
 
-const CLASS: &str = "WinRustBarSettings"; // fg_covers() never takes it for a fullscreen app
+const CLASS: &str = "YRustBarSettings"; // fg_covers() never takes it for a fullscreen app
 const SIDE_W: i32 = 220; // the section list, logical px
 const NAV_TOP: i32 = 12;
 const NAV_H: i32 = 40;
@@ -185,7 +185,7 @@ unsafe fn reset_section(h: HWND, s: usize) {
             crate::arrange::LOCK.store(0xFF, Relaxed);
             off!(Opt::NoMenuHints);
         }
-        10 => off!(Opt::Awake),
+        10 => off!(Opt::Awake, Opt::MemSaver, Opt::MemWarn),
         // the Reset section: everything at once, the way its own row does
         _ => {
             i18n::style::reset_all();
@@ -1167,10 +1167,10 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 head(t!("Параметры", "Settings", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tw: "設定", uk: "Параметри")),
                 choice(t!("Win+I открывает", "Win+I opens", ja: "Win+I で開くもの", pt: "Win+I abre", zh: "Win+I 打开", es: "Win+I abre", de: "Win+I öffnet", fr: "Win+I ouvre", tw: "按下 Win+I 時開啟", uk: "Win+I відкриває"),
                     &[(false, t!("Параметры YRust", "YRust Settings", tw: "YRust 設定", uk: "Параметри YRust").to_string()), (true, t!("Параметры Windows", "Windows Settings", ja: "Windows の設定", pt: "Configurações do Windows", zh: "Windows 设置", es: "Configuración de Windows", de: "Windows-Einstellungen", fr: "Paramètres Windows", tw: "Windows 設定", uk: "Параметри Windows").to_string())],
-                    winrust_common::settings::native(), winrust_common::settings::set_native),
+                    yrust_common::settings::native(), yrust_common::settings::set_native),
                 choice(t!("Сочетание Win+D (рабочий стол)", "Show desktop shortcut (Win+D)", ja: "デスクトップの表示ショートカット (Win+D)", pt: "Atalho Mostrar área de trabalho (Win+D)", zh: "显示桌面快捷键 (Win+D)", cs: "Zkratka Zobrazit plochu (Win+D)", es: "Atajo Mostrar escritorio (Win+D)", de: "Tastenkürzel Desktop anzeigen (Win+D)", fr: "Raccourci Afficher le bureau (Win+D)", tr: "Masaüstünü göster kısayolu (Win+D)", tw: "顯示桌面快速鍵 (Win+D)", ko: "바탕 화면 보기 단축키 (Win+D)", uk: "Сполучення Win+D (робочий стіл)"),
                     &[(false, t!("Все мониторы", "All monitors", ja: "すべてのモニター", pt: "Todos os monitores", zh: "所有显示器", cs: "Všechny monitory", es: "Todos los monitores", de: "Alle Monitore", fr: "Tous les écrans", tr: "Tüm monitörler", tw: "所有顯示器", ko: "모든 모니터", uk: "Усі монітори").to_string()), (true, t!("Только основной монитор", "Primary monitor only", ja: "メイン モニターのみ", pt: "Apenas o monitor principal", zh: "仅主显示器", cs: "Jen hlavní monitor", es: "Solo el monitor principal", de: "Nur Hauptmonitor", fr: "Écran principal uniquement", tr: "Yalnızca ana monitör", tw: "僅主要顯示器", ko: "주 모니터만", uk: "Лише основний монітор").to_string())],
-                    winrust_common::desktop::primary_only(), winrust_common::desktop::set_primary_only),
+                    yrust_common::desktop::primary_only(), yrust_common::desktop::set_primary_only),
                 head(t!("Виджеты", "Widgets", ja: "ウィジェット", pt: "Widgets", zh: "小组件", tr: "Araçlar", tw: "小工具", ko: "위젯", uk: "Віджети")),
                 choice(t!("Загрузка процессора", "Processor load", ja: "CPU 使用率", pt: "Uso do processador", zh: "处理器占用", es: "Carga del procesador", de: "Prozessorauslastung", fr: "Charge du processeur", tr: "İşlemci yükü", tw: "處理器使用率", ko: "CPU 사용량", uk: "Завантаження процесора"), &cpu, crate::opt(Opt::CpuWidget), |v| {
                     crate::set_opt(Opt::CpuWidget, v);
@@ -1339,9 +1339,16 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 choice(t!("Не давать засыпать", "Keep awake"),
                     &[(0, t!("Нет", "Off").to_string()), (1, t!("ПК", "The PC").to_string()), (2, t!("ПК и экран", "The PC and the screen").to_string())],
                     crate::opt(Opt::Awake), |v| crate::set_opt(Opt::Awake, v)),
+                head(t!("Память", "Memory")),
+                toggle(t!("Память — активной программе", "Memory goes to the program in use"), crate::opt(Opt::MemSaver) != 0, || {
+                    crate::set_opt(Opt::MemSaver, (crate::opt(Opt::MemSaver) == 0) as u32);
+                }),
+                toggle(t!("Предупреждать о нехватке памяти", "Warn when memory runs low"), crate::opt(Opt::MemWarn) != 0, || {
+                    crate::set_opt(Opt::MemWarn, (crate::opt(Opt::MemWarn) == 0) as u32);
+                }),
                 head(t!("Клавиши (нажмите, чтобы изменить)", "Shortcuts (click to change)")),
             ];
-            v.extend([Action::BarOnTop, Action::BarPlainPaste, Action::BarAwake].map(|a| {
+            v.extend([Action::BarOnTop, Action::BarScratch, Action::BarPlainPaste, Action::BarAwake].map(|a| {
                 Row::new(a.label(), Kind::Action, |_| {
                     let _ = i18n::shortcuts::open_tool(None);
                 })
@@ -1604,7 +1611,7 @@ pub(crate) unsafe fn bar_settings() {
     }
     WIN.set(h);
     frame(h);
-    winrust_common::icons::apply(h, 1);
+    yrust_common::icons::apply(h, 1);
     ShowWindow(h, SW_SHOW);
     SetForegroundWindow(h);
 }
@@ -1755,7 +1762,7 @@ unsafe fn paint(h: HWND) {
     let p = pal();
     let (card, side, line) = (card(), mix(p.bg, p.text, 0.03), mix(p.bg, p.text, 0.1));
     let hover_c = mix(card, p.text, 0.06);
-    let (face, gface) = (wide(ui_face()), wide(winrust_common::style::icon_face()));
+    let (face, gface) = (wide(ui_face()), wide(yrust_common::style::icon_face()));
     let font = |f: &[u16], px: i32, wt: i32| CreateFontW(-sc(px), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
     let (f_body, f_title, f_small, f_head, f_glyph, f_menu) = (font(&face, 14, 400), font(&face, 24, 600), font(&face, 12, 400), font(&face, 13, 600), font(&gface, 15, 400), font(&face, 13, 400));
     let f_gs = font(&gface, 11, 400); // the menu rows' own glyph size (the flyout draws its × and chevrons at 11)
@@ -1769,7 +1776,7 @@ unsafe fn paint(h: HWND) {
     let mut hits = Vec::new();
     ANIM.set(false);
     fill(dc, cr, p.bg, 0);
-    winrust_common::style::backdrop(dc, RECT { left: sc(SIDE_W), ..cr }, SCALE.get());
+    yrust_common::style::backdrop(dc, RECT { left: sc(SIDE_W), ..cr }, SCALE.get());
     fill(dc, RECT { right: sc(SIDE_W), ..cr }, side, 0);
     fill(dc, RECT { left: sc(SIDE_W), right: sc(SIDE_W) + 1, ..cr }, line, 0);
 
@@ -2271,12 +2278,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             HOVER.set(None);
             InvalidateRect(h, null(), 0);
         }
-        winrust_common::touch::WM_GESTURENOTIFY => {
-            winrust_common::touch::allow_vertical_pan(h);
+        yrust_common::touch::WM_GESTURENOTIFY => {
+            yrust_common::touch::allow_vertical_pan(h);
             return DefWindowProcW(h, msg, wp, lp);
         }
-        winrust_common::touch::WM_GESTURE => {
-            if let Some(dy) = winrust_common::touch::vertical_pan_logical(h, lp, crate::sc(96).max(96) as u32) {
+        yrust_common::touch::WM_GESTURE => {
+            if let Some(dy) = yrust_common::touch::vertical_pan_logical(h, lp, crate::sc(96).max(96) as u32) {
                 if dy != 0 {
                     SCROLL.set(SCROLL.get().saturating_add(dy).max(0)); // paint clamps the bottom end
                     HOVER.set(None);
@@ -2335,7 +2342,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             i18n::style::reload(); // the bar's own window procedure may not have run yet
             SetWindowTextW(h, wide(title()).as_ptr());
             frame(h);
-            winrust_common::icons::apply(h, 1);
+            yrust_common::icons::apply(h, 1);
             InvalidateRect(h, null(), 0);
         }
         m if m == i18n::shortcuts::msg() => {

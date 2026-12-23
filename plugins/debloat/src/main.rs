@@ -20,7 +20,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-use winrust_common::{reg, t, tf, tweaks::{bg_regs, ntfs_regs, vbs_regs}};
+use yrust_common::{reg, t, tf, tweaks::{bg_regs, ntfs_regs, vbs_regs}};
 
 // (service, what it is for). A function, not a `const`: `t!` needs the language at run time.
 fn services() -> Vec<(&'static str, &'static str)> {
@@ -105,12 +105,12 @@ const UPD_TASKS: &[&str] = &[
     r"\ZoomUpdateTask",
 ];
 
-const WINGET_TASK: &str = r"\WinRust\Update apps";
+const WINGET_TASK: &str = r"\YRust\Update apps";
 
 const DEF_PROCS: &[&str] = &["cargo.exe", "rustc.exe"];
 
-const HOSTS_BEGIN: &str = "# >>> WinRust DNS block >>>";
-const HOSTS_END: &str = "# <<< WinRust DNS block <<<";
+const HOSTS_BEGIN: &str = "# >>> YRust DNS block >>>";
+const HOSTS_END: &str = "# <<< YRust DNS block <<<";
 
 /// Ad and tracker hosts. No Microsoft domains: Defender reports hosts entries for them as SettingsModifier:Win32/HostsFileHijack.
 const BLOCK: &[&str] = &[
@@ -199,7 +199,7 @@ fn psq(s: &str) -> String {
 
 /// Current start mode as `sc config` spells it. None = service missing, or boot/system driver (never touched).
 fn start_mode(svc: &str) -> Option<&'static str> {
-    winrust_common::svc::start_mode(svc)
+    yrust_common::svc::start_mode(svc)
 }
 
 #[derive(Debug, PartialEq)]
@@ -224,7 +224,7 @@ fn reg_set(key: &str, value: &str, data: u32) -> bool {
 }
 
 fn undo_path(g: Group) -> PathBuf {
-    PathBuf::from(env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into())).join("winrust-debloat").join(g.file())
+    PathBuf::from(env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into())).join("yrust-debloat").join(g.file())
 }
 
 fn hosts_path() -> PathBuf {
@@ -415,8 +415,8 @@ fn apply_services(list: &[(&str, &str)], log: &mut Log) -> Result<u32, String> {
             Some("disabled") => println!("{}", tf!("пропуск {0}: уже отключена", "skip   {0}: already disabled", ja: "スキップ {0}: すでに無効です", pt: "ignorar {0}: já está desativado", zh: "跳过   {0}：已禁用", es: "omite  {0}: ya deshabilitado", de: "überspr. {0}: bereits deaktiviert", fr: "ignoré   {0} : déjà désactivé", tr: "atla   {0}: zaten kapalı", tw: "略過   {0}：已停用", uk: "пропуск {0}: уже вимкнено", svc)),
             Some(mode) => {
                 log.line(&format!("svc|{svc}|{mode}"))?; // log BEFORE changing
-                let ok = winrust_common::svc::set_start(svc, "disabled");
-                winrust_common::svc::stop(svc);
+                let ok = yrust_common::svc::set_start(svc, "disabled");
+                yrust_common::svc::stop(svc);
                 failed += !ok as u32;
                 println!("{}", tf!("{0}  {1}: {2} -> disabled", "{0}  {1}: {2} -> disabled", ja: "{0}  {1}: {2} -> disabled", pt: "{0}  {1}: {2} -> disabled", zh: "{0}  {1}: {2} -> disabled", es: "{0}  {1}: {2} -> deshabilitado", fr: "{0}  {1} : {2} -> désactivé", tr: "{0}  {1}: {2} -> kapalı", tw: "{0}  {1}：{2} -> disabled", uk: "{0}  {1}: {2} -> вимкнено", done(ok), svc, mode));
             }
@@ -476,7 +476,7 @@ fn apply_updaters(log: &mut Log) -> Result<u32, String> {
         // as the signed-in user (winget is a per-user app), elevated so installers do not ask; no window (conhost --headless).
         // Nothing is looked up in folders the user can write (PATH, the WindowsApps alias, their PowerShell modules): a planted
         // winget.cmd there would run as administrator. winget.exe is taken from the installed package itself.
-        let user = env::var(winrust_common::reg::SID_ENV).ok().filter(|s| winrust_common::reg::valid_sid(s)).map_or("([Security.Principal.WindowsIdentity]::GetCurrent().Name)".to_string(), |s| psq(&s));
+        let user = env::var(yrust_common::reg::SID_ENV).ok().filter(|s| yrust_common::reg::valid_sid(s)).map_or("([Security.Principal.WindowsIdentity]::GetCurrent().Name)".to_string(), |s| psq(&s));
         let system32 = format!(r"{}\System32", env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()));
         let upgrade = r"$env:PSModulePath=$PSHOME+'\Modules'; $p=Get-AppxPackage Microsoft.DesktopAppInstaller | Where-Object {$_.PackageFamilyName -eq 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe'} | Select-Object -First 1; & ($p.InstallLocation+'\winget.exe') upgrade --all --silent --accept-source-agreements --accept-package-agreements --disable-interactivity";
         let conhost = psq(&format!(r"{system32}\conhost.exe"));
@@ -487,7 +487,7 @@ fn apply_updaters(log: &mut Log) -> Result<u32, String> {
              $t=New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 12:00; \
              $s=New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable -AllowStartIfOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 2); \
              $p=New-ScheduledTaskPrincipal -UserId {user} -LogonType Interactive -RunLevel Highest; \
-             Register-ScheduledTask -TaskPath '\\WinRust\\' -TaskName 'Update apps' -Action $a -Trigger $t -Settings $s -Principal $p -Force -ErrorAction Stop | Out-Null"
+             Register-ScheduledTask -TaskPath '\\YRust\\' -TaskName 'Update apps' -Action $a -Trigger $t -Settings $s -Principal $p -Force -ErrorAction Stop | Out-Null"
         );
         let ok = ps(&script).0;
         failed += !ok as u32;
@@ -692,7 +692,7 @@ fn restore_entry(entry: UndoEntry<'_>) -> bool {
         return false;
     }
     match entry {
-        UndoEntry::Service { name, mode } => winrust_common::svc::set_start(name, mode),
+        UndoEntry::Service { name, mode } => yrust_common::svc::set_start(name, mode),
         UndoEntry::Registry { key, value, previous: "-" } => delete_saved_value(key, value),
         UndoEntry::Registry { key, value, previous } => {
             previous.parse().is_ok_and(|data| reg_set(key, value, data))
@@ -704,7 +704,7 @@ fn restore_entry(entry: UndoEntry<'_>) -> bool {
             run("schtasks.exe", &["/delete", "/tn", name, "/f"]).0 || task_is_missing(name, ps)
         }
         // Defender was removed from Windows: its cmdlets are gone too, only the registry can still hold the exclusion
-        UndoEntry::DefenderExclusion { kind, value } if !winrust_common::svc::exists("WinDefend") => {
+        UndoEntry::DefenderExclusion { kind, value } if !yrust_common::svc::exists("WinDefend") => {
             let key = if kind == "Path" { "Paths" } else { "Processes" };
             reg::delete_value(&format!(r"HKLM\SOFTWARE\Microsoft\Windows Defender\Exclusions\{key}"), value)
         }
@@ -757,7 +757,7 @@ fn undo(g: Group) -> Result<(), String> {
 }
 
 fn main() {
-    winrust_common::utf8_console();
+    yrust_common::utf8_console();
     let args: Vec<String> = env::args().skip(1).collect();
     let group = match args.iter().find(|a| !a.starts_with("--")) {
         None => Group::Base,
@@ -806,7 +806,7 @@ mod tests {
     #[test]
     fn undo_leaves_journal_intact_until_a_retry_succeeds() {
         let dir = env::temp_dir().join(format!(
-            "winrust-debloat-undo-{}-{}",
+            "yrust-debloat-undo-{}-{}",
             std::process::id(),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos(),
         ));
@@ -896,7 +896,7 @@ mod tests {
         let nt = r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion";
         assert!(matches!(reg_val(nt, "CurrentMajorVersionNumber"), Val::Dword(d) if d >= 10));
         assert_eq!(reg_val(nt, "ProductName"), Val::Other, "REG_SZ is not ours to overwrite");
-        assert_eq!(reg_val(nt, "no-such-value-winrust"), Val::Missing);
+        assert_eq!(reg_val(nt, "no-such-value-yrust"), Val::Missing);
         // the native start mode agrees with what sc.exe (the old way) reports, for every service debloat touches.
         // sc.exe translates the field name (START_TYPE is TIPO_INICIO on a Spanish Windows) but not the value
         // ("2   AUTO_START"), so the line is found by its value: a number, then the mode.
@@ -938,7 +938,7 @@ mod tests {
 
     #[test]
     fn undo_refuses_what_debloat_never_changes() {
-        for ours in ["svc|DiagTrack|auto", r"reg|HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection|AllowTelemetry|-", r"task|\Adobe Acrobat Update Task", r"newtask|\WinRust\Update apps"] {
+        for ours in ["svc|DiagTrack|auto", r"reg|HKLM\SOFTWARE\Policies\Microsoft\Windows\DataCollection|AllowTelemetry|-", r"task|\Adobe Acrobat Update Task", r"newtask|\YRust\Update apps"] {
             assert!(known(&parse_undo_line(ours).unwrap()), "{ours}");
         }
         for planted in ["svc|WinDefend|disabled", r"reg|HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System|EnableLUA|0", r"task|\Microsoft\x", r"newtask|\Microsoft\x"] {
@@ -948,7 +948,7 @@ mod tests {
 
     #[test]
     fn hosts_keeps_bytes_that_are_not_utf8() {
-        let path = env::temp_dir().join(format!("winrust-hosts-{}", std::process::id()));
+        let path = env::temp_dir().join(format!("yrust-hosts-{}", std::process::id()));
         fs::write(&path, b"# \xcf\xf0\r\n").unwrap();
         write_hosts(&path, &read_hosts(&path).unwrap()).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"# \xcf\xf0\r\n");

@@ -26,7 +26,7 @@ use windows_sys::Win32::{
     },
 };
 
-pub const EXTS: [&str; 11] = winrust_common::assoc::PV_EXTS;
+pub const EXTS: [&str; 11] = yrust_common::assoc::PV_EXTS;
 const WM_IMG: u32 = WM_APP + 1; // lparam = Box<(u32, Result<Img, String>)>
 const WM_SCALED: u32 = WM_APP + 2; // lparam = Box<(u32, cache::ScaleKey, Vec<u8>)>
 const TIMER_HQ: usize = 1;
@@ -125,9 +125,9 @@ fn title(hwnd: HWND) {
                 let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 let size = img.as_ref().map_or(String::new(), |i| format!("  {}x{}", i.w, i.h));
                 let zoom = view(a, rc.right as f64, rc.bottom as f64).map_or(String::new(), |(z, _, _)| format!("  {} %", (z * 100.0).round()));
-                format!("{name}  ({}/{}){size}{zoom}  - {}", a.idx + 1, a.files.len(), winrust_common::t!("Просмотр фото", "Photo viewer", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", uk: "Перегляд фото"))
+                format!("{name}  ({}/{}){size}{zoom}  - {}", a.idx + 1, a.files.len(), yrust_common::t!("Просмотр фото", "Photo viewer", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", uk: "Перегляд фото"))
             }
-            _ => winrust_common::t!("Просмотр фото", "Photo viewer", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", uk: "Перегляд фото").into(),
+            _ => yrust_common::t!("Просмотр фото", "Photo viewer", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", uk: "Перегляд фото").into(),
         };
         if t == a.last_title {
             None
@@ -338,7 +338,7 @@ unsafe fn paint(hwnd: HWND) {
                 SetBkMode(mem, TRANSPARENT as _);
                 SetTextColor(mem, 0x93_8e_8e);
                 let mut r = rc;
-                let t = wide(if a.files.is_empty() { winrust_common::t!("Откройте фото этой программой или перетащите его сюда", "Open a picture with this program, or drop one here", ja: "このプログラムで画像を開くか、ここにドロップしてください", pt: "Abra uma imagem com este programa ou solte uma aqui", zh: "用它打开一张图片，或把图片拖到这里", es: "Abre una imagen con este programa o suéltala aquí", de: "Öffnen Sie ein Bild mit diesem Programm oder ziehen Sie eines hierher", fr: "Ouvrez une image avec ce programme ou déposez-la ici", tr: "Bu programla bir resim aç veya buraya sürükle", tw: "使用此程式開啟圖片，或將圖片拖曳至此", uk: "Відкрийте фото цією програмою або перетягніть його сюди") } else { &a.note });
+                let t = wide(if a.files.is_empty() { yrust_common::t!("Откройте фото этой программой или перетащите его сюда", "Open a picture with this program, or drop one here", ja: "このプログラムで画像を開くか、ここにドロップしてください", pt: "Abra uma imagem com este programa ou solte uma aqui", zh: "用它打开一张图片，或把图片拖到这里", es: "Abre una imagen con este programa o suéltala aquí", de: "Öffnen Sie ein Bild mit diesem Programm oder ziehen Sie eines hierher", fr: "Ouvrez une image avec ce programme ou déposez-la ici", tr: "Bu programla bir resim aç veya buraya sürükle", tw: "使用此程式開啟圖片，或將圖片拖曳至此", uk: "Відкрийте фото цією програмою або перетягніть його сюди") } else { &a.note });
                 DrawTextW(mem, t.as_ptr(), -1, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             }
         });
@@ -374,9 +374,9 @@ fn delete_current(hwnd: HWND) {
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
-        if msg == winrust_common::style::msg() {
+        if msg == yrust_common::style::msg() {
             frame::refresh(hwnd);
-            winrust_common::icons::apply(hwnd, 1);
+            yrust_common::icons::apply(hwnd, 1);
             return 0;
         }
         let client = || {
@@ -387,7 +387,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         match msg {
             WM_CREATE => {
                 let dpi = GetDpiForSystem() as i32;
-                let f = CreateFontW(-(18 * dpi / 96), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::sans_face()).as_ptr());
+                let f = CreateFontW(-(18 * dpi / 96), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(yrust_common::style::sans_face()).as_ptr());
                 APP.with_borrow_mut(|a| (a.dpi, a.font) = (dpi, f as isize));
                 DragAcceptFiles(hwnd, 1);
                 0
@@ -426,7 +426,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                             a.immediate_hq = true;
                             (a.img, a.note) = (Some(Arc::new(i)), String::new())
                         }
-                        Err(e) => (a.img, a.note) = (None, winrust_common::tf!("Не удалось открыть это изображение: {}", "Cannot open this picture: {}", ja: "この画像を開けません: {}", pt: "Não foi possível abrir esta imagem: {}", zh: "无法打开这张图片：{}", es: "No se puede abrir esta imagen: {}", de: "Dieses Bild kann nicht geöffnet werden: {}", fr: "Impossible d’ouvrir cette image : {}", tr: "Bu resim açılamadı: {}", tw: "無法開啟此圖片：{}", uk: "Не вдалося відкрити це зображення: {}", e)),
+                        Err(e) => (a.img, a.note) = (None, yrust_common::tf!("Не удалось открыть это изображение: {}", "Cannot open this picture: {}", ja: "この画像を開けません: {}", pt: "Não foi possível abrir esta imagem: {}", zh: "无法打开这张图片：{}", es: "No se puede abrir esta imagen: {}", de: "Dieses Bild kann nicht geöffnet werden: {}", fr: "Impossible d’ouvrir cette image : {}", tr: "Bu resim açılamadı: {}", tw: "無法開啟此圖片：{}", uk: "Не вдалося відкрити це зображення: {}", e)),
                     });
                     InvalidateRect(hwnd, null(), 0);
                     title(hwnd);
@@ -524,12 +524,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 title(hwnd);
                 0
             }
-            m if m == winrust_common::shortcuts::msg() => {
-                winrust_common::shortcuts::reload();
+            m if m == yrust_common::shortcuts::msg() => {
+                yrust_common::shortcuts::reload();
                 0
             }
             WM_KEYDOWN | WM_SYSKEYDOWN => {
-                use winrust_common::shortcuts::{current_mods, snapshot};
+                use yrust_common::shortcuts::{current_mods, snapshot};
                 if let Some(act) = photo_key_action(&snapshot(), wp as u32, current_mods()) {
                     match act {
                         KeyAction::Close => { DestroyWindow(hwnd); }
@@ -581,13 +581,13 @@ fn main() {
     unsafe {
         decode::com_init();
         SetProcessDPIAware();
-        let (inst, class) = (GetModuleHandleW(null()), wide("WinRustPhoto"));
+        let (inst, class) = (GetModuleHandleW(null()), wide("YRustPhoto"));
         let wc = WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: null_mut(), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
         RegisterClassW(&wc);
-        let p = winrust_common::place::centered(1280, 800);
-        let hwnd = CreateWindowExW(0, class.as_ptr(), wide(winrust_common::t!("Просмотр фото", "Photo viewer", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", uk: "Перегляд фото")).as_ptr(), WS_OVERLAPPEDWINDOW, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
+        let p = yrust_common::place::centered(1280, 800);
+        let hwnd = CreateWindowExW(0, class.as_ptr(), wide(yrust_common::t!("Просмотр фото", "Photo viewer", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse de photos", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", uk: "Перегляд фото")).as_ptr(), WS_OVERLAPPEDWINDOW, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
         if hwnd.is_null() { return; }
-        winrust_common::icons::apply(hwnd, 1);
+        yrust_common::icons::apply(hwnd, 1);
         frame::apply(hwnd);
         ShowWindow(hwnd, SW_SHOW);
         if let Some(p) = std::env::args_os().nth(1) {
@@ -605,8 +605,8 @@ fn main() {
 enum KeyAction { Close, Next, Prev, First, Last, Delete, ActualSize, Fit, Rotate(bool) }
 
 /// Maps a key press in PhotoView to its action, keeping navigation alternatives free from other tools' shortcuts.
-fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32) -> Option<KeyAction> {
-    use winrust_common::shortcuts::{ALL, Action, Tool};
+fn photo_key_action(table: &yrust_common::shortcuts::Table, vk: u32, mods: u32) -> Option<KeyAction> {
+    use yrust_common::shortcuts::{ALL, Action, Tool};
     let is = |a: Action| table[a as usize].matches(mods, vk);
     if vk == VK_ESCAPE as u32 && mods == 0 {
         return Some(KeyAction::Close);
@@ -635,7 +635,7 @@ fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32
 #[cfg(test)]
 mod tests {
     use super::*;
-    use winrust_common::shortcuts::{defaults, Action, Shortcut};
+    use yrust_common::shortcuts::{defaults, Action, Shortcut};
 
     #[test]
     fn navigation_alternatives_ignore_other_tools_shortcuts() {
@@ -670,19 +670,19 @@ mod tests {
     fn r_and_shift_r_rotate_and_first_last_are_configurable() {
         let mut t = defaults();
         assert_eq!(photo_key_action(&t, 0x52, 0), Some(KeyAction::Rotate(true)));
-        assert_eq!(photo_key_action(&t, 0x52, winrust_common::shortcuts::MOD_SHIFT), Some(KeyAction::Rotate(false)));
+        assert_eq!(photo_key_action(&t, 0x52, yrust_common::shortcuts::MOD_SHIFT), Some(KeyAction::Rotate(false)));
         assert_eq!(photo_key_action(&t, VK_HOME as u32, 0), Some(KeyAction::First));
         assert_eq!(photo_key_action(&t, VK_END as u32, 0), Some(KeyAction::Last));
 
         t[Action::PhotoRotateCw as usize] = Shortcut::new(0, b'E' as u32);
         t[Action::PhotoRotateCcw as usize] = Shortcut::new(0, b'Q' as u32);
-        t[Action::PhotoFirst as usize] = Shortcut::new(winrust_common::shortcuts::MOD_CONTROL, VK_HOME as u32);
-        t[Action::PhotoLast as usize] = Shortcut::new(winrust_common::shortcuts::MOD_CONTROL, VK_END as u32);
+        t[Action::PhotoFirst as usize] = Shortcut::new(yrust_common::shortcuts::MOD_CONTROL, VK_HOME as u32);
+        t[Action::PhotoLast as usize] = Shortcut::new(yrust_common::shortcuts::MOD_CONTROL, VK_END as u32);
         assert_eq!(photo_key_action(&t, b'E' as u32, 0), Some(KeyAction::Rotate(true)));
         assert_eq!(photo_key_action(&t, b'Q' as u32, 0), Some(KeyAction::Rotate(false)));
         assert_eq!(photo_key_action(&t, 0x52, 0), None);
-        assert_eq!(photo_key_action(&t, VK_HOME as u32, winrust_common::shortcuts::MOD_CONTROL), Some(KeyAction::First));
-        assert_eq!(photo_key_action(&t, VK_END as u32, winrust_common::shortcuts::MOD_CONTROL), Some(KeyAction::Last));
+        assert_eq!(photo_key_action(&t, VK_HOME as u32, yrust_common::shortcuts::MOD_CONTROL), Some(KeyAction::First));
+        assert_eq!(photo_key_action(&t, VK_END as u32, yrust_common::shortcuts::MOD_CONTROL), Some(KeyAction::Last));
     }
 
     #[test]

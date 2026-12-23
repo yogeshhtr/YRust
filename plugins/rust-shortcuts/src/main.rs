@@ -1,10 +1,10 @@
 #![windows_subsystem = "windows"]
 #![allow(unsafe_op_in_unsafe_fn)]
-//! WinRust Shortcuts: one window to view and change the shortcuts of every installed WinRust tool.
-//! Follows the shared WinRust style and language live; changes are written to %APPDATA%\WinRust\shortcuts.txt and
-//! broadcast (`WinRustShortcutsChanged`) so every running tool picks them up without a restart.
+//! YRust Shortcuts: one window to view and change the shortcuts of every installed YRust tool.
+//! Follows the shared YRust style and language live; changes are written to %APPDATA%\YRust\shortcuts.txt and
+//! broadcast (`YRustShortcutsChanged`) so every running tool picks them up without a restart.
 #[macro_use]
-extern crate winrust_common;
+extern crate yrust_common;
 
 mod paint;
 mod state;
@@ -28,9 +28,9 @@ use windows_sys::Win32::{
         WindowsAndMessaging::*,
     },
 };
-use winrust_common::shortcuts::{self as sc, Tool, TOOLS};
+use yrust_common::shortcuts::{self as sc, Tool, TOOLS};
 
-const CLASS: &str = "WinRustShortcuts";
+const CLASS: &str = "YRustShortcuts";
 
 thread_local! { pub(crate) static APP: RefCell<App> = RefCell::new(App::default()); }
 
@@ -116,7 +116,7 @@ fn main() {
             }
             sc::allow_broadcast(hwnd as _);
             ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, null_mut());
-            ChangeWindowMessageFilterEx(hwnd, winrust_common::style::msg(), MSGFLT_ALLOW, null_mut());
+            ChangeWindowMessageFilterEx(hwnd, yrust_common::style::msg(), MSGFLT_ALLOW, null_mut());
             frame(hwnd);
         }
         let mut m: MSG = zeroed();

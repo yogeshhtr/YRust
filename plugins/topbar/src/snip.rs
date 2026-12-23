@@ -19,7 +19,7 @@ fn session_of(pid: u32) -> Option<u32> {
 }
 
 fn matching_process_in_session(session: u32, matches: impl Fn(&str) -> bool) -> bool {
-    winrust_common::proc::list().into_iter().any(|(pid, name)| matches(&name) && session_of(pid) == Some(session))
+    yrust_common::proc::list().into_iter().any(|(pid, name)| matches(&name) && session_of(pid) == Some(session))
 }
 
 /// The low-level keyboard hook must not enumerate processes on a key press.
@@ -180,7 +180,7 @@ mod tests {
         let this_exe = std::env::current_exe().unwrap();
         let name = this_exe.file_name().unwrap().to_string_lossy();
         assert!(matching_process_in_session(this_session, |exe| exe.eq_ignore_ascii_case(&name)));
-        assert!(!matching_process_in_session(this_session, |exe| exe == "definitely-not-a-winrust-test-process.exe"));
+        assert!(!matching_process_in_session(this_session, |exe| exe == "definitely-not-a-yrust-test-process.exe"));
     }
 
     #[test]

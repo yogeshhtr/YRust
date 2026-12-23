@@ -1,4 +1,4 @@
-//! Switching Windows radios (Windows.Devices.Radios), shared by the Quick Settings tiles and WinRust Settings.
+//! Switching Windows radios (Windows.Devices.Radios), shared by the Quick Settings tiles and YRust Settings.
 use windows::Devices::Radios::{Radio, RadioAccessStatus, RadioState};
 
 /// Asks every radio to switch to `state`. Some(true): all of them allowed it; Some(false): at least one refused or failed;

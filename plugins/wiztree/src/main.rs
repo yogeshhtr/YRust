@@ -1,10 +1,10 @@
 #![windows_subsystem = "windows"]
-// wiztree [X:]  Disk usage treemap on the NTFS MFT (the same reader as rs-du, from winrust-common).
+// wiztree [X:]  Disk usage treemap on the NTFS MFT (the same reader as rs-du, from yrust-common).
 // Click a folder: go in. Right click / Backspace: up. Click a file: show it in Explorer. Tab: next drive. F5: rescan. Esc: quit.
 // Needs admin (raw volume); starts itself elevated (UAC) when it is not.
 // shortcuts: one level of the tree at a time, expand Other to see smaller entries; a folder's own index size is not counted (see common/src/mft.rs).
-use winrust_common::{t, tf};
-use winrust_common::mft::*;
+use yrust_common::{t, tf};
+use yrust_common::mft::*;
 use std::{cell::RefCell, collections::HashMap, ptr::{null, null_mut}};
 use windows_sys::Win32::{
     Foundation::*,
@@ -201,7 +201,7 @@ fn rescan(hwnd: HWND, drive: char) {
 
 /// A dark caption on the dark styles (#301).
 unsafe fn title_bar(hwnd: HWND) {
-    let dark = !winrust_common::style::style().light() as i32;
+    let dark = !yrust_common::style::style().light() as i32;
     unsafe { DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE as u32, &dark as *const _ as _, 4) };
 }
 
@@ -223,7 +223,7 @@ unsafe fn paint(hwnd: HWND) {
                 FillRect(mem, r, b);
                 DeleteObject(b as _);
             };
-            let pal = winrust_common::style::pal();
+            let pal = yrust_common::style::pal();
             fill(&rc, pal.bg);
             SelectObject(mem, a.font as _);
             SetBkMode(mem, TRANSPARENT as _);
@@ -274,7 +274,7 @@ unsafe fn paint(hwnd: HWND) {
                     Some((_, OTHER)) => format!("{label}    {}", human(view.rest)),
                     Some((_, id)) => format!("{}    {}", path_of(&t.recs, *id, a.drive).0, human(t.tot[id])),
                     None => {
-                        use winrust_common::shortcuts::{get, Action};
+                        use yrust_common::shortcuts::{get, Action};
                         footer_hint(get(Action::DiskUp), get(Action::DiskNextDrive), get(Action::DiskRefresh))
                     }
                 };
@@ -290,7 +290,7 @@ unsafe fn paint(hwnd: HWND) {
     }
 }
 
-fn footer_hint(up: winrust_common::shortcuts::Shortcut, drive: winrust_common::shortcuts::Shortcut, refresh: winrust_common::shortcuts::Shortcut) -> String {
+fn footer_hint(up: yrust_common::shortcuts::Shortcut, drive: yrust_common::shortcuts::Shortcut, refresh: yrust_common::shortcuts::Shortcut) -> String {
     let mut parts = vec![
         t!("Щелчок: открыть папку / показать файл    Ctrl+щелчок: открыть в проводнике", "Click: open folder / show file    Ctrl+click: reveal in Explorer", ja: "クリック: フォルダーを開く / ファイルを表示    Ctrl+クリック: エクスプローラーで開く", pt: "Clique: abrir pasta / mostrar arquivo    Ctrl+clique: abrir no Explorer", zh: "单击：打开文件夹 / 定位文件    Ctrl+单击：在资源管理器中定位", es: "Clic: abrir carpeta / mostrar archivo    Ctrl+clic: mostrar en el Explorador", fr: "Clic\u{00A0}: ouvrir le dossier / afficher le fichier    Ctrl+clic\u{00A0}: afficher dans l’Explorateur", tw: "點一下：開啟資料夾 / 顯示檔案    Ctrl+點一下：在檔案總管中顯示", uk: "Клік: відкрити теку / показати файл    Ctrl+клік: показати в Провіднику").to_string(),
         if up.is_none() {
@@ -315,17 +315,17 @@ fn up(hwnd: HWND) {
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
-        if msg == winrust_common::style::msg() {
-            winrust_common::style::reload(); // the style changed in the bar's menu
+        if msg == yrust_common::style::msg() {
+            yrust_common::style::reload(); // the style changed in the bar's menu
             title_bar(hwnd);
-            winrust_common::icons::apply(hwnd, 1);
+            yrust_common::icons::apply(hwnd, 1);
             InvalidateRect(hwnd, null(), 0);
             return 0;
         }
         match msg {
             WM_CREATE => {
                 let dpi = GetDpiForSystem() as i32;
-                let f = CreateFontW(-(15 * dpi / 96), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::sans_face()).as_ptr());
+                let f = CreateFontW(-(15 * dpi / 96), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(yrust_common::style::sans_face()).as_ptr());
                 APP.with_borrow_mut(|a| (a.dpi, a.font) = (dpi, f as isize));
                 0
             }
@@ -379,7 +379,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     }
                 });
                 if let Some(p) = act {
-                    winrust_common::reveal(&p);
+                    yrust_common::reveal(&p);
                 }
                 InvalidateRect(hwnd, null(), 0);
                 0
@@ -388,13 +388,13 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 up(hwnd);
                 0
             }
-            m if m == winrust_common::shortcuts::msg() => {
-                winrust_common::shortcuts::reload();
+            m if m == yrust_common::shortcuts::msg() => {
+                yrust_common::shortcuts::reload();
                 InvalidateRect(hwnd, null(), 0);
                 0
             }
             WM_KEYDOWN | WM_SYSKEYDOWN => {
-                use winrust_common::shortcuts::{current_mods, get, Action};
+                use yrust_common::shortcuts::{current_mods, get, Action};
                 let (vk, mods) = (wp as u32, current_mods());
                 let is = |a: Action| get(a).matches(mods, vk);
                 if vk == VK_ESCAPE as u32 && mods == 0 {
@@ -422,7 +422,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
 
 /// The token's elevation type: 3 is the split token Explorer gives, which a UAC request raises. Anything else without admin
 /// rights cannot be raised from here: a standard user (1), or the "basic user" token `runas /trustlevel` derives from an
-/// elevated one (WinRust starts the bar, the search and what they open with it), which still says 2 (full). From that one
+/// elevated one (YRust starts the bar, the search and what they open with it), which still says 2 (full). From that one
 /// a UAC request quietly starts another copy without rights.
 fn elevation() -> i32 {
     use windows_sys::Win32::{Security::{GetTokenInformation, TOKEN_QUERY, TokenElevationType}, System::Threading::{GetCurrentProcess, OpenProcessToken}};
@@ -437,7 +437,7 @@ fn elevation() -> i32 {
     }
 }
 
-/// Explorer is the shell (not WinRust's file manager): it can start a program with its own token.
+/// Explorer is the shell (not YRust's file manager): it can start a program with its own token.
 fn explorer_is_shell() -> bool {
     use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
     unsafe {
@@ -456,7 +456,7 @@ fn explorer_is_shell() -> bool {
 
 /// Explorer starts programs without arguments: the copy it starts finds them here (written a moment before).
 fn note_path() -> Option<std::path::PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|l| std::path::PathBuf::from(l).join(r"WinRust\disk-start.txt"))
+    std::env::var_os("LOCALAPPDATA").map(|l| std::path::PathBuf::from(l).join(r"YRust\disk-start.txt"))
 }
 
 fn take_note() -> Option<Vec<String>> {
@@ -498,13 +498,13 @@ fn main() {
             return;
         }
         SetProcessDPIAware();
-        let (inst, class) = (GetModuleHandleW(null()), wide("WinRustDisk"));
+        let (inst, class) = (GetModuleHandleW(null()), wide("YRustDisk"));
         let wc = WNDCLASSW { style: 0, lpfnWndProc: Some(proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: LoadIconW(inst, 1 as _), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
         RegisterClassW(&wc);
-        let p = winrust_common::place::centered(1280, 800);
+        let p = yrust_common::place::centered(1280, 800);
         let hwnd = CreateWindowExW(0, class.as_ptr(), wide("YRust Disk").as_ptr(), WS_OVERLAPPEDWINDOW | WS_VISIBLE, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
-        winrust_common::shortcuts::allow_broadcast(hwnd); // runs elevated, the settings program does not
-        winrust_common::icons::apply(hwnd, 1);
+        yrust_common::shortcuts::allow_broadcast(hwnd); // runs elevated, the settings program does not
+        yrust_common::icons::apply(hwnd, 1);
         title_bar(hwnd);
         rescan(hwnd, drive);
         let mut m: MSG = std::mem::zeroed();
@@ -581,10 +581,10 @@ mod tests {
 
     #[test]
     fn footer_hint_follows_configured_shortcuts() {
-        use winrust_common::shortcuts::{Action, NONE, Shortcut};
+        use yrust_common::shortcuts::{Action, NONE, Shortcut};
         let def = footer_hint(Action::DiskUp.default(), Action::DiskNextDrive.default(), Action::DiskRefresh.default());
         assert!(def.contains("Backspace") && def.contains("Tab") && def.contains("F5"), "{def}");
-        let custom = footer_hint(Shortcut::new(0, b'U' as u32), NONE, Shortcut::new(winrust_common::shortcuts::MOD_CONTROL, b'R' as u32));
+        let custom = footer_hint(Shortcut::new(0, b'U' as u32), NONE, Shortcut::new(yrust_common::shortcuts::MOD_CONTROL, b'R' as u32));
         assert!(custom.contains("U") && !custom.contains("Tab") && !custom.contains("none") && custom.contains("Ctrl+R"), "{custom}");
         let all_off = footer_hint(NONE, NONE, NONE);
         assert!(!all_off.contains("Backspace") && !all_off.contains("Tab") && !all_off.contains("F5") && !all_off.contains("none"), "{all_off}");

@@ -42,7 +42,7 @@ impl Profile {
     }
 
     unsafe fn icon(self) -> HICON {
-        use winrust_common::reg::{get_dword, get_text};
+        use yrust_common::reg::{get_dword, get_text};
         let key = format!(r"HKLM\SOFTWARE\Microsoft\CTF\TIP\{{{:?}}}\LanguageProfile\0x{:08x}\{{{:?}}}", self.class, self.lang, self.id);
         let Some(path) = get_text(&key, "IconFile") else { return null_mut() };
         // Negative indices denote resource IDs.

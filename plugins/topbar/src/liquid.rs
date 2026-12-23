@@ -97,7 +97,7 @@ unsafe extern "system" fn fade_step(hwnd: HWND, _msg: u32, id: usize, _time: u32
         // Animation effects turned off mid-fade: jump to the final frame instead of
         // freezing on the half-blended one. `mix(.., 256)` writes exactly `e.last`,
         // which the tail below presents once before ending the way.
-        let k = if winrust_common::motion::enabled() { f.k() } else { 256 };
+        let k = if yrust_common::motion::enabled() { f.k() } else { 256 };
         // lying down, or of another size by now (its next paint shows it as it is): the way ends here
         if leans || (f.w, f.h) != (wr.right - wr.left, wr.bottom - wr.top) || e.last.len() != f.from.len() {
             e.fade = None;
@@ -127,11 +127,11 @@ unsafe extern "system" fn fade_step(hwnd: HWND, _msg: u32, id: usize, _time: u32
 /// frame on screen is put into `frame`, to be shown once more); painted again on the way, it is shown as far as the
 /// way is. Returns whether a way is under way.
 unsafe fn fade_frame(hwnd: HWND, frame: &mut [u32], w: i32, h: i32, lean: bool) -> bool {
-    fade_frame_with(hwnd, frame, w, h, lean, winrust_common::motion::enabled())
+    fade_frame_with(hwnd, frame, w, h, lean, yrust_common::motion::enabled())
 }
 
 unsafe fn fade_frame_with(hwnd: HWND, frame: &mut [u32], w: i32, h: i32, lean: bool, animate: bool) -> bool {
-    let look = winrust_common::style::glass_cfg().look;
+    let look = yrust_common::style::glass_cfg().look;
     CACHE.with_borrow_mut(|c| {
         let Some(e) = c.get_mut(&(hwnd as isize)) else { return false };
         if !e.live {
@@ -209,10 +209,10 @@ pub(crate) fn forget(hwnd: HWND) {
     }
 }
 
-/// Timings for tuning: set WINRUST_GLASS_TRACE to a file name and every surface and frame is written there.
+/// Timings for tuning: set YRUST_GLASS_TRACE to a file name and every surface and frame is written there.
 fn trace(what: &str, t0: std::time::Instant, w: i32, h: i32) {
     static F: OnceLock<Option<String>> = OnceLock::new();
-    if let Some(f) = F.get_or_init(|| std::env::var("WINRUST_GLASS_TRACE").ok()) {
+    if let Some(f) = F.get_or_init(|| std::env::var("YRUST_GLASS_TRACE").ok()) {
         use std::io::Write;
         if let Ok(mut o) = std::fs::OpenOptions::new().create(true).append(true).open(f) {
             let _ = writeln!(o, "[{:>7.1}] {what} {w}x{h} {:.1} ms", since_start(), t0.elapsed().as_secs_f32() * 1000.0);
@@ -229,7 +229,7 @@ fn since_start() -> f32 {
 /// A line in the trace (see `trace`).
 pub(crate) fn note(what: &str) {
     static F: OnceLock<Option<String>> = OnceLock::new();
-    if let Some(f) = F.get_or_init(|| std::env::var("WINRUST_GLASS_TRACE").ok()) {
+    if let Some(f) = F.get_or_init(|| std::env::var("YRUST_GLASS_TRACE").ok()) {
         use std::io::Write;
         if let Ok(mut o) = std::fs::OpenOptions::new().create(true).append(true).open(f) {
             let _ = writeln!(o, "[{:>7.1}] {what}", since_start());
@@ -288,7 +288,7 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
         return;
     }
     let frame = std::slice::from_raw_parts_mut(bits, (w * h) as usize);
-    let light = winrust_common::style::mac_light();
+    let light = yrust_common::style::mac_light();
     CACHE.with_borrow_mut(|c| {
         let id = hwnd as isize;
         if c.len() > 12 {
@@ -415,7 +415,7 @@ thread_local! {
 /// The dock lies down (`k` towards 1) or stands up (towards 0), turning on its lower edge. The frame on screen is
 /// shown again leaning that far, without a paint; frames painted meanwhile lean as well. One window at a time.
 pub(crate) unsafe fn tilt(hwnd: HWND, k: f32) {
-    let on = winrust_common::motion::enabled();
+    let on = yrust_common::motion::enabled();
     let again = TILT.with_borrow_mut(|t| {
         let k = k.clamp(0.0, 1.0);
         let changed = if on { t.hwnd == hwnd as isize && (t.k - k).abs() > 0.0005 } else { t.hwnd == hwnd as isize && t.k != k };

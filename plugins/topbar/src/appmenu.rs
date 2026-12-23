@@ -91,7 +91,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
     let (lnk, picon, manager_pin, has_target, program, package, terminal) = pin.and_then(|p| PINS.with_borrow(|pins| {
         let x = pins.get(p)?;
         let package = x.aumid.contains('!').then(|| x.aumid.clone());
-        Some((wstr_of(&x.lnk), x.icon, x.file_manager, !x.target.is_empty(), winrust_common::launch::is_program(&x.target), package, fly::Launcher::terminal_pin(x)))
+        Some((wstr_of(&x.lnk), x.icon, x.file_manager, !x.target.is_empty(), yrust_common::launch::is_program(&x.target), package, fly::Launcher::terminal_pin(x)))
     })).unwrap_or_default();
     let manager = file_manager::replacement().filter(|_| manager_pin || (pin.is_none() && wins.first().is_some_and(|&w| file_manager::window(w, &exe))));
     let launch = if let Some(rx) = &manager { rx.to_string_lossy().into_owned() } else if lnk.is_empty() { exe.clone() } else { lnk.clone() };
@@ -250,7 +250,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
                     if args.trim().is_empty() {
                         open(&wide(target));
                     } else {
-                        winrust_common::launch::executable_cmdline(std::path::Path::new(target), args);
+                        yrust_common::launch::executable_cmdline(std::path::Path::new(target), args);
                     }
                 }
             }

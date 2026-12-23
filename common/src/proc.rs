@@ -188,7 +188,7 @@ pub fn elevated() -> bool {
 
 /// Starts Explorer as the shell with the user's normal token. From an elevated caller (the installer's uninstall, the bar)
 /// that is the session's own token (`launch`): under the old `runas /trustlevel` one Explorer was a shell that never showed
-/// a Store app, so after uninstalling WinRust Start and Settings did not open until a restart.
+/// a Store app, so after uninstalling YRust Start and Settings did not open until a restart.
 pub fn start_shell_explorer() -> std::io::Result<()> {
     // rs-shell's stand-in shell (#242) would keep the shell window and stop Explorer from taking the desktop (#498)
     pids("ShellAppRuntime.exe").into_iter().for_each(kill);

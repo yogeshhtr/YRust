@@ -186,7 +186,7 @@ pub(super) fn calc_size_label() -> &'static str { t!("Вычислить раз�
 
 pub(super) fn calc_all_sizes_label() -> &'static str { t!("Вычислить размеры папок", "Calculate folder sizes", ja: "フォルダーのサイズを計算", pt: "Calcular tamanhos das pastas", zh: "计算文件夹大小", es: "Calcular tamaños de carpetas", de: "Ordnergrößen berechnen", fr: "Calculer la taille des dossiers", tr: "Klasör boyutlarını hesapla", tw: "計算資料夾大小", ko: "폴더 크기 계산", uk: "Обчислити розміри тек") }
 
-/// The short menu for the selection: WinRust's own, so it shows at once. `extra` = the items the long menu has on top,
+/// The short menu for the selection: YRust's own, so it shows at once. `extra` = the items the long menu has on top,
 /// their labels are reused here. Returns `(picked_id, share_entries)` (id 0: none).
 pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], at: Option<POINT>) -> (u32, Vec<share::ShareEntry>) {
     let single = paths.len() == 1;
@@ -379,7 +379,7 @@ fn pins_saved(h: HWND, saved: std::io::Result<()>) {
     if message != 0 { unsafe { PostMessageW(HWND_BROADCAST, message, h as usize, 0); } }
 }
 
-/// The short menu for a row of the left pane: WinRust's own, so it shows at once; the Shell's long menu is one click away.
+/// The short menu for a row of the left pane: YRust's own, so it shows at once; the Shell's long menu is one click away.
 /// Returns the picked id (0: none).
 fn quick_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &str)>, at: POINT) -> u32 {
     let real = path.is_absolute(); // no This PC / Recycle Bin: those have no folder of their own

@@ -183,7 +183,7 @@ pub fn sort_paths(paths: &mut [String], q: &str) {
     paths.sort_by_cached_key(|p| rank_key(p, &full_q, first));
 }
 
-/// One line of `%APPDATA%\WinRust\search-exclude.txt`. `D:\Builds` hides that folder and everything in it, `W:` the whole
+/// One line of `%APPDATA%\YRust\search-exclude.txt`. `D:\Builds` hides that folder and everything in it, `W:` the whole
 /// drive; a line without a drive (`node_modules`, `AppData\Local\Temp`) hides files or folders with that name wherever
 /// they are. Whole names, no wildcards, any case. Empty lines and lines starting with `#` are skipped.
 #[derive(Clone, Debug, PartialEq)]
@@ -231,7 +231,7 @@ pub fn parse_excludes(text: &str) -> Vec<Exclude> {
 }
 
 pub fn exclude_file() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"WinRust\search-exclude.txt"))
+    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"YRust\search-exclude.txt"))
 }
 
 /// The user's exclusions, read on every search: a few lines, and an edit applies at once.
@@ -280,9 +280,9 @@ pub fn ask_excluding(d: char, q: &str, rules: &[Exclude]) -> Option<io::Result<S
     Some(reply.map(|s| s.lines().filter(|l| !hidden(rules, l)).map(|l| format!("{l}\n")).collect()))
 }
 
-/// Results the user pinned from the search card's right-click menu: %APPDATA%\WinRust\search-pins.txt, one path per line.
+/// Results the user pinned from the search card's right-click menu: %APPDATA%\YRust\search-pins.txt, one path per line.
 pub fn pins_file() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"WinRust\search-pins.txt"))
+    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"YRust\search-pins.txt"))
 }
 
 pub fn pins() -> Vec<String> {

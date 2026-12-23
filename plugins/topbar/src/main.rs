@@ -16,9 +16,9 @@ use std::{
     sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed},
 };
 #[macro_use]
-extern crate winrust_common;
-use winrust_common as i18n;
-use winrust_common::style::{Style, card, on_accent, pal, rgb, style, ui_face};
+extern crate yrust_common;
+use yrust_common as i18n;
+use yrust_common::style::{Style, card, on_accent, pal, rgb, style, ui_face};
 mod app_icon; // the app-icon size rule, pure so it can be tested on any host
 mod clip;
 mod rec; // screen recording into an MP4 file
@@ -178,9 +178,9 @@ mod floating_bar_tests {
     }
 }
 
-const GOOD: u32 = winrust_common::style::GOOD;
-const BAD: u32 = winrust_common::style::BAD;
-const WARN: u32 = winrust_common::style::WARN;
+const GOOD: u32 = yrust_common::style::GOOD;
+const BAD: u32 = yrust_common::style::BAD;
+const WARN: u32 = yrust_common::style::WARN;
 const CALLBACK: u32 = WM_APP + 1;
 const WM_MOUSELEAVE: u32 = 0x02A3; // not exported under the enabled features
 const NO_WINDOW: u32 = 0x0800_0000;
@@ -199,7 +199,7 @@ const TAPP: i32 = -1000;
 const SHOWDESK: i32 = -13; // the thin strip right of the clock: show desktop (#87)
 const GEAR: i32 = -12; // the gear at the left end: the bar's settings window
 const TOOLS: i32 = -41; // Win7: the dropdown that holds Search, Task View, Recycle Bin and the gear
-pub(crate) fn winrust_settings() -> Option<PathBuf> {
+pub(crate) fn yrust_settings() -> Option<PathBuf> {
     std::env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join(r"rust-settings\rust-settings.exe")).filter(|p| p.is_file())
 }
 const GEAR_X: (i32, i32) = (6, 36); // its left edge and width, before scaling (sc() is applied where used)
@@ -209,7 +209,7 @@ const POW_H: i32 = -19; // Hibernate button, next to them where the PC can hiber
 const CPU_METER: i32 = -18;
 const KEYB: i32 = -17; // touch keyboard button, in the same pill (#195)
 const DEV_I: i32 = -31; // the connected devices' batteries, at the end of the system pill
-const BELL: i32 = -30; // the macOS style's notification bell, left of the clock (clear of WinRust's own ids, which grow downwards)
+const BELL: i32 = -30; // the macOS style's notification bell, left of the clock (clear of YRust's own ids, which grow downwards)
 // The right group: the language label, then one pill with the wifi, the volume and (on a laptop) the battery with its
 // percentage. layout() adds these up and paint() draws them at the same offsets, so the group is as wide as it draws.
 const SYS_LANG: i32 = 42; // the language label's slot
@@ -300,8 +300,8 @@ struct Cds {
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, NepaliDate, Awake }
-pub(crate) const OPTS: [(Opt, &str); 74] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, NepaliDate, Awake, MemSaver, MemWarn }
+pub(crate) const OPTS: [(Opt, &str); 76] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -376,6 +376,8 @@ pub(crate) const OPTS: [(Opt, &str); 74] = [
     (Opt::ShotHint, "topbar-shot-hint.txt"),
     (Opt::NepaliDate, "topbar-nepali-date.txt"), // the Nepali date by the clock and in the calendar: 0 off, 1 in English letters, 2 in Nepali script
     (Opt::Awake, "topbar-keep-awake.txt"), // 0 off, 1 the PC does not sleep, 2 nor does the screen turn off
+    (Opt::MemSaver, "topbar-memory-saver.txt"), // 1: programs left alone for 5 minutes give up their memory first
+    (Opt::MemWarn, "topbar-memory-warning.txt"), // 1: a tip names the biggest program when memory runs low
 ];
 
 thread_local! {
@@ -679,7 +681,7 @@ unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Option<ToggleP
         VOL_I | BAT_I | DEV_I => fly::toggle_click(fly::Kind::Quick),
         CLOCK | BELL if left => fly::toggle_click(fly::Kind::Cal), // the notifications are under the calendar
         CLOCK => clock_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), CLOCK)), // right click: date and time and notifications (#126)
-        SHOWDESK if left => winrust_common::desktop::toggle(),
+        SHOWDESK if left => yrust_common::desktop::toggle(),
         POW_R | POW_S | POW_H if left => power_click(h),
         POW_R => restart_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), POW_R)),
         KEYB if left => fly::touch_keyboard(),
@@ -691,10 +693,10 @@ unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Option<ToggleP
                 std::thread::spawn(|| unsafe { windows_sys::Win32::UI::Shell::SHEmptyRecycleBinW(null_mut(), null(), 0) });
             });
         }
-        // WinRust Settings, as asked (#852); the bar's own settings are on right-click. Without it: the bar's.
+        // YRust Settings, as asked (#852); the bar's own settings are on right-click. Without it: the bar's.
         TOOLS if left => fly::toggle_click(fly::Kind::Tools),
         TOOLS => {}
-        GEAR => match winrust_settings().map(|exe| i18n::launch::program(&exe.to_string_lossy())) {
+        GEAR => match yrust_settings().map(|exe| i18n::launch::program(&exe.to_string_lossy())) {
             Some(true) => {}
             _ => bar_settings(),
         },
@@ -1012,8 +1014,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             touchpad::input(lp);
             return DefWindowProcW(hwnd, msg, wp, lp);
         }
-        msg if msg == winrust_common::fg::WM_FORCE => {
-            winrust_common::fg::take_foreground(hwnd);
+        msg if msg == yrust_common::fg::WM_FORCE => {
+            yrust_common::fg::take_foreground(hwnd);
             return 0;
         }
         WM_PAINT => paint(hwnd),
@@ -1214,6 +1216,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             note_front();
             argus::poll(hwnd); // an Argus readings strip is taken over, followed, or given back here
             tools::keep_awake();
+            tools::warn_low_memory(hwnd);
             if widgets::poll() {
                 if HOT.get() == CPU_METER && IsWindowVisible(TIPWND.get()) != 0 {
                     show_tip(widgets::cpu_tip(), tip_cx(&bar_layout(hwnd), CPU_METER), false);
@@ -1487,7 +1490,7 @@ fn main() {
         // `topbar --clip [video]`: the clipper of Win+Shift+S without a bar, until it and a recording it started are done
         if std::env::args().any(|a| a == "--clip") {
             SetProcessDPIAware();
-            winrust_common::style::load_private_fonts();
+            yrust_common::style::load_private_fonts();
             let (mut tok, mut inp): (usize, GdiplusStartupInput) = (0, zeroed());
             inp.GdiplusVersion = 1;
             GdiplusStartup(&mut tok, &inp, null_mut());
@@ -1512,7 +1515,7 @@ fn main() {
             SCALE.set(s);
             SCALE_BITS.store(s.to_bits(), Relaxed);
             let catalog = (p == "start").then(|| thread::Builder::new().spawn(fly::load_apps));
-            winrust_common::style::load_private_fonts();
+            yrust_common::style::load_private_fonts();
             let (mut tok, mut inp): (usize, GdiplusStartupInput) = (0, zeroed());
             inp.GdiplusVersion = 1;
             GdiplusStartup(&mut tok, &inp, null_mut());
@@ -1578,7 +1581,7 @@ fn main() {
             return; // already running
         }
         // our Shell_TrayWnd up before Explorer's kept a sign-in Explorer from becoming the shell (no Settings, no Win+I)
-        winrust_common::settings::wait_for_explorer(std::time::Duration::from_secs(45));
+        yrust_common::settings::wait_for_explorer(std::time::Duration::from_secs(45));
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         // Without explorer nobody hides minimized windows: they sit as small caption stubs at the bottom left of the screen.
         // ARW_HIDE moves them off screen (this session only: fWinIni 0 does not touch the saved setting).
@@ -1591,7 +1594,7 @@ fn main() {
         let (mut gtok, mut gin): (usize, GdiplusStartupInput) = (0, zeroed());
         gin.GdiplusVersion = 1;
         GdiplusStartup(&mut gtok, &gin, null_mut()); // anti-aliased shapes; fill() falls back to GDI if this failed
-        winrust_common::style::load_private_fonts(); // Inter for the macOS style, when it ships next to the exe
+        yrust_common::style::load_private_fonts(); // Inter for the macOS style, when it ships next to the exe
         TB_MSG.set(RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()));
         SH_MSG.set(RegisterWindowMessageW(wide("SHELLHOOK").as_ptr()));
         init_dpi_awareness();
@@ -1604,8 +1607,9 @@ fn main() {
         SHOWN.set(std::fs::read_to_string(appdata_file("topbar-tray.txt")).ok().map(|s| s.lines().map(str::to_string).collect()).or_else(windows_promoted));
         load_pins();
         fly::init(GetModuleHandleW(null()));
-        thread::spawn(winrust_common::eco::auto_loop); // efficiency mode for background CPU hogs while the Game profile is on
-        thread::spawn(winrust_common::mem::auto_loop); // standby purge when memory runs short, switched on from the task manager's Speed page
+        thread::spawn(yrust_common::eco::auto_loop); // efficiency mode for background CPU hogs while the Game profile is on
+        thread::spawn(|| yrust_common::eco::saver_loop(|| opt(Opt::MemSaver) != 0)); // Bar settings > Tools
+        thread::spawn(yrust_common::mem::auto_loop); // standby purge when memory runs short, switched on from the task manager's Speed page
         let hi = GetModuleHandleW(null());
         let class = wide("topbar");
         let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: class.as_ptr(), ..zeroed() };
@@ -1817,13 +1821,13 @@ mod tests {
 
         unsafe {
             let original = GetThreadDesktop(GetCurrentThreadId());
-            let desk_name = wide(&format!("WinRustCloseTest-{}", std::process::id()));
+            let desk_name = wide(&format!("YRustCloseTest-{}", std::process::id()));
             let desk = CreateDesktopW(desk_name.as_ptr(), null(), null(), 0, DESKTOP_CREATEWINDOW | DESKTOP_READOBJECTS | DESKTOP_WRITEOBJECTS, null());
             assert!(!desk.is_null());
             assert_ne!(SetThreadDesktop(desk), 0);
             ImmDisableIME(GetCurrentThreadId()); // avoid msctfmonitor!UninitLocalMsCtfMonitor deadlock on teardown
             let hi = GetModuleHandleW(null());
-            let (switcher_class, app_class) = (wide("WinRustTestSwitcher"), wide("WinRustTestCloseApp"));
+            let (switcher_class, app_class) = (wide("YRustTestSwitcher"), wide("YRustTestCloseApp"));
             let classes: [(&[u16], WNDPROC); 2] = [(&switcher_class, Some(sw_proc)), (&app_class, Some(app_proc))];
             for (class, proc) in classes {
                 RegisterClassW(&WNDCLASSW { lpfnWndProc: proc, hInstance: hi, lpszClassName: class.as_ptr(), ..zeroed() });

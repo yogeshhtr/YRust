@@ -9,13 +9,13 @@ fn title() -> &'static str {
 }
 
 pub(crate) fn trial(minutes: u64) -> Result<String, String> {
-    if bar_dir().join("topbar.exe").is_file() || !winrust_common::proc::pids("topbar.exe").is_empty() {
+    if bar_dir().join("topbar.exe").is_file() || !yrust_common::proc::pids("topbar.exe").is_empty() {
         return Err(t!("topbar уже установлен: пробный режим не нужен", "topbar is already installed: no trial needed", ja: "topbar は既にインストール済みです: 試用は不要です", pt: "o topbar já está instalado: não precisa de teste", zh: "topbar 已安装：无需试用", es: "topbar ya está instalado: no hace falta la prueba", de: "topbar ist bereits installiert: Kein Test nötig", fr: "topbar est déjà installé : aucun essai n’est nécessaire", tr: "topbar zaten yüklü: denemeye gerek yok", tw: "topbar 已安裝：無須試用", uk: "topbar уже встановлено: пробний режим не потрібен").into());
     }
     // the folder of with_payload: under Program Files, so a user process cannot swap the exe while it runs
     with_payload(&["topbar.exe"], |d| {
         let bar = d.join("topbar.exe");
-        if !winrust_common::launch::program(&bar.to_string_lossy()) {
+        if !yrust_common::launch::program(&bar.to_string_lossy()) {
             return Err(t!("не удалось запустить topbar", "could not start topbar", ja: "topbar を起動できませんでした", pt: "não foi possível iniciar o topbar", zh: "无法启动 topbar", es: "no se pudo iniciar topbar", de: "topbar konnte nicht gestartet werden", fr: "impossible de démarrer topbar", tr: "topbar başlatılamadı", tw: "無法啟動 topbar", uk: "не вдалося запустити topbar").into());
         }
         log(&format!("trial: {minutes} min"));
@@ -60,7 +60,7 @@ fn wait_for_end(text: &str, minutes: u64) {
         let shown = Instant::now();
         let answer = unsafe { MessageBoxW(null_mut(), wide(body).as_ptr(), wide(title()).as_ptr(), buttons | MB_TOPMOST | MB_SETFOREGROUND) };
         // for #943: what closed the box, and was the bar still there
-        log(&format!("trial: box closed after {} s, answer {answer}, topbar running: {}", shown.elapsed().as_secs(), !winrust_common::proc::pids("topbar.exe").is_empty()));
+        log(&format!("trial: box closed after {} s, answer {answer}, topbar running: {}", shown.elapsed().as_secs(), !yrust_common::proc::pids("topbar.exe").is_empty()));
         answer
     };
     while Instant::now() < until {

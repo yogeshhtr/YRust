@@ -3,7 +3,7 @@
 //! Radio calls wait, so they run in a thread; the flyout reads the cached answer when it repaints.
 use std::sync::atomic::{AtomicBool, AtomicI8, Ordering::Relaxed};
 use windows::Devices::Radios::{Radio, RadioKind, RadioState};
-use winrust_common::radios::switch;
+use yrust_common::radios::switch;
 use windows_sys::{
     Win32::{
         System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
@@ -314,31 +314,31 @@ pub fn night_light_blob(d: &[u8], on: bool) -> Option<Vec<u8>> {
     Some(v)
 }
 
-/// Without Explorer Windows' own night light stops working after sleep (#225): then the tile switches WinRust Settings'
+/// Without Explorer Windows' own night light stops working after sleep (#225): then the tile switches YRust Settings'
 /// filter, the same one as on its Display page.
 fn own_filter() -> Option<std::path::PathBuf> {
     // looked for once: the tile's arrow asks on every pointer move over the panel
     static EXE: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-    let exe = EXE.get_or_init(crate::winrust_settings);
+    let exe = EXE.get_or_init(crate::yrust_settings);
     exe.clone().filter(|_| !super::EXPLORER_UP.load(std::sync::atomic::Ordering::Relaxed))
 }
 
-const NIGHT_KEY: &str = r"HKCU\Software\WinRust\NightLight";
+const NIGHT_KEY: &str = r"HKCU\Software\YRust\NightLight";
 
-/// The filter's strengths, light to strong: the same as WinRust Settings' Display page.
+/// The filter's strengths, light to strong: the same as YRust Settings' Display page.
 pub const NIGHT_STEPS: [u32; 5] = [5500, 4800, 4200, 3600, 2500];
 
-/// Whether the tile can pick a strength: only WinRust Settings' own filter has them, Windows' night light has one.
+/// Whether the tile can pick a strength: only YRust Settings' own filter has them, Windows' night light has one.
 pub fn night_strengths() -> bool {
     own_filter().is_some()
 }
 
 /// The own filter's strength in Kelvin, 0 when it is off.
 pub fn night_kelvin() -> u32 {
-    winrust_common::reg::get_dword(NIGHT_KEY, "Kelvin").unwrap_or(0)
+    yrust_common::reg::get_dword(NIGHT_KEY, "Kelvin").unwrap_or(0)
 }
 
-/// Turns the own filter on at `k` Kelvin, or off with 0; WinRust Settings remembers it as the strength to come back to.
+/// Turns the own filter on at `k` Kelvin, or off with 0; YRust Settings remembers it as the strength to come back to.
 pub fn set_night_kelvin(k: u32) -> bool {
     if k == 0 {
         return set_night_light(false);
@@ -362,12 +362,12 @@ pub fn set_night_light(on: bool) -> bool {
     if !on {
         set_windows_night_light(false); // whichever of the two was on
         // remember the strength in use (Settings writes it too; this covers a strength set before it did)
-        if let Some(k) = winrust_common::reg::get_dword(NIGHT_KEY, "Kelvin").filter(|&k| k > 0) {
-            winrust_common::reg::set_dword(NIGHT_KEY, "LastKelvin", k);
+        if let Some(k) = yrust_common::reg::get_dword(NIGHT_KEY, "Kelvin").filter(|&k| k > 0) {
+            yrust_common::reg::set_dword(NIGHT_KEY, "LastKelvin", k);
         }
     }
     // back on at the strength chosen last, not a fixed light one; 4800 K the first time
-    let k = if on { winrust_common::reg::get_dword(NIGHT_KEY, "LastKelvin").filter(|&k| k > 0).unwrap_or(4800) } else { 0 };
+    let k = if on { yrust_common::reg::get_dword(NIGHT_KEY, "LastKelvin").filter(|&k| k > 0).unwrap_or(4800) } else { 0 };
     std::process::Command::new(exe).args(["--nightset", &k.to_string()]).status().is_ok()
 }
 
@@ -610,7 +610,7 @@ fn close_mullvad(cli: &std::path::Path) {
         }
     }
     if let Some(w) = mullvad_window() {
-        winrust_common::proc::kill_exe(&w);
+        yrust_common::proc::kill_exe(&w);
     }
     if running(MULLVAD_DAEMON) {
         quiet(&system32("net.exe"), &["stop", MULLVAD_SERVICE]); // returns once it has stopped

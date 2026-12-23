@@ -1,8 +1,8 @@
-//! Personalization: the WinRust look (a gallery of styles, own colours, the bar) over the files in %ProgramData%\WinRust
-//! that every WinRust program reads. The bar creates most of them elevated; it lets users write them (topbar/src/shared.rs),
+//! Personalization: the YRust look (a gallery of styles, own colours, the bar) over the files in %ProgramData%\YRust
+//! that every YRust program reads. The bar creates most of them elevated; it lets users write them (topbar/src/shared.rs),
 //! an older bar does not, and then a change is refused with a note.
 use super::*;
-use winrust_common::style::{self as st, ALL, AUTOHIDES, ICON_SIZES, OPACITIES, PALS, SIDES};
+use yrust_common::style::{self as st, ALL, AUTOHIDES, ICON_SIZES, OPACITIES, PALS, SIDES};
 
 /// The gallery: GALLERY_COLS cards a line, each line two rows tall.
 pub(super) const GALLERY_COLS: usize = 4;
@@ -62,7 +62,7 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             t!("A: стекло", "A: glass", ja: "A: ガラス", pt: "A: vidro", zh: "A：玻璃", es: "A: cristal", de: "A: Glas", fr: "A : verre", tr: "A: cam", tw: "A：玻璃", ko: "A: 유리", uk: "A: скло").into(),
             t!("B: плитки", "B: tiles", ja: "B: タイル", pt: "B: blocos", zh: "B：磁贴", es: "B: mosaicos", de: "B: Kacheln", fr: "B : tuiles", tr: "B: karolar", tw: "B：磚", ko: "B: 타일", uk: "B: плитки").into(),
             t!("C: грани", "C: bevel", ja: "C: 面取り", pt: "C: chanfro", zh: "C：斜角", es: "C: bisel", de: "C: Fase", fr: "C : biseau", tr: "C: pah", tw: "C：斜角", ko: "C: 베벨", uk: "C: грані").into(),
-        ], Some(winrust_common::icons::variant() as usize)),
+        ], Some(yrust_common::icons::variant() as usize)),
         _ => (vec![t!("Вместе с программами", "With the apps", ja: "アプリと一緒", pt: "Com os aplicativos", zh: "与应用在一起", es: "Con las apps", de: "Bei den Apps", fr: "Avec les applications", tr: "Uygulamalarla", tw: "與應用程式一起", ko: "앱과 함께", uk: "Разом із програмами").into(), t!("В самом углу", "In the corner", ja: "隅に配置", pt: "No canto", zh: "放在角落", es: "En la esquina", de: "In der Ecke", fr: "Dans le coin", tr: "Köşede", tw: "放在角落", ko: "모서리", uk: "У самому кутку").into()], Some(st::start_left() as usize)),
     }
 }
@@ -76,7 +76,7 @@ pub(super) fn choose(id: u8, i: usize) {
         4 => OPACITIES.get(i).copied().map_or(Ok(()), st::try_set_bar_opacity),
         5 => st::try_set_align_left(i == 1),
         6 => st::try_set_start_left(i == 1),
-        7 => winrust_common::icons::try_set_variant(i as u8),
+        7 => yrust_common::icons::try_set_variant(i as u8),
         _ => return,
     };
     if res.is_err() {

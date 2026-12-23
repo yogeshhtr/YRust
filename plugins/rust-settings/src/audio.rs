@@ -2,8 +2,8 @@
 //! default one, and the volume of every app that plays sound. Every call asks for the default device again, so a device change
 //! in Windows is followed. All calls come from the UI thread, which initializes COM in `init`.
 use std::ptr::null;
-pub use winrust_common::audio::{default_name, devices, set_default};
-use winrust_common::audio::default_device;
+pub use yrust_common::audio::{default_name, devices, set_default};
+use yrust_common::audio::default_device;
 use windows::{
     Win32::{
         Media::Audio::{Endpoints::IAudioEndpointVolume, IAudioSessionControl2, IAudioSessionManager2, ISimpleAudioVolume},

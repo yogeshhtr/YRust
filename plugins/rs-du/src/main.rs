@@ -3,9 +3,9 @@
 // rs-du [X:] --clean [--apply [--all|--safe]]   list (or delete: default = green+yellow, --all = everything, --safe = green only)
 // rs-du [X:] --restore | --purge   bring quarantined files back | empty the quarantine now (it also empties itself after 30 days)
 #[macro_use]
-extern crate winrust_common;
+extern crate yrust_common;
 mod clean;
-use winrust_common::mft::*;
+use yrust_common::mft::*;
 // Reads the NTFS MFT (see mft.rs), sums sizes up the parent chain, prints the biggest folders and files. Needs admin (raw volume handle).
 // shortcuts: attribute lists / extension records are ignored (very fragmented files are undercounted),
 // folder index sizes are not counted; upgrade if numbers drift from Explorer.
@@ -50,7 +50,7 @@ fn scan_args<'a>(args: impl IntoIterator<Item = &'a str>) -> Option<(char, usize
 }
 
 fn main() {
-    winrust_common::utf8_console();
+    yrust_common::utf8_console();
     let a: Vec<String> = env::args().skip(1).collect();
     let flag = |f: &str| a.iter().any(|x| x == f);
     let Some((drive, top, depth)) = scan_args(a.iter().map(String::as_str)) else {

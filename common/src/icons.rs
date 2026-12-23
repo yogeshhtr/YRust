@@ -1,4 +1,4 @@
-//! Window icons that follow the style and the chosen variant (A, B, C; %ProgramData%\WinRust\icons.txt). Each program
+//! Window icons that follow the style and the chosen variant (A, B, C; %ProgramData%\YRust\icons.txt). Each program
 //! carries them as resources `id * 100 + variant * 10 + look`, drawn by scripts/make-icons.mjs; `id` is its plain icon's.
 use crate::style::{Style, style};
 use std::path::PathBuf;

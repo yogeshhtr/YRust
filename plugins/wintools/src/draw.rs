@@ -2,7 +2,7 @@
 use crate::gui::*;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::{Graphics::Gdi::*, System::LibraryLoader::GetModuleHandleW};
-use winrust_common::style::pal;
+use yrust_common::style::pal;
 
 /// On Windows 10 and 11; Segoe Fluent Icons has the same code points.
 pub const ICONS: &str = "Segoe MDL2 Assets";
@@ -47,7 +47,7 @@ pub fn text(dc: HDC, s: &str, r: RECT, colour: u32, f: &Font, format: u32) {
     unsafe {
         let old = SelectObject(dc, f.0);
         SetBkMode(dc, TRANSPARENT as i32);
-        winrust_common::dwrite::draw_text(dc, s, r, colour, format | DT_NOPREFIX);
+        yrust_common::dwrite::draw_text(dc, s, r, colour, format | DT_NOPREFIX);
         SelectObject(dc, old);
     }
 }
@@ -56,7 +56,7 @@ pub fn text(dc: HDC, s: &str, r: RECT, colour: u32, f: &Font, format: u32) {
 pub fn height(dc: HDC, s: &str, width: i32, f: &Font, format: u32) -> i32 {
     unsafe {
         let old = SelectObject(dc, f.0);
-        let (_, h) = winrust_common::dwrite::measure_text(dc, s, width, format | DT_NOPREFIX);
+        let (_, h) = yrust_common::dwrite::measure_text(dc, s, width, format | DT_NOPREFIX);
         SelectObject(dc, old);
         h
     }
@@ -65,7 +65,7 @@ pub fn height(dc: HDC, s: &str, width: i32, f: &Font, format: u32) -> i32 {
 pub fn width(dc: HDC, s: &str, f: &Font) -> i32 {
     unsafe {
         let old = SelectObject(dc, f.0);
-        let (w, _) = winrust_common::dwrite::measure_text(dc, s, 0, DT_SINGLELINE | DT_NOPREFIX);
+        let (w, _) = yrust_common::dwrite::measure_text(dc, s, 0, DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(dc, old);
         w
     }

@@ -317,7 +317,7 @@ pub(super) fn refresh_status() {
         thread_local!(static SHELL: Cell<usize> = const { Cell::new(usize::MAX) });
         let shell = GetShellWindow() as usize;
         if SHELL.replace(shell) != shell {
-            SHELL_EXPLORER.store(winrust_common::settings::explorer_shell(), Relaxed);
+            SHELL_EXPLORER.store(yrust_common::settings::explorer_shell(), Relaxed);
         }
         if EXPLORER_UP.swap(up, Relaxed) && !up {
             place(BAR.load(Relaxed) as HWND); // Explorer (started for Settings) is gone and took the reserved strip with it
@@ -389,7 +389,7 @@ pub(crate) fn compute_widths(avail: i32, gap: i32, compact_n: i32, labeled_n: i3
 /// With Windows' animation effects off it sits at the target at once.
 pub(super) fn slide_x(key: &Option<DragButton>, target: i32) -> i32 {
     let Some(key) = key else { return target };
-    if !winrust_common::motion::enabled() {
+    if !yrust_common::motion::enabled() {
         SLIDE.with_borrow_mut(|v| {
             if let Some(i) = v.iter().position(|(k, _)| k == key) {
                 v[i].1 = target as f32;

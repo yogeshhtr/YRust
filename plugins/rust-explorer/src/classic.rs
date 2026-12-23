@@ -24,7 +24,7 @@ const GIVE_UP: Duration = Duration::from_secs(5);
 /// Starts watching (the desktop process, on its UI thread: the hook calls back through its message loop). Only when
 /// the file manager stands in for Explorer (ReplaceExplorer): next to Explorer its windows are left alone.
 pub fn start(owner: HWND) {
-    if winrust_common::replacement_file_manager().is_none() {
+    if yrust_common::replacement_file_manager().is_none() {
         return;
     }
     OWNER.store(owner as isize, Relaxed);

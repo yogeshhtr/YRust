@@ -119,7 +119,7 @@ pub(super) unsafe fn bolt(dc: HDC, r: RECT) {
 }
 
 pub(super) unsafe fn text(dc: HDC, s: &str, r: RECT, c: u32, flags: u32) {
-    winrust_common::dwrite::draw_text(dc, s, r, c, flags | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+    yrust_common::dwrite::draw_text(dc, s, r, c, flags | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 }
 
 pub(super) unsafe fn icon_of(h: HWND) -> HICON {
@@ -441,7 +441,7 @@ pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
             fill(dc, RECT { left: 0, top: y, right: cr.right, bottom: y + 1 }, mix(lit, pal().bg, (y as f32 / sc(18) as f32).min(1.0)), 0);
         }
     }
-    winrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);
+    yrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);
     if vert() {
         // the hairline faces the windows
         let x = if i18n::style::side() == i18n::style::Side::Left { cr.right - 1 } else { 0 };
@@ -506,7 +506,7 @@ pub(super) unsafe fn bar_fonts() -> [HFONT; 4] {
     let pct = match opt(Opt::FontPct) { 0 => 100, p => p as i32 }; // text only (#240)
     // the Oxid dock sizes its text and its symbols from its own height; the other styles: fixed text, symbols by the setting
     let (kt, kg) = if mac_dock() { mac::side() } else { (1.0, icon_size as f32 / 100.0) };
-    let key = bar_fonts_key(SCALE.get(), ui_face(), winrust_common::style::icon_face(), icon_size) ^ pct as u64 ^ key_of((kt.to_bits(), kg.to_bits()));
+    let key = bar_fonts_key(SCALE.get(), ui_face(), yrust_common::style::icon_face(), icon_size) ^ pct as u64 ^ key_of((kt.to_bits(), kg.to_bits()));
     let [recent, older] = FONTS.get();
     if recent.1 == key {
         return recent.0;
@@ -518,7 +518,7 @@ pub(super) unsafe fn bar_fonts() -> [HFONT; 4] {
     older.0.iter().filter(|f| !f.is_null()).for_each(|&f| {
         DeleteObject(f);
     });
-    let (face, gface) = (wide(ui_face()), wide(winrust_common::style::icon_face()));
+    let (face, gface) = (wide(ui_face()), wide(yrust_common::style::icon_face()));
     let font = |f: &[u16], px: f32, wt: i32| CreateFontW(-((px * SCALE.get()).round() as i32).max(1), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
     let (txt, small) = ((13 * pct / 100) as f32 * kt, (12 * pct / 100) as f32 * kt);
     let fonts = [font(&face, txt, 400), font(&face, small, 400), font(&gface, (16.0 * kg).round(), 400), font(&face, txt, 600)];
@@ -686,7 +686,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         BitBlt(dc, 0, 0, cr.right, h, bg_layer(wdc, cr), 0, 0, SRCCOPY);
         background(bits, cr.right, h)
     };
-    let _pm = winrust_common::dwrite::premultiplied_scope(!style().glass() && alpha < 255);
+    let _pm = yrust_common::dwrite::premultiplied_scope(!style().glass() && alpha < 255);
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_txt, f_small, f_glyph, f_bold] = bar_fonts();
     let of = SelectObject(dc, f_txt);

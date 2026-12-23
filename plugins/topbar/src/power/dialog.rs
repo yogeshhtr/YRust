@@ -1,4 +1,4 @@
-//! A modal Win32 dialog with native keyboard navigation and WinRust-painted buttons.
+//! A modal Win32 dialog with native keyboard navigation and YRust-painted buttons.
 use super::*;
 use windows_sys::Win32::UI::{
     Controls::{DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED},

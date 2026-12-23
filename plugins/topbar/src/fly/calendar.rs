@@ -23,8 +23,8 @@ pub(super) fn month_name(m: i32) -> &'static str {
 
 /// The calendar header: "Сентябрь 2026", "2026年9月".
 pub(super) fn month_title(y: i32, m: i32) -> String {
-    match winrust_common::lang!() {
-        winrust_common::Lang::Ja | winrust_common::Lang::Zh | winrust_common::Lang::ZhTw => format!("{y}年{m}月"),
+    match yrust_common::lang!() {
+        yrust_common::Lang::Ja | yrust_common::Lang::Zh | yrust_common::Lang::ZhTw => format!("{y}年{m}月"),
         _ => format!("{} {y}", month_name(m)),
     }
 }

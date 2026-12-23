@@ -180,7 +180,7 @@ pub fn mark_autostart_done() {
     }
 }
 
-/// After WinRust's shell parts are gone: makes sure Explorer is the shell with its taskbar. An explorer.exe started while
+/// After YRust's shell parts are gone: makes sure Explorer is the shell with its taskbar. An explorer.exe started while
 /// our desktop (a Progman window) was up stays a plain folder host, and the user was left with no taskbar (#324).
 pub fn ensure_explorer_shell() {
     let up = || explorer_shell() && explorer_tray();
@@ -219,7 +219,7 @@ fn should_wait_for_explorer(explorer_up: bool, replace_explorer: bool, native_de
     !explorer_up && (!replace_explorer || native_desktop) && explorer_configured
 }
 
-/// At sign-in Explorer and WinRust start together, and Explorer becomes the shell only if no other desktop (Progman) or
+/// At sign-in Explorer and YRust start together, and Explorer becomes the shell only if no other desktop (Progman) or
 /// taskbar (Shell_TrayWnd) is there yet: with the bar or the rust-explorer desktop up first, the session had no shell
 /// Explorer at all, and so no Settings or Game Bar (COM activation fails with 0x80040900). While Explorer is meant to stay
 /// the shell (`ReplaceExplorer` off, or `NativeDesktop = 1` overriding replacement), our windows wait for it. Returns at
@@ -251,7 +251,7 @@ fn has_desktop(p: u32) -> bool {
     proc::cmdline(p).is_some_and(|c| c.contains("--desktop"))
 }
 
-const LENT: &str = "Local\\WinRust-ExplorerLent";
+const LENT: &str = "Local\\YRust-ExplorerLent";
 
 /// True while a Settings page holds Explorer as the shell (rs-shell must not raise our desktop then: a desktop raised under it
 /// leaves Settings cloaked, and Explorer stays forever waiting for a window that never shows). A named object, set before our
@@ -371,10 +371,10 @@ pub(crate) fn own_exe() -> Option<std::path::PathBuf> {
     exe.is_file().then_some(exe)
 }
 
-/// `%APPDATA%\winrust-settings-native.txt`: when it exists, Win+I and every `ms-settings:` address open Windows' own
+/// `%APPDATA%\yrust-settings-native.txt`: when it exists, Win+I and every `ms-settings:` address open Windows' own
 /// Settings instead of rust-settings (the bar's "Win+I opens" choice).
 fn native_marker() -> Option<std::path::PathBuf> {
-    std::env::var_os("APPDATA").map(|a| std::path::PathBuf::from(a).join("winrust-settings-native.txt"))
+    std::env::var_os("APPDATA").map(|a| std::path::PathBuf::from(a).join("yrust-settings-native.txt"))
 }
 
 /// True when Windows' own Settings is chosen over rust-settings.
@@ -461,8 +461,8 @@ mod tests {
 
     #[test]
     fn default_apps_page_escapes_the_registered_name() {
-        assert_eq!(super::default_apps_uri("WinRust Notepad"), "ms-settings:defaultapps?registeredAppMachine=WinRust%20Notepad");
-        assert_eq!(super::default_apps_uri("WinRust-1.0_x~"), "ms-settings:defaultapps?registeredAppMachine=WinRust-1.0_x~");
+        assert_eq!(super::default_apps_uri("YRust Notepad"), "ms-settings:defaultapps?registeredAppMachine=YRust%20Notepad");
+        assert_eq!(super::default_apps_uri("YRust-1.0_x~"), "ms-settings:defaultapps?registeredAppMachine=YRust-1.0_x~");
         assert_eq!(super::default_apps_uri("Блокнот"), "ms-settings:defaultapps?registeredAppMachine=%D0%91%D0%BB%D0%BE%D0%BA%D0%BD%D0%BE%D1%82");
         assert_eq!(super::default_apps_uri("A&B=C"), "ms-settings:defaultapps?registeredAppMachine=A%26B%3DC");
     }

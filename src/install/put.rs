@@ -1,6 +1,6 @@
 //! Copies an unpacked plugin exe into place. Also a test target (std and the t!/tf! texts only).
 use std::{fs, path::Path, thread, time::Duration};
-use winrust_common::tf;
+use yrust_common::tf;
 
 /// The unpacked exe is still there. An antivirus may delete it between unpacking and copying; the copy would then fail
 /// with "cannot find the file" next to the destination's name, as if the installed program were missing.
@@ -32,7 +32,7 @@ mod tests {
     use std::path::PathBuf;
 
     fn dir(n: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("winrust-put-{n}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("yrust-put-{n}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d

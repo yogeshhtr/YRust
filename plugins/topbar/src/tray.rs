@@ -61,7 +61,7 @@ pub(super) unsafe fn explorer_gone(bar: HWND) {
     }
     DestroyWindow(host); // and its TrayNotifyWnd child
     NOTIFY.set(null_mut());
-    if !winrust_common::settings::explorer_comes() {
+    if !yrust_common::settings::explorer_comes() {
         create_host();
         announce();
         return;
@@ -78,7 +78,7 @@ pub(super) unsafe fn host_back(bar: HWND) {
         return;
     }
     let (due, was) = HOST_WAIT.get();
-    let ready = winrust_common::settings::explorer_ready();
+    let ready = yrust_common::settings::explorer_ready();
     HOST_WAIT.set((due, ready));
     if !(ready && was) && now_ms() < due {
         return;
@@ -697,10 +697,10 @@ pub(crate) fn drag_shown(key: &str, target: &str) {
 /// the bar starts from it until the user makes choices of their own here. Exe names, lowercase, as `TIcon::key`.
 /// Windows 10 has only the global "Always show all icons", which `style::tray_all` follows.
 pub(crate) fn windows_promoted() -> Option<Vec<String>> {
-    if !winrust_common::win11() {
+    if !yrust_common::win11() {
         return None;
     }
-    use winrust_common::reg;
+    use yrust_common::reg;
     const KEY: &str = r"HKCU\Control Panel\NotifyIconSettings";
     let shown: Vec<String> = reg::subkeys(KEY)
         .into_iter()
@@ -908,7 +908,7 @@ mod tests {
 
     #[test]
     fn dropping_a_hidden_icon_moves_it_without_clicking_or_changing_visibility() {
-        let path = std::env::temp_dir().join(format!("WinRust-overflow-test-{}.txt", std::process::id()));
+        let path = std::env::temp_dir().join(format!("YRust-overflow-test-{}.txt", std::process::id()));
         std::fs::write(&path, "offline").unwrap();
         let prior = OVER_ORDER.replace(OverflowOrder::read(path.clone()));
         let prior_all = TEST_SHOW_ALL.replace(Some(false));

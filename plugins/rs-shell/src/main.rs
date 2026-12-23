@@ -6,14 +6,14 @@
 // rs-shell --overlay    run NEXT TO explorer.exe (it stays the shell): topbar + desktop + keep the bar alive. Started at logon by the "rs-overlay" scheduled task (HKCU Run as the fallback).
 // Put it next to topbar.exe. Recovery from a black screen: Ctrl+Alt+Del -> Task Manager -> run explorer.exe,
 // then `rs-shell --disable`; or sign in as another admin and run `reg delete` on the key printed by --enable.
-// Also: starts `rust-explorer.exe --desktop` (desktop icons), Win+D = show desktop / bring the windows back (winrust-common),
+// Also: starts `rust-explorer.exe --desktop` (desktop icons), Win+D = show desktop / bring the windows back (yrust-common),
 // Win+E = file manager (rust-explorer.exe if next to us). Put rust-explorer.exe next to rs-shell.exe.
 // shortcuts: Win+D only minimizes ordinary top-level windows (no per-monitor / virtual-desktop logic),
-// Run .exe entries are started directly via winrust_common::launch::new_instance (CreateProcessW / ShellExecuteW; Task Manager's disabled list in StartupApproved is honoured; no
+// Run .exe entries are started directly via yrust_common::launch::new_instance (CreateProcessW / ShellExecuteW; Task Manager's disabled list in StartupApproved is honoured; no
 // RunOnce, no startup-delay rules), topbar's "open" still shells out to explorer.exe for /select; upgrade when those matter.
 use std::{os::windows::process::CommandExt, path::PathBuf, process::Command, ptr, thread, time::{Duration, Instant}};
 use windows_sys::{core::BOOL, Win32::{Foundation::{HWND, LPARAM, RECT}, UI::{Input::KeyboardAndMouse::{MOD_NOREPEAT, RegisterHotKey}, WindowsAndMessaging::*}}};
-use winrust_common::{reg, startup};
+use yrust_common::{reg, startup};
 
 const WINLOGON: &str = r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
 const NO_WINDOW: u32 = 0x0800_0000;
@@ -33,11 +33,11 @@ fn reg(args: &[&str]) -> Option<String> {
 
 type Values = [(String, u32, Vec<u8>)];
 
-/// The command of the rust-settings colour filter's Run entry ("WinRustNightLight"), when the filter is on and the entry is
+/// The command of the rust-settings colour filter's Run entry ("YRustNightLight"), when the filter is on and the entry is
 /// not turned off in Task Manager.
 fn night_light_cmd(run: &Values, approved: &Values) -> Option<String> {
     let off = startup::parse_disabled(approved);
-    startup::parse_run_values(run).into_iter().find(|(n, _)| n.eq_ignore_ascii_case("WinRustNightLight") && !off.contains(&n.to_lowercase())).map(|(_, c)| c)
+    startup::parse_run_values(run).into_iter().find(|(n, _)| n.eq_ignore_ascii_case("YRustNightLight") && !off.contains(&n.to_lowercase())).map(|(_, c)| c)
 }
 
 /// The colour filter came up some 30 s after sign-in, with the rest of the Run keys once the bar and the desktop are up (or
@@ -203,7 +203,7 @@ unsafe extern "system" fn park(h: HWND, _: LPARAM) -> BOOL {
 /// Shell mode only: without explorer's transcoder the system desktop paints only BMP. Next to Explorer (`--overlay`) the
 /// system wallpaper is never touched: Explorer shows the original itself.
 fn set_wallpaper() {
-    let Some(path) = winrust_common::wallpaper::bmp(false) else { return };
+    let Some(path) = yrust_common::wallpaper::bmp(false) else { return };
     unsafe { SystemParametersInfoW(0x14, 0, wide(&path.to_string_lossy()).as_ptr() as _, 0) }; // SPI_SETDESKWALLPAPER
 }
 
@@ -252,12 +252,12 @@ fn run_shell() {
 /// configurable ones (rust-shortcuts) and follow a change at once. Never returns.
 fn hotkey_loop() {
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
-    use winrust_common::shortcuts::{self as sc, Action};
+    use yrust_common::shortcuts::{self as sc, Action};
     use windows_sys::Win32::{Foundation::{LPARAM, WPARAM, HWND as H}, System::LibraryLoader::GetModuleHandleW, UI::Input::KeyboardAndMouse::UnregisterHotKey};
     static LAST: [AtomicU32; 2] = [const { AtomicU32::new(u32::MAX) }; 2];
     unsafe extern "system" fn proc(h: H, m: u32, w: WPARAM, l: LPARAM) -> isize {
-        if m == winrust_common::shortcuts::msg() || m == WM_TIMER {
-            winrust_common::shortcuts::reload();
+        if m == yrust_common::shortcuts::msg() || m == WM_TIMER {
+            yrust_common::shortcuts::reload();
             unsafe { sync(h) };
             return 0;
         }
@@ -282,13 +282,13 @@ fn hotkey_loop() {
         let cls: Vec<u16> = "rs_shell_msg\0".encode_utf16().collect();
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi, lpszClassName: cls.as_ptr(), ..std::mem::zeroed() });
         let win = CreateWindowExW(WS_EX_TOOLWINDOW, cls.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 0, 0, ptr::null_mut(), ptr::null_mut(), hi, ptr::null());
-        winrust_common::shortcuts::allow_broadcast(win as _);
+        yrust_common::shortcuts::allow_broadcast(win as _);
         SetTimer(win, 1, 30_000, None);
         sync(win);
         let mut m: MSG = std::mem::zeroed();
         while GetMessageW(&mut m, ptr::null_mut(), 0, 0) > 0 {
             match (m.message == WM_HOTKEY).then_some(m.wParam) {
-                Some(1) => winrust_common::desktop::toggle_shortcut(), // primary-only when the user opted in
+                Some(1) => yrust_common::desktop::toggle_shortcut(), // primary-only when the user opted in
                 Some(2) => { let fm = dir().join("rust-explorer.exe"); let _ = quiet(if fm.exists() { fm } else { "explorer.exe".into() }).spawn(); }
                 _ => { TranslateMessage(&m); DispatchMessageW(&m); }
             }
@@ -322,7 +322,7 @@ fn supervise() {
 /// Run key, so it can live in a folder the user owns (Windows stopped starting our own shell at logon).
 /// The rust-explorer plugin's "replace Explorer" switch (HKCU\Software\rs-shell\ReplaceExplorer = 1).
 fn replace_on() -> bool {
-    winrust_common::reg::get_dword(r"HKCU\Software\rs-shell", "ReplaceExplorer") == Some(1)
+    yrust_common::reg::get_dword(r"HKCU\Software\rs-shell", "ReplaceExplorer") == Some(1)
 }
 
 /// Wallpaper/desktop organisers need Explorer's actual shell, not a second Progman
@@ -343,7 +343,7 @@ impl DesktopPolicy {
 /// Ends the Explorer that runs as the shell (started without arguments). Folder windows (started with a path) and the COM
 /// host (`/factory ... -Embedding`) are other explorer.exe processes and keep running.
 fn kill_shell_explorer() -> bool {
-    let n = winrust_common::proc::kill_shell_explorers();
+    let n = yrust_common::proc::kill_shell_explorers();
     log(&format!("explorer shell stopped: {n}"));
     n > 0
 }
@@ -364,7 +364,7 @@ const AUTOSTART_QUIET: Duration = Duration::from_secs(35);
 fn startup_run() -> bool {
     let k = format!(r"HKCU\{}", session_info());
     // read in place: this runs every 3 s during logon (it started two reg.exe processes each time)
-    ["RunStuffHasBeenRun", "StartupHasBeenRun"].iter().all(|n| winrust_common::reg::exists(&format!(r"{k}\{n}"), None))
+    ["RunStuffHasBeenRun", "StartupHasBeenRun"].iter().all(|n| yrust_common::reg::exists(&format!(r"{k}\{n}"), None))
 }
 
 fn session_info() -> String {
@@ -383,7 +383,7 @@ fn mark_session_value(name: &str) {
 }
 
 fn session_value(name: &str) -> bool {
-    winrust_common::reg::exists(&format!(r"HKCU\{}\{name}", session_info()), None)
+    yrust_common::reg::exists(&format!(r"HKCU\{}\{name}", session_info()), None)
 }
 
 /// Tells ShellAppRuntime this session's Run keys are done. Without the marker it runs them itself, including the entries
@@ -395,13 +395,13 @@ fn mark_autostart_done() {
 /// Our own volatile marker, written after the overlay ends Explorer and starts any autostart entries it missed.
 /// A later overlay start in the same session must not reopen apps the user closed (#1296).
 fn autostart_handled() -> bool {
-    session_value("WinRustAutostartDone")
+    session_value("YRustAutostartDone")
 }
 
 fn launch(c: &str) {
     if let Some((exe, args)) = split_exe_command(c) {
         // Uses CreateProcessW -> ShellExecuteW (or as_session_user when elevated), avoiding `cmd /c start` space/metacharacter parsing
-        let ok = winrust_common::launch::new_instance(&exe, &args, "");
+        let ok = yrust_common::launch::new_instance(&exe, &args, "");
         log(&format!("start {c} -> {ok}"));
         return;
     }
@@ -553,21 +553,21 @@ fn start_app_runtime() {
     if unsafe { !GetShellWindow().is_null() } { return; }
     let Some(root) = std::env::var_os("SystemRoot") else { return };
     let runtime = PathBuf::from(root).join(r"System32\ShellAppRuntime.exe");
-    if !runtime.exists() || winrust_common::proc::list().iter().any(|(_, n)| n.eq_ignore_ascii_case("ShellAppRuntime.exe")) { return; }
+    if !runtime.exists() || yrust_common::proc::list().iter().any(|(_, n)| n.eq_ignore_ascii_case("ShellAppRuntime.exe")) { return; }
     mark_autostart_done(); // whoever calls this has run the autostart
     log(&format!("ShellAppRuntime spawn -> {:?}", quiet(runtime).spawn().map(|p| p.id())));
 }
 
 /// Gives the user Explorer back (with a normal, not elevated, token: the shell must never run elevated).
 fn start_shell_explorer() {
-    let r = winrust_common::proc::start_shell_explorer();
+    let r = yrust_common::proc::start_shell_explorer();
     log(&format!("explorer shell started -> {:?}", r.map(|_| ())));
 }
 
-/// Use the same desktop-session launcher as other WinRust programs: inheriting
+/// Use the same desktop-session launcher as other YRust programs: inheriting
 /// an elevated overlay's token can break packaged shell experiences.
 fn start_native_explorer() {
-    let started = winrust_common::launch::program(r"C:\Windows\explorer.exe");
+    let started = yrust_common::launch::program(r"C:\Windows\explorer.exe");
     log(&format!("native explorer start requested: {started}"));
 }
 
@@ -576,18 +576,18 @@ fn overlay() {
     let policy = DesktopPolicy::new(replace_on(), reg::get_dword(r"HKCU\Software\rs-shell", "NativeDesktop") == Some(1));
     let replace = policy.replace;
     log(&format!("overlay start (replace explorer: {replace}, native desktop: {})", !policy.custom_desktop));
-    if !policy.custom_desktop && winrust_common::proc::shell_explorers().is_empty() {
+    if !policy.custom_desktop && yrust_common::proc::shell_explorers().is_empty() {
         start_native_explorer();
     }
     // Explorer kept as the shell: it must be up before the bar and our desktop (each waits for it too), or it never becomes the
     // shell; and the watch below must not count the waiting bar as one that keeps dying
     if !replace {
         let t = Instant::now();
-        let ok = winrust_common::settings::wait_for_explorer(Duration::from_secs(45));
+        let ok = yrust_common::settings::wait_for_explorer(Duration::from_secs(45));
         log(&format!("explorer shell {} after {} s", if ok { "up" } else { "not up" }, t.elapsed().as_secs()));
     }
     if replace { watch_stray_windows(); } // Explorer is ended below: keep its dialogs on screen (#191)
-    let wp = thread::spawn(|| winrust_common::wallpaper::bmp(false)); // the BMP the desktop window paints; the system wallpaper stays Explorer's
+    let wp = thread::spawn(|| yrust_common::wallpaper::bmp(false)); // the BMP the desktop window paints; the system wallpaper stays Explorer's
     start_night_light();
     if !bar_up() { log(&format!("topbar spawn -> {:?}", quiet(find_exe("topbar.exe")).spawn().map(|_| ()))); }
     // Win+I / Win+E / Win+D live in reshell: its Run entry may be missing (another account's HKCU), and without it Explorer's own Win+I
@@ -635,14 +635,14 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         thread::sleep(Duration::from_secs(3));
         if !policy.custom_desktop && native_retry.elapsed() >= Duration::from_secs(15) {
             native_retry = Instant::now();
-            if winrust_common::proc::shell_explorers().is_empty() { start_native_explorer(); }
+            if yrust_common::proc::shell_explorers().is_empty() { start_native_explorer(); }
         }
         if replace && !killed {
             // both our surfaces must be on screen before the system's one goes away
             stable = if bar_up() && up() { stable + 1 } else { 0 };
-            record_running(&mut seen_procs, &winrust_common::proc::list());
+            record_running(&mut seen_procs, &yrust_common::proc::list());
             let missing = missing_autostart(&expected, &seen_procs);
-            last = last_start(&mut kids, winrust_common::proc::children(&winrust_common::proc::shell_explorers()), last, Instant::now());
+            last = last_start(&mut kids, yrust_common::proc::children(&yrust_common::proc::shell_explorers()), last, Instant::now());
             if stable >= 3 && may_end_explorer(began.elapsed(), missing.is_empty(), untracked, last.elapsed()) {
                 log(&format!("autostart done (markers: {}, after {} s, last start {} s ago, not running: {:?})", startup_run(), began.elapsed().as_secs(), last.elapsed().as_secs(), missing));
                 let ended = kill_shell_explorer();
@@ -651,12 +651,12 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 // it never reached ourselves. Only once per session, and never when it had finished before we started.
                 if ended {
                     let relaunch = fallback_allowed(handled, markers_at_start, last != began);
-                    record_running(&mut seen_procs, &winrust_common::proc::list());
+                    record_running(&mut seen_procs, &yrust_common::proc::list());
                     for c in fallback_commands(&list, &seen_procs, relaunch) {
                         log(&format!("autostart fallback: {c}"));
                         launch(&c);
                     }
-                    mark_session_value("WinRustAutostartDone");
+                    mark_session_value("YRustAutostartDone");
                 }
             }
         }
@@ -669,14 +669,14 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         // desktop for that and brings it back when Settings closes): a desktop raised under it leaves Store apps cloaked
         // asked only when the desktop is missing: a process snapshot plus a PEB read per explorer.exe every 3 s was for nothing
         // the marker first: Settings sets it before it ends our desktop, so the gap until Explorer shows up is covered too
-        let lent = || winrust_common::settings::explorer_lent() || (replace && killed && !winrust_common::proc::shell_explorers().is_empty());
+        let lent = || yrust_common::settings::explorer_lent() || (replace && killed && !yrust_common::proc::shell_explorers().is_empty());
         dmiss = if policy.custom_desktop && desktop.exists() && !up() && !lent() { dmiss + 1 } else { 0 };
         if dmiss >= 2 { log(&format!("desktop respawn -> {:?}", quiet(&desktop).arg("--desktop").spawn().map(|_| ()))); dmiss = 0; }
         // After we ended the shell Explorer, a stray one may come back (Settings, an app, or a restart). End it again,
         // unless it is only lent by Settings. Kill promptly (no long cooldown) so a stray never stays visible for more
         // than one 3 s poll tick; the tick itself bounds how often we act.
-        if replace && killed && !winrust_common::settings::explorer_lent() {
-            let explorers = winrust_common::proc::shell_explorers();
+        if replace && killed && !yrust_common::settings::explorer_lent() {
+            let explorers = yrust_common::proc::shell_explorers();
             if !explorers.is_empty() {
                 log(&format!("stray shell explorer detected: {}", explorers.len()));
                 kill_shell_explorer();
@@ -731,32 +731,32 @@ fn main() {
         [] => { if !bootstrap() { run_shell(); } 0 }
         ["--overlay"] => { overlay(); 0 }
         ["--dry-run"] => {
-            println!("{}", winrust_common::tf!("desktop policy: {:?}", "desktop policy: {:?}", tw: "桌面原則：{:?}", uk: "політика робочого столу: {:?}", DesktopPolicy::new(replace_on(), reg::get_dword(r"HKCU\Software\rs-shell", "NativeDesktop") == Some(1))));
-            println!("{}", winrust_common::tf!("wallpaper: {:?}", "wallpaper: {:?}", tw: "桌布：{:?}", uk: "шпалери: {:?}", reg::get_text(r"HKCU\Control Panel\Desktop", "WallPaper")));
-            autostart().iter().for_each(|c| println!("{}", winrust_common::tf!("autostart: {c}", "autostart: {c}", tw: "自動啟動：{c}", uk: "autostart: {c}")));
+            println!("{}", yrust_common::tf!("desktop policy: {:?}", "desktop policy: {:?}", tw: "桌面原則：{:?}", uk: "політика робочого столу: {:?}", DesktopPolicy::new(replace_on(), reg::get_dword(r"HKCU\Software\rs-shell", "NativeDesktop") == Some(1))));
+            println!("{}", yrust_common::tf!("wallpaper: {:?}", "wallpaper: {:?}", tw: "桌布：{:?}", uk: "шпалери: {:?}", reg::get_text(r"HKCU\Control Panel\Desktop", "WallPaper")));
+            autostart().iter().for_each(|c| println!("{}", yrust_common::tf!("autostart: {c}", "autostart: {c}", tw: "自動啟動：{c}", uk: "autostart: {c}")));
             let night = night_light_cmd(&reg::values(&format!(r"HKCU\{}", startup::RUN_KEY)), &reg::values(&startup::Scope::HkcuRun.approved_path()));
-            println!("{}", winrust_common::tf!("night light (started by the overlay): {:?}", "night light (started by the overlay): {:?}", tw: "夜間光線（由浮動介面啟動）：{:?}", uk: "нічне світло (запущено оверлеєм): {:?}", night.as_deref().and_then(split_exe_command)));
-            println!("{}", winrust_common::tf!("topbar: {} ({})", "topbar: {} ({})", tw: "工作列：{}（{}）", uk: "topbar: {} ({})", find_exe("topbar.exe").display(), if find_exe("topbar.exe").exists() { winrust_common::t!("found", "found", tw: "已找到", uk: "знайдено") } else { winrust_common::t!("MISSING", "MISSING", tw: "找不到", uk: "ВІДСУТНІЙ") }));
-            println!("{}", winrust_common::tf!("explorer ran this session's autostart: {}", "explorer ran this session's autostart: {}", tw: "檔案總管已執行本次登入的自動啟動項目：{}", uk: "explorer запустив автозапуск цього сеансу: {}", startup_run()));
+            println!("{}", yrust_common::tf!("night light (started by the overlay): {:?}", "night light (started by the overlay): {:?}", tw: "夜間光線（由浮動介面啟動）：{:?}", uk: "нічне світло (запущено оверлеєм): {:?}", night.as_deref().and_then(split_exe_command)));
+            println!("{}", yrust_common::tf!("topbar: {} ({})", "topbar: {} ({})", tw: "工作列：{}（{}）", uk: "topbar: {} ({})", find_exe("topbar.exe").display(), if find_exe("topbar.exe").exists() { yrust_common::t!("found", "found", tw: "已找到", uk: "знайдено") } else { yrust_common::t!("MISSING", "MISSING", tw: "找不到", uk: "ВІДСУТНІЙ") }));
+            println!("{}", yrust_common::tf!("explorer ran this session's autostart: {}", "explorer ran this session's autostart: {}", tw: "檔案總管已執行本次登入的自動啟動項目：{}", uk: "explorer запустив автозапуск цього сеансу: {}", startup_run()));
             0
         }
         ["--enable"] => {
             let exe = std::env::current_exe().unwrap_or_default();
             if !find_exe("topbar.exe").exists() {
-                eprintln!("{}", winrust_common::tf!("refusing: topbar.exe is not next to {} (no bar = no way to launch anything)", "refusing: topbar.exe is not next to {} (no bar = no way to launch anything)", tw: "無法啟用：在 {} 所在的資料夾中找不到 topbar.exe。若沒有工作列，就無法啟動程式。", uk: "відхилено: topbar.exe не знайдено поруч із {} (без панелі неможливо нічого запустити)", exe.display()));
+                eprintln!("{}", yrust_common::tf!("refusing: topbar.exe is not next to {} (no bar = no way to launch anything)", "refusing: topbar.exe is not next to {} (no bar = no way to launch anything)", tw: "無法啟用：在 {} 所在的資料夾中找不到 topbar.exe。若沒有工作列，就無法啟動程式。", uk: "відхилено: topbar.exe не знайдено поруч із {} (без панелі неможливо нічого запустити)", exe.display()));
                 1
             } else if reg(&["add", WINLOGON, "/v", "Shell", "/t", "REG_SZ", "/d", &exe.to_string_lossy(), "/f"]).is_some() {
-                println!("{}", winrust_common::tf!("done: you get rs-shell instead of explorer at the next sign-in.\nundo: rs-shell --disable   (or: reg delete \"{WINLOGON}\" /v Shell /f)", "done: you get rs-shell instead of explorer at the next sign-in.\nundo: rs-shell --disable   (or: reg delete \"{WINLOGON}\" /v Shell /f)", tw: "已完成。下次登入時，將以 rs-shell 取代檔案總管。\n若要還原，請執行 rs-shell --disable（或 reg delete \"{WINLOGON}\" /v Shell /f）", uk: "готово: під час наступного входу замість explorer запуститься rs-shell.\nскасувати: rs-shell --disable   (або: reg delete \"{WINLOGON}\" /v Shell /f)"));
+                println!("{}", yrust_common::tf!("done: you get rs-shell instead of explorer at the next sign-in.\nundo: rs-shell --disable   (or: reg delete \"{WINLOGON}\" /v Shell /f)", "done: you get rs-shell instead of explorer at the next sign-in.\nundo: rs-shell --disable   (or: reg delete \"{WINLOGON}\" /v Shell /f)", tw: "已完成。下次登入時，將以 rs-shell 取代檔案總管。\n若要還原，請執行 rs-shell --disable（或 reg delete \"{WINLOGON}\" /v Shell /f）", uk: "готово: під час наступного входу замість explorer запуститься rs-shell.\nскасувати: rs-shell --disable   (або: reg delete \"{WINLOGON}\" /v Shell /f)"));
                 0
-            } else { eprintln!("{}", winrust_common::t!("reg add failed", "reg add failed", tw: "reg add 執行失敗", uk: "помилка reg add")); 1 }
+            } else { eprintln!("{}", yrust_common::t!("reg add failed", "reg add failed", tw: "reg add 執行失敗", uk: "помилка reg add")); 1 }
         }
         ["--disable"] => {
             // deleting a value that is not there is fine too
             let _ = reg(&["delete", WINLOGON, "/v", "Shell", "/f"]);
-            println!("{}", winrust_common::t!("done: normal shell at the next sign-in", "done: normal shell at the next sign-in", tw: "已完成。下次登入時會還原 Windows 原有的桌面介面。", uk: "готово: звичайна оболонка під час наступного входу"));
+            println!("{}", yrust_common::t!("done: normal shell at the next sign-in", "done: normal shell at the next sign-in", tw: "已完成。下次登入時會還原 Windows 原有的桌面介面。", uk: "готово: звичайна оболонка під час наступного входу"));
             0
         }
-        _ => { eprintln!("{}", winrust_common::t!("usage: rs-shell [--enable | --disable | --dry-run]", "usage: rs-shell [--enable | --disable | --dry-run]", tw: "用法：rs-shell [--enable | --disable | --dry-run]", uk: "використання: rs-shell [--enable | --disable | --dry-run]")); 2 }
+        _ => { eprintln!("{}", yrust_common::t!("usage: rs-shell [--enable | --disable | --dry-run]", "usage: rs-shell [--enable | --disable | --dry-run]", tw: "用法：rs-shell [--enable | --disable | --dry-run]", uk: "використання: rs-shell [--enable | --disable | --dry-run]")); 2 }
     };
     std::process::exit(code);
 }
@@ -872,12 +872,12 @@ mod tests {
     #[test]
     fn night_light_entry_only_when_on() {
         let utf16 = |s: &str| s.encode_utf16().flat_map(u16::to_le_bytes).chain([0, 0]).collect::<Vec<u8>>();
-        let run = vec![("Steam".to_string(), 1, utf16("x")), ("WinRustNightLight".to_string(), 1, utf16("\"C:\\Program Files\\rust-settings\\rust-settings.exe\" --nightlight"))];
+        let run = vec![("Steam".to_string(), 1, utf16("x")), ("YRustNightLight".to_string(), 1, utf16("\"C:\\Program Files\\rust-settings\\rust-settings.exe\" --nightlight"))];
         let c = super::night_light_cmd(&run, &[]).expect("entry found");
         assert_eq!(super::split_exe_command(&c), Some((r"C:\Program Files\rust-settings\rust-settings.exe".to_string(), "--nightlight".to_string())));
-        let off = vec![("WinRustNightLight".to_string(), 3, vec![3, 0, 0, 0])];
+        let off = vec![("YRustNightLight".to_string(), 3, vec![3, 0, 0, 0])];
         assert_eq!(super::night_light_cmd(&run, &off), None, "turned off in Task Manager");
-        let empty = vec![("WinRustNightLight".to_string(), 1, vec![0, 0])];
+        let empty = vec![("YRustNightLight".to_string(), 1, vec![0, 0])];
         assert_eq!(super::night_light_cmd(&empty, &[]), None, "filter off: the value is empty");
     }
 

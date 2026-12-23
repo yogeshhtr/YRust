@@ -41,7 +41,7 @@ fn install_preview(args: Result<Vec<&str>, ()>) -> i32 {
     match writeln!(stdout, "{document}").and_then(|_| stdout.flush()) {
         Ok(()) => 0,
         Err(error) => {
-            eprintln!("{}", winrust_common::tf!("Could not write the install preview: {error}", "Could not write the install preview: {error}", tw: "無法輸出安裝預覽：{error}", uk: "Не вдалося записати попередній перегляд установлення: {error}"));
+            eprintln!("{}", yrust_common::tf!("Could not write the install preview: {error}", "Could not write the install preview: {error}", tw: "無法輸出安裝預覽：{error}", uk: "Не вдалося записати попередній перегляд установлення: {error}"));
             1
         }
     }
@@ -54,7 +54,7 @@ fn install_preview(args: Result<Vec<&str>, ()>) -> i32 {
 //   plugin-launcher uninstall <plugin>
 //   plugin-launcher rollback --yes
 //   plugin-launcher try [minutes]           (the bar for a while from a temporary folder, then everything as it was)
-//   plugin-launcher autoupdate               (what the WinRust-update task runs as SYSTEM: src/update)
+//   plugin-launcher autoupdate               (what the YRust-update task runs as SYSTEM: src/update)
 // Exit code 0 = done, 1 = failed, 2 = bad arguments or --yes missing. Run it from an elevated terminal: the manifest
 // demands admin, and from a normal one Windows opens a separate elevated console whose output is lost.
 
@@ -79,7 +79,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
         Box::new(std::io::stdout())
     } else {
         unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
-        winrust_common::utf8_console();
+        yrust_common::utf8_console();
         fs::OpenOptions::new().write(true).open("CONOUT$").map_or_else(|_| Box::new(std::io::sink()) as Box<dyn Write>, |f| Box::new(f))
     };
     let mut say = |s: &str| {
@@ -180,7 +180,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
         #[cfg(debug_assertions)]
         ["--debug-watch", secs] => match secs.parse::<u64>() {
             Ok(n) => autoupdate_watch_debug(n, &mut say),
-            Err(_) => return { say("usage: WinRust Updater.exe --debug-watch [seconds]"); 2 },
+            Err(_) => return { say("usage: YRust Updater.exe --debug-watch [seconds]"); 2 },
         },
         #[cfg(debug_assertions)]
         ["--debug-check"] => {

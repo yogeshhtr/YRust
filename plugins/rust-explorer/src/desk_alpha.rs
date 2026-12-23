@@ -184,7 +184,7 @@ unsafe fn desktop_logfont() -> LOGFONTW {
             let end = lf.lfFaceName.iter().position(|&c| c == 0).unwrap_or(lf.lfFaceName.len());
             let face = String::from_utf16_lossy(&lf.lfFaceName[..end]);
             if face.eq_ignore_ascii_case("Segoe UI") {
-                winrust_common::style::system_font_substitute().map_or(face, str::to_string)
+                yrust_common::style::system_font_substitute().map_or(face, str::to_string)
             } else {
                 face
             }
@@ -205,7 +205,7 @@ unsafe fn desktop_logfont() -> LOGFONTW {
         *slot = Some((face.clone(), h, lf));
         (lf, face)
     });
-    let face = match winrust_common::style::custom_ui_font() {
+    let face = match yrust_common::style::custom_ui_font() {
         Some(custom) if custom != base_face => {
             set_logfont_face(&mut lf, &custom);
             custom

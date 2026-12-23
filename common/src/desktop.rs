@@ -158,11 +158,11 @@ fn on_primary(h: HWND) -> bool {
     }
 }
 
-/// `%APPDATA%\winrust-desktop-primary.txt`: when it exists, the Show desktop shortcut (Win+D or its remap) shows the
+/// `%APPDATA%\yrust-desktop-primary.txt`: when it exists, the Show desktop shortcut (Win+D or its remap) shows the
 /// primary monitor's desktop only (the bar's choice). The menu, the bar's corner and the touchpad always use every
 /// monitor.
 fn primary_marker() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("winrust-desktop-primary.txt"))
+    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("yrust-desktop-primary.txt"))
 }
 
 /// True when the Show desktop shortcut works on the primary monitor only.
@@ -254,9 +254,9 @@ mod tests {
     #[test]
     fn the_marker_file_is_the_choice() {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let dir = std::env::temp_dir().join(format!("winrust-desktop-primary-{}-{nanos}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("yrust-desktop-primary-{}-{nanos}", std::process::id()));
         std::fs::create_dir(&dir).unwrap(); // fails if it already exists: never reuse or clear someone else's directory
-        let f = dir.join("winrust-desktop-primary.txt");
+        let f = dir.join("yrust-desktop-primary.txt");
         assert!(!super::marked(&f)); // every monitor by default
         super::mark(&f, true);
         assert!(super::marked(&f));

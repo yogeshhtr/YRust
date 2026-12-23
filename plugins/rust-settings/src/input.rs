@@ -103,7 +103,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
         Op::BarHere => {
             // the topbar reads the list once a second
             if let (Some(key), Some(on)) = (display::selected_key(), bar_here_on()) {
-                let _ = winrust_common::bar_displays::set_hidden(&key, on);
+                let _ = yrust_common::bar_displays::set_hidden(&key, on);
             }
             bar_here_changed();
         }
@@ -133,14 +133,14 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
         Op::HotPass => unsafe { open_prompt(_hwnd, Prompt::HotPass) },
         Op::Proxy => unsafe { open_prompt(_hwnd, Prompt::Proxy(false)) },
         Op::Pac => unsafe { open_prompt(_hwnd, Prompt::Proxy(true)) },
-        Op::WinRustAutoUpdate => {
-            if let Some(on) = winrust_autoupdate_on() {
-                set_winrust_autoupdate(!on);
+        Op::YRustAutoUpdate => {
+            if let Some(on) = yrust_autoupdate_on() {
+                set_yrust_autoupdate(!on);
             }
         }
-        Op::WinRustNotifyOnly => {
-            if let Some(on) = winrust_notify_only_on() {
-                set_winrust_notify_only(!on);
+        Op::YRustNotifyOnly => {
+            if let Some(on) = yrust_notify_only_on() {
+                set_yrust_notify_only(!on);
             }
         }
         Op::FilePicker => default_apps::toggle_picker(),
@@ -216,7 +216,7 @@ pub(super) unsafe fn goto(hwnd: HWND, i: usize) {
                 hotspot::refresh(ping);
             }
             BT_PAGE => bt::refresh(ping),
-            WINRUST_UPDATE_PAGE => maybe_auto_check_winrust(),
+            YRUST_UPDATE_PAGE => maybe_auto_check_yrust(),
             2 => {
                 if ext::TEMP_BYTES.load(std::sync::atomic::Ordering::Relaxed) == u64::MAX {
                     ext::measure_temp(ping);
@@ -396,9 +396,9 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
             InvalidateRect(hwnd, null(), 0);
         }
         Cmd::UiFont => {
-            let cur = winrust_common::style::ui_face();
+            let cur = yrust_common::style::ui_face();
             if let Some(name) = pick_ui_font(hwnd, cur) {
-                match winrust_common::style::set_custom_ui_font(&name) {
+                match yrust_common::style::set_custom_ui_font(&name) {
                     Ok(()) => {
                         sync_ui_font_row(hwnd);
                         say(tf!("Шрифт изменён: {}", "UI font changed: {}", tw: "介面字型已變更：{}", uk: "Шрифт змінено: {}", name));
@@ -408,7 +408,7 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
             }
         }
         Cmd::ResetUiFont => {
-            match winrust_common::style::set_custom_ui_font("") {
+            match yrust_common::style::set_custom_ui_font("") {
                 Ok(()) => {
                     sync_ui_font_row(hwnd);
                     say(t!("Шрифт интерфейса сброшен", "UI font reset to default", tw: "介面字型已重設為預設值", uk: "Шрифт інтерфейсу скинуто").into());
@@ -418,7 +418,7 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
         }
         Cmd::Wallpaper => {
                         if sys::pick_wallpaper(hwnd).is_ok() {
-                            winrust_common::live_wallpaper::off();
+                            yrust_common::live_wallpaper::off();
                             say(t!("Обои изменены", "Wallpaper changed", ja: "壁紙を変更しました", pt: "Plano de fundo alterado", es: "Fondo de pantalla cambiado", de: "Hintergrundbild geändert", fr: "Fond d’écran modifié", tr: "Duvar kâğıdı değiştirildi", tw: "桌布已變更", uk: "Шпалери змінено").into());
                         }
                     }
@@ -459,8 +459,8 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     }
                     Cmd::DefaultApps(app, _) => default_apps::open(hwnd, &app),
                     Cmd::OpenShortcuts(tool) => {
-                        if !winrust_common::shortcuts::open_tool(tool) {
-                            if winrust_common::shortcuts::open_file_in_notepad() {
+                        if !yrust_common::shortcuts::open_tool(tool) {
+                            if yrust_common::shortcuts::open_file_in_notepad() {
                                 say(t!("rust-shortcuts не установлен — файл shortcuts.txt открыт в Блокноте.", "rust-shortcuts is not installed — opened shortcuts.txt in Notepad.", ja: "rust-shortcuts が未導入のため、shortcuts.txt をメモ帳で開きました。", pt: "rust-shortcuts não está instalado — shortcuts.txt aberto no Bloco de Notas.", zh: "未安装 rust-shortcuts，已用记事本打开 shortcuts.txt。", tw: "尚未安裝 rust-shortcuts，已用記事本開啟 shortcuts.txt。", uk: "rust-shortcuts не встановлено — файл shortcuts.txt відкрито в Блокноті.").into());
                             } else {
                                 say(t!("Установите rust-shortcuts через установщик YRust.", "Install rust-shortcuts from the YRust setup.", ja: "YRust セットアップから rust-shortcuts をインストールしてください。", pt: "Instale o rust-shortcuts pelo instalador da YRust.", zh: "请先通过 YRust 安装程序安装 rust-shortcuts。", tw: "請透過 YRust 安裝程式安裝 rust-shortcuts。", uk: "Установіть rust-shortcuts через інсталятор YRust.").into());
@@ -485,10 +485,10 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             say(t!("Мастер передачи файлов Bluetooth (fsquirt.exe) не найден", "The Bluetooth file transfer wizard (fsquirt.exe) was not found", ja: "Bluetooth ファイル転送ウィザード (fsquirt.exe) が見つかりません", pt: "O assistente de transferência de arquivos Bluetooth (fsquirt.exe) não foi encontrado", zh: "找不到蓝牙文件传输向导（fsquirt.exe）", es: "No se encontró el asistente de transferencia de archivos Bluetooth (fsquirt.exe)", de: "Der Bluetooth-Dateiübertragungs-Assistent (fsquirt.exe) wurde nicht gefunden", fr: "L’assistant de transfert de fichiers Bluetooth (fsquirt.exe) est introuvable", tr: "Bluetooth dosya aktarım sihirbazı (fsquirt.exe) bulunamadı", tw: "找不到藍牙檔案傳輸精靈（fsquirt.exe）", uk: "Майстер передавання файлів Bluetooth (fsquirt.exe) не знайдено").into());
                         }
                     }
-                    Cmd::WinRustUpdate => check_winrust_unelevated(),
-                    Cmd::WinRustApply(ver) => run_winrust_apply(ver.clone()),
-                    Cmd::WinRustRestart(id) => run_winrust_restart(Some(id)),
-                    Cmd::WinRustRestartAll => run_winrust_restart(None),
+                    Cmd::YRustUpdate => check_yrust_unelevated(),
+                    Cmd::YRustApply(ver) => run_yrust_apply(ver.clone()),
+                    Cmd::YRustRestart(id) => run_yrust_restart(Some(id)),
+                    Cmd::YRustRestartAll => run_yrust_restart(None),
                     Cmd::Check => {
                         wu::check(ping);
                         ping();
@@ -513,7 +513,7 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
 /// Updates cached fonts and the `UI font…` row label without rebuilding all pages.
 pub(super) unsafe fn sync_ui_font_row(hwnd: HWND) {
     refresh_fonts();
-    let face = winrust_common::style::ui_face().to_string();
+    let face = yrust_common::style::ui_face().to_string();
     APP.with_borrow_mut(|a| {
         for p in &mut a.pages {
             for r in &mut p.rows {

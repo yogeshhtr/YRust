@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Devices::DeviceAndDriverInstallation::*;
-use winrust_common::{t, tf};
+use yrust_common::{t, tf};
 
 /// Disabling one of these can leave no screen, disk or input to undo it with.
 const PROTECTED: [&str; 12] = ["usb", "system", "computer", "diskdrive", "display", "keyboard", "mouse", "hidclass", "hdc", "scsiadapter", "volume", "processor"];

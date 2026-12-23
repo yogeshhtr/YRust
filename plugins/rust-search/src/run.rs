@@ -26,7 +26,7 @@ fn has_scheme(line: &str) -> bool {
 
 /// Run offers elevation for programs, shortcuts and bare command names. No URL handlers.
 pub fn can_admin(file: &str) -> bool {
-    !file.is_empty() && !has_scheme(file) && (!file.contains([':', '/', '\\', '.']) || winrust_common::launch::is_program(file)
+    !file.is_empty() && !has_scheme(file) && (!file.contains([':', '/', '\\', '.']) || yrust_common::launch::is_program(file)
         || file.as_bytes().last_chunk::<4>().is_some_and(|ext| ext.eq_ignore_ascii_case(b".lnk")))
 }
 
@@ -70,7 +70,7 @@ pub fn expand(s: &str) -> String {
 
 fn history_file() -> Option<PathBuf> {
     // per user (it is what this person typed), not the shared ProgramData
-    std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("WinRust").join("run-history.txt"))
+    std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("YRust").join("run-history.txt"))
 }
 
 pub fn history() -> Vec<String> {
@@ -176,7 +176,7 @@ fn same_name(a: &str, b: &str) -> bool {
 }
 
 /// Only a whole, unambiguous display name may stand in for a missing command.
-pub fn app_row(line: &str, apps: &[winrust_common::apps::App]) -> Option<String> {
+pub fn app_row(line: &str, apps: &[yrust_common::apps::App]) -> Option<String> {
     let line = line.trim();
     if line.is_empty() || line.contains(['\\', '/', ':', '"']) { return None; }
     let mut matches = apps.iter().filter(|a| same_name(&a.name, line));
@@ -210,7 +210,7 @@ fn alias_target(data: &[u16]) -> Option<String> {
     let id = fields.next()?;
     let app = id.strip_prefix(family)?.strip_prefix(&[u16::from(b'!')])?;
     if family.is_empty() || app.is_empty() || fields.next().is_none() { return None; }
-    Some(format!("{}{}", winrust_common::apps::ROW_PREFIX, String::from_utf16(id).ok()?))
+    Some(format!("{}{}", yrust_common::apps::ROW_PREFIX, String::from_utf16(id).ok()?))
 }
 
 /// Program names from PATH, App Paths and the installed apps shown in Start.
@@ -230,7 +230,7 @@ pub fn programs() -> Vec<String> {
             n.truncate(n.len() - 4);
             Some(n)
         })
-        .chain(winrust_common::apps::catalog().iter().map(|a| a.name.clone()))
+        .chain(yrust_common::apps::catalog().iter().map(|a| a.name.clone()))
         .collect();
     v.sort_by_cached_key(|s| s.to_lowercase());
     v.dedup_by(|a, b| same_name(a, b));
@@ -309,7 +309,7 @@ pub fn suggest(text: &str, history: &[String], programs: &[String]) -> Vec<(Stri
     }
     if low.chars().count() >= 3 {
         // by what it does: "реестр" → regedit (short text would match half the list)
-        for (i, k) in KNOWN.iter().enumerate().filter(|(_, k)| k.0.contains(&low) || k.1.to_lowercase().contains(&low) || k.2.to_lowercase().contains(&low) || k.3.to_lowercase().contains(&low) || k.4.to_lowercase().contains(&low) || k.5.to_lowercase().contains(&low) || winrust_common::tables::extra(k.2, k.2).to_lowercase().contains(&low)) {
+        for (i, k) in KNOWN.iter().enumerate().filter(|(_, k)| k.0.contains(&low) || k.1.to_lowercase().contains(&low) || k.2.to_lowercase().contains(&low) || k.3.to_lowercase().contains(&low) || k.4.to_lowercase().contains(&low) || k.5.to_lowercase().contains(&low) || yrust_common::tables::extra(k.2, k.2).to_lowercase().contains(&low)) {
             add(k.0, Src::Known(i), &mut out);
         }
     }
@@ -353,7 +353,7 @@ mod tests {
 
     #[test]
     fn missing_commands_match_only_whole_app_names() {
-        use winrust_common::apps::App;
+        use yrust_common::apps::App;
         let mut apps = vec![App::new("My App", "pkg!App"), App::shortcut(r"C:\Menu\Éditor.lnk")];
         assert_eq!(app_row(" my APP ", &apps), Some(apps[0].row.clone()));
         assert_eq!(app_row("éditor", &apps), Some(apps[1].row.clone()));

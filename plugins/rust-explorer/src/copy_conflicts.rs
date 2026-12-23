@@ -65,7 +65,7 @@ mod tests {
     #[test]
     fn collect_every_decision_before_copying_any_file() {
         // The same flat fixture through the filesystem and Shell folder paths. No global clipboard or explorer window.
-        let base = env::temp_dir().join(format!("winrust-copy-conflicts-{}", std::process::id()));
+        let base = env::temp_dir().join(format!("yrust-copy-conflicts-{}", std::process::id()));
         fs::create_dir(&base).unwrap(); // never reuse or clear a directory from a prior run
         let dest = base.join("Destination");
         fs::create_dir(&dest).unwrap();

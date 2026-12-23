@@ -242,7 +242,7 @@ fn pin_name(p: &str) -> String {
     let stem = std::path::Path::new(p).file_stem().unwrap_or_default().to_string_lossy().to_string();
     let plain: String = stem.chars().take(1).flat_map(char::to_uppercase).chain(stem.chars().skip(1)).collect();
     if !p.to_lowercase().ends_with(".exe") {
-        return winrust_common::tables::start_name(&plain).to_owned();
+        return yrust_common::tables::start_name(&plain).to_owned();
     }
     let exe = p.to_lowercase();
     let known = unsafe { crate::mac::real_name(&exe, null_mut(), "") };
@@ -416,7 +416,7 @@ pub fn load_apps() {
             } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk") || x.eq_ignore_ascii_case("appref-ms")) {
                 // .appref-ms: a ClickOnce app's Start entry (it has no .lnk, and the Apps folder ids below skip it)
                 let name = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
-                let entry = AppEntry::new(winrust_common::tables::start_name(&name).to_owned(), wide(&p.to_string_lossy()), false);
+                let entry = AppEntry::new(yrust_common::tables::start_name(&name).to_owned(), wide(&p.to_string_lossy()), false);
                 if !entry.lower.contains("uninstall") {
                     // On Windows the directory enumeration already returned these timestamps.
                     if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk"))
@@ -686,11 +686,11 @@ fn catalog() -> Vec<(String, String, Option<String>, u64)> {
 /// (display name, app id) of everything in the shell's Apps folder (what the Windows Start menu lists). Shared with the
 /// search card, which finds Store apps by the same list.
 pub fn apps_folder() -> Vec<(String, String)> {
-    winrust_common::apps::apps_folder()
+    yrust_common::apps::apps_folder()
 }
 
 /// Zero-allocation scorer on precomputed lowercase name and word initials (the search card ranks apps with it too).
-pub(super) use winrust_common::apps::score_pre;
+pub(super) use yrust_common::apps::score_pre;
 
 /// How well an app name matches the query (both lower-case): 0 the name starts with it, 1 a word does, 2 the word
 /// initials do ("vsc" = Visual Studio Code), 3 it is somewhere inside; None = no match.
@@ -740,8 +740,8 @@ pub(super) unsafe fn on_files(hw: HWND, hd: HDROP) {
     DragFinish(hd);
     note(&match added.len() {
         0 => t!("Уже в Пуске", "Already in Start", ja: "すでにスタートにあります", pt: "Já está no Iniciar", zh: "已在开始菜单中", es: "Ya está en Inicio", de: "Bereits im Start", fr: "Déjà dans Démarrer", tr: "Zaten Başlat'ta", tw: "已在開始功能表中", uk: "Уже в «Пуску»").to_string(),
-        1 => winrust_common::tf!("Added to Start: {}", "Added to Start: {}", tw: "已將「{}」釘選到「開始」", uk: "Додано до Пуску: {}", added[0]),
-        n => winrust_common::tf!("Added {n} items to Start", "Added {n} items to Start", tw: "已將 {n} 個項目釘選到「開始」", uk: "Додано елементів до Пуску: {n}"),
+        1 => yrust_common::tf!("Added to Start: {}", "Added to Start: {}", tw: "已將「{}」釘選到「開始」", uk: "Додано до Пуску: {}", added[0]),
+        n => yrust_common::tf!("Added {n} items to Start", "Added {n} items to Start", tw: "已將 {n} 個項目釘選到「開始」", uk: "Додано елементів до Пуску: {n}"),
     });
     KillTimer(hw, 6);
     InvalidateRect(hw, null(), 0);
@@ -807,7 +807,7 @@ pub(super) fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, C
                     continue;
                 }
                 // straight to the service's pipe: no rs.exe process per query (and no full disk scan when the service is down)
-                let mut found = winrust_common::search::ask_all(&q);
+                let mut found = yrust_common::search::ask_all(&q);
                 // like Windows' Start: no loose .exe (every app folder's helpers), only the desktop's shortcuts (#610)
                 if crate::opt(crate::Opt::StartAll) == 0 {
                     found.retain(|p| p.to_lowercase().ends_with(".lnk"));
@@ -980,7 +980,7 @@ pub(super) fn filtered() -> Vec<usize> {
     all.into_iter().zip(keep).filter(|k| k.1).map(|k| k.0).collect()
 }
 
-/// The list as WinRust shows it: what matches the typed text, or the pinned apps and then the rest.
+/// The list as YRust shows it: what matches the typed text, or the pinned apps and then the rest.
 fn filtered_all() -> (Vec<usize>, Seg) {
     let cfg = i18n::style::glass_cfg();
     let recent = if crate::mac() { cfg.recent as usize } else { 0 };
@@ -1038,7 +1038,7 @@ fn filtered_all() -> (Vec<usize>, Seg) {
         let q_chars = q.chars().count();
         let fq_chars = fq.chars().count();
         let same_layout = fq == q;
-        let mut v: Vec<(u8, u32, u8, usize)> = winrust_common::usage::with(|usage_map| apps
+        let mut v: Vec<(u8, u32, u8, usize)> = yrust_common::usage::with(|usage_map| apps
             .iter()
             .enumerate()
             .filter(|(_, a)| !a.is_group)
@@ -1046,7 +1046,7 @@ fn filtered_all() -> (Vec<usize>, Seg) {
                 let s = score_pre(&a.lower, &a.initials, &q, q_chars)
                     .or_else(|| if same_layout { None } else { score_pre(&a.lower, &a.initials, &fq, fq_chars).map(|s| s + 4) })?;
                 let u = usage_map.get(&a.lower).copied().unwrap_or(0);
-                Some((winrust_common::apps::rank_level(s), u32::MAX - u, s, i))
+                Some((yrust_common::apps::rank_level(s), u32::MAX - u, s, i))
             })
             .collect());
         v.sort_unstable(); // kind of match (rank_level), then most launched, then best match, then alphabetical (the list is sorted by name)

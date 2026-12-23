@@ -182,7 +182,7 @@ pub(super) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> boo
     DeleteObject(f_tiny);
 }
 
-pub(super) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> bool, [f_txt, f_small, f_glyph, f_gs, f_semi]: [HFONT; 5]) {
+pub(super) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> bool, [f_txt, f_small, f_glyph, f_gs, _]: [HFONT; 5]) {
     let k = Kind::Start;
     let rs = rects(k);
     let white = rgb(255, 255, 255);
@@ -191,7 +191,7 @@ pub(super) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> boo
     if show_start_search() {
         // the search line
         let big = CreateFontW(-sc(20), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
-        let gbig = CreateFontW(-sc(18), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr());
+        let gbig = CreateFontW(-sc(18), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(yrust_common::style::icon_face()).as_ptr());
         SelectObject(dc, gbig);
         text(dc, "\u{E721}", r(18, 18, 50, 58), pal().dim, DT_CENTER);
         SelectObject(dc, big);
@@ -255,7 +255,7 @@ pub(super) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> boo
     // the places and tools at the right: a symbol and a name, lit under the pointer
     if links_on() {
         let side = w - SIDE_W;
-        let f_link = CreateFontW(-sc(14), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr());
+        let f_link = CreateFontW(-sc(14), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(yrust_common::style::icon_face()).as_ptr());
         fill(dc, r(side - 5, fav_y() + fav_h() + 12, side - 4, h - 64 - 12), line, 0);
         for (rc, a) in &rs {
             let Act::Link(i) = *a else { continue };
@@ -265,7 +265,7 @@ pub(super) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> boo
             SelectObject(dc, f_link);
             text(dc, glyph, RECT { left: rc.left + sc(6), right: rc.left + sc(28), ..rc }, if hot(*a) { pal().text } else { mix(pal().text, pal().dim, 0.6) }, DT_CENTER);
             SelectObject(dc, f_small);
-            text(dc, winrust_common::tables::extra(en, t!(ru, en, ja: ja, pt: pt, zh: zh)), RECT { left: rc.left + sc(34), right: rc.right - sc(4), ..rc }, if hot(*a) { pal().text } else { mix(pal().text, pal().dim, 0.25) }, DT_LEFT | DT_END_ELLIPSIS);
+            text(dc, yrust_common::tables::extra(en, t!(ru, en, ja: ja, pt: pt, zh: zh)), RECT { left: rc.left + sc(34), right: rc.right - sc(4), ..rc }, if hot(*a) { pal().text } else { mix(pal().text, pal().dim, 0.25) }, DT_LEFT | DT_END_ELLIPSIS);
         }
         SelectObject(dc, f_txt);
         DeleteObject(f_link);
@@ -282,7 +282,7 @@ pub(super) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> boo
         let rc = RECT { top: rc.top + sc(2), bottom: rc.bottom - sc(2), ..*rc };
         let chosen = i == sel && !lead;
         let pulse = JUST.with_borrow(|j| {
-            if !winrust_common::motion::enabled() {
+            if !yrust_common::motion::enabled() {
                 return 0.0; // no pulse with animation effects off
             }
             let age = now_ms().saturating_sub(j.1) as f32 / 1200.0;

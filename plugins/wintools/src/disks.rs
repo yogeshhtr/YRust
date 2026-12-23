@@ -11,7 +11,7 @@ use windows_sys::Win32::{
     System::{IO::DeviceIoControl, Ioctl::*},
     UI::Shell::{SHFMT_ERROR, SHFMT_ID_DEFAULT, SHFMT_NOFORMAT, SHFormatDrive, ShellExecuteW},
 };
-use winrust_common::{t, tf};
+use yrust_common::{t, tf};
 
 #[derive(Clone, Default)]
 struct Volume {

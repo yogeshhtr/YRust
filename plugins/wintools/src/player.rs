@@ -1,6 +1,6 @@
 //! Audio and video through Media Foundation (MFPlay), so whatever codecs Windows has. The playlist is the file's folder,
 //! or what was dropped / loaded from .m3u. Subtitles come from .srt files and show in a strip under the picture.
-//! The window is hand-painted in the WinRust palette (draw.rs, theme.rs): it takes the style picked in the bar live.
+//! The window is hand-painted in the YRust palette (draw.rs, theme.rs): it takes the style picked in the bar live.
 use crate::{draw, gui::*, theme};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -16,7 +16,7 @@ use windows_sys::Win32::{
     System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW},
     UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP},
 };
-use winrust_common::{
+use yrust_common::{
     style::{self, card, mix, pal},
     t, tf,
 };

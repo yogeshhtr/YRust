@@ -10,17 +10,17 @@ static SWITCH: Mutex<Option<std::sync::mpsc::Sender<(usize, bool)>>> = Mutex::ne
 
 /// SetForegroundWindow that also works when the request comes from a keyboard hook (we have not "received input" then).
 pub(super) unsafe fn force_fg(hw: HWND) {
-    winrust_common::fg::force(hw);
+    yrust_common::fg::force(hw);
 }
 
 /// Restores a minimized window without injecting a keystroke into whatever was in front: see `fg::force_restore`.
 pub(super) unsafe fn force_fg_restore(hw: HWND) {
-    winrust_common::fg::force_restore(hw);
+    yrust_common::fg::force_restore(hw);
 }
 
 /// Restores a minimized window without waiting on this thread for the activation: see `fg::force_restore_async`.
 pub(super) unsafe fn force_fg_restore_async(hw: HWND) {
-    winrust_common::fg::force_restore_async(hw);
+    yrust_common::fg::force_restore_async(hw);
 }
 
 // The bar is one HWND for many buttons. Use the pressed slot and its final window, not the cursor distance.
@@ -315,10 +315,10 @@ pub(super) unsafe fn msix_app_id(lnk: &str) -> Option<String> {
 /// from normal windows (UIPI). Elevated, the bar therefore has `topbar --activate <id>` do it with the desktop user's token.
 /// Never with the bar's admin token: when the helper cannot start, false lets the caller's own fallback run.
 pub(super) unsafe fn activate_app(aumid: &str) -> bool {
-    if winrust_common::proc::elevated() {
+    if yrust_common::proc::elevated() {
         let Ok(exe) = std::env::current_exe() else { return false };
         AllowSetForegroundWindow(u32::MAX); // ASFW_ANY: the helper's app has to come to the front
-        return winrust_common::launch::executable_args(&exe, &["--activate", aumid]);
+        return yrust_common::launch::executable_args(&exe, &["--activate", aumid]);
     }
     activate_here(aumid)
 }
@@ -350,14 +350,14 @@ pub(super) unsafe fn open(path: &[u16]) {
     // the bar never takes the foreground (WS_EX_NOACTIVATE), so what it starts (via explorer / runas) may not come to the
     // front either; it did get the click, which lets it hand that right on (#207)
     AllowSetForegroundWindow(u32::MAX); // ASFW_ANY
-    if winrust_common::open_this_pc(&p) {
+    if yrust_common::open_this_pc(&p) {
         return;
     }
     if p.to_lowercase().ends_with(".lnk") || p.to_lowercase().ends_with(".appref-ms") {
         bump(&p);
     }
     if p.to_lowercase().starts_with("ms-settings:") {
-        return winrust_common::settings::open(&p); // needs Explorer as shell: it is started for the time Settings is open
+        return yrust_common::settings::open(&p); // needs Explorer as shell: it is started for the time Settings is open
     }
     if let Some(exe) = file_manager::replacement() && let Some(target) = file_manager::target(&p, &exe) {
         target.launch(&exe, false);
@@ -371,17 +371,17 @@ pub(super) unsafe fn open(path: &[u16]) {
     if let Some(id) = aumid {
         if !packaged(&id) {
             let explorer = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join("explorer.exe");
-            if winrust_common::launch::executable_args(&explorer, &[&p]) {
+            if yrust_common::launch::executable_args(&explorer, &[&p]) {
                 return;
             }
         } else if activate_app(&id) {
             return;
         }
     }
-    // A program is a path to Explorer, and Explorer is not the shell on a WinRust machine: `explorer.exe wt.exe` only
+    // A program is a path to Explorer, and Explorer is not the shell on a YRust machine: `explorer.exe wt.exe` only
     // opens a folder window, so the Win+X "Terminal" item showed the file manager and a task manager never started.
-    if winrust_common::launch::is_program(&p) {
-        winrust_common::launch::program(&p);
+    if yrust_common::launch::is_program(&p) {
+        yrust_common::launch::program(&p);
         return;
     }
     // Everything else through explorer.exe: it hands paths, shortcuts, shell addresses and URIs to the shell with the

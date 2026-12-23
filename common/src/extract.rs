@@ -34,7 +34,40 @@ pub fn text(path: &str) -> Option<String> {
     Some(t.to_lowercase())
 }
 
-/// The argument that turns a WinRust program into the filter process, see `serve_filter`.
+/// The start of the file's text as it is written, for a preview: at most `max` bytes are read of a plain file and `max`
+/// characters returned. Some("") = a binary, None = it could not be read. The program must call `serve_filter`.
+pub fn head(path: &str, max: usize) -> Option<String> {
+    let ext = Path::new(path).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let mut t = match ext.as_str() {
+        "docx" | "xlsx" | "pptx" if fs::metadata(path).ok()?.len() > MAX_TEXT as u64 => return None, // read whole: not worth it
+        "docx" | "xlsx" | "pptx" => ooxml(&fs::read(path).ok()?)?,
+        "pdf" | "doc" | "xls" | "ppt" => apart(path)?,
+        _ => {
+            let mut data = Vec::new();
+            fs::File::open(path).ok()?.take(max as u64).read_to_end(&mut data).ok()?;
+            readable(&data)
+        }
+    };
+    if let Some((at, _)) = t.char_indices().nth(max) {
+        t.truncate(at);
+    }
+    Some(t)
+}
+
+/// Like `plain`, for eyes instead of a search: one code page, and a character cut in half at the end is left out.
+fn readable(data: &[u8]) -> String {
+    let data = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data);
+    if data.starts_with(b"\xff\xfe") || data[..data.len().min(8192)].contains(&0) {
+        return plain(data);
+    }
+    match std::str::from_utf8(data) {
+        Ok(s) => s.to_string(),
+        Err(e) if e.error_len().is_none() => String::from_utf8_lossy(&data[..e.valid_up_to()]).into_owned(),
+        Err(_) => ansi(data, CP_ACP),
+    }
+}
+
+/// The argument that turns a YRust program into the filter process, see `serve_filter`.
 const FILTER_ARG: &str = "--filter-text";
 const FILTER_TIME: Duration = Duration::from_secs(20);
 
@@ -287,6 +320,17 @@ mod tests {
         out.extend([&b"PK\x01\x02"[..], &[0; 6], &le2(8), &[0; 8], &le4(z.len()), &le4(body.len()), &le2(name.len()), &[0; 12], &le4(0), name.as_bytes()].concat());
         out.extend([&b"PK\x05\x06"[..], &[0; 4], &le2(1), &le2(1), &le4(out.len() - dir), &le4(dir), &le2(0)].concat());
         out
+    }
+
+    #[test]
+    fn a_preview_keeps_the_case_and_whole_characters() {
+        assert_eq!(readable(b"\xef\xbb\xbfHello"), "Hello");
+        assert_eq!(readable(&"Añ".as_bytes()[..2]), "A");
+        assert_eq!(readable(b"MZ\0\x01"), "");
+        let f = std::env::temp_dir().join(format!("yrust-head-{}.txt", std::process::id()));
+        fs::write(&f, "Hello World").unwrap();
+        assert_eq!(head(&f.to_string_lossy(), 5).as_deref(), Some("Hello"));
+        let _ = fs::remove_file(&f);
     }
 
     #[test]

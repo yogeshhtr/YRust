@@ -176,7 +176,7 @@ unsafe fn menu(h: HWND) {
             let copy = CopyImage((*(GetWindowLongPtrW(h, GWLP_USERDATA) as *const PinState)).bmp, IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
             if !copy.is_null() && crate::copy_bitmap(copy) { crate::shot::success(""); }
         }
-        2 => if let Some(path) = crate::settings::pick_file(h, true, "PNG (*.png)\0*.png\0", "png", "WinRust.png") {
+        2 => if let Some(path) = crate::settings::pick_file(h, true, "PNG (*.png)\0*.png\0", "png", "YRust.png") {
             let ptr = GetWindowLongPtrW(h, GWLP_USERDATA) as *const PinState;
             if !ptr.is_null() && crate::shot::encode((*ptr).bmp, std::path::Path::new(&path), "png") { crate::shot::success(&path); }
         },
@@ -207,7 +207,7 @@ pub(super) fn spawn_pinned_window(bmp: HBITMAP, x: i32, y: i32, w: i32, h: i32) 
     let bmp_raw = bmp as isize;
     std::thread::spawn(move || unsafe {
         windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _);
-        let (cls, hi) = (crate::wide("WinRustSnipPin"), GetModuleHandleW(null()));
+        let (cls, hi) = (crate::wide("YRustSnipPin"), GetModuleHandleW(null()));
         let mut wc: WNDCLASSW = zeroed();
         wc.lpfnWndProc = Some(pin_proc);
         wc.style = CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW;

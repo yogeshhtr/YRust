@@ -1,12 +1,12 @@
 name: Feature request
-description: Suggest an improvement or new feature for WinRust
+description: Suggest an improvement or new feature for YRust
 labels: [enhancement]
 body:
   - type: dropdown
     id: component
     attributes:
       label: Component
-      description: Which part of WinRust is this for?
+      description: Which part of YRust is this for?
       options:
         - topbar
         - rust-explorer

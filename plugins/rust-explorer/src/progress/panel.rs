@@ -77,7 +77,7 @@ impl Panel {
             ui::text(dc, s, RECT { left: pad, top: ui::sc(y), right, bottom: ui::sc(y + 22) }, color, DT_LEFT);
         };
         let right = rc.right - pad;
-        ui::fill(dc, RECT { left: pad, top: ui::sc(146), right, bottom: ui::sc(147) }, winrust_common::style::mix(p.bg, p.text, 0.15), 0);
+        ui::fill(dc, RECT { left: pad, top: ui::sc(146), right, bottom: ui::sc(147) }, yrust_common::style::mix(p.bg, p.text, 0.15), 0);
         let path = &self.notice.path;
         line(154, right, &path.file_name().unwrap_or(path.as_os_str()).to_string_lossy(), p.text);
         if let Some(owner) = self.owners().get(self.index) {

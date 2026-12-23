@@ -1,5 +1,5 @@
 //! Search history: the files opened from the search results, shown while the search box is empty.
-//! One entry per line in %LOCALAPPDATA%\WinRust\search-history.tsv: unix seconds, a TAB, the full path.
+//! One entry per line in %LOCALAPPDATA%\YRust\search-history.tsv: unix seconds, a TAB, the full path.
 //! The file is newest first; entries whose file no longer exists are skipped on read.
 use std::{
     path::{Path, PathBuf},
@@ -11,7 +11,7 @@ pub const MAX: usize = 30;
 type Entry = (u64, String);
 
 fn history_file() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("WinRust").join("search-history.tsv"))
+    std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("YRust").join("search-history.tsv"))
 }
 
 fn read_file(f: &Path) -> Vec<Entry> {

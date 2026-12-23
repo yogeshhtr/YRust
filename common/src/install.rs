@@ -1,26 +1,26 @@
-//! Shared WinRust installation paths and metadata (`%ProgramFiles%\WinRust`, `version.txt`, and HKLM Uninstall metadata).
+//! Shared YRust installation paths and metadata (`%ProgramFiles%\YRust`, `version.txt`, and HKLM Uninstall metadata).
 use crate::{t, tf};
 use std::{
     fs,
     path::{Path, PathBuf},
 };
 
-/// The "Installed apps" entry in HKLM: WinRust can be removed from Windows Settings even when the downloaded exe is gone (#178).
-pub const ARP_KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WinRust";
+/// The "Installed apps" entry in HKLM: YRust can be removed from Windows Settings even when the downloaded exe is gone (#178).
+pub const ARP_KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\YRust";
 
-/// `%ProgramFiles%\WinRust`, where the installed `WinRust.exe` and its update markers live.
+/// `%ProgramFiles%\YRust`, where the installed `YRust.exe` and its update markers live.
 pub fn home() -> PathBuf {
-    PathBuf::from(crate::launch::program_files_dir()).join("WinRust")
+    PathBuf::from(crate::launch::program_files_dir()).join("YRust")
 }
 
-/// `%ProgramFiles%\WinRust\WinRust.exe`.
+/// `%ProgramFiles%\YRust\YRust.exe`.
 pub fn self_exe() -> PathBuf {
-    home().join("WinRust.exe")
+    home().join("YRust.exe")
 }
 
-/// `%ProgramFiles%\WinRust\WinRust Updater.exe`: installed only when `rust-settings` is not installed.
+/// `%ProgramFiles%\YRust\YRust Updater.exe`: installed only when `rust-settings` is not installed.
 pub fn updater_exe() -> PathBuf {
-    home().join("WinRust Updater.exe")
+    home().join("YRust Updater.exe")
 }
 
 /// `%ProgramFiles%\rust-settings\rust-settings.exe`.
@@ -30,12 +30,12 @@ pub fn settings_exe() -> PathBuf {
         .join("rust-settings.exe")
 }
 
-/// True when WinRust Settings is installed (in which case Settings handles updates and standalone Updater is removed).
+/// True when YRust Settings is installed (in which case Settings handles updates and standalone Updater is removed).
 pub fn settings_installed() -> bool {
     settings_exe().is_file()
 }
 
-/// `%ProgramFiles%\WinRust\version.txt`.
+/// `%ProgramFiles%\YRust\version.txt`.
 pub fn version_file() -> PathBuf {
     home().join("version.txt")
 }
@@ -43,7 +43,7 @@ pub fn version_file() -> PathBuf {
 fn installed_version_in(home_dir: &Path, arp_display_version: Option<&str>) -> Option<String> {
     let ver_txt = fs::read_to_string(home_dir.join("version.txt")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let plug_txt = fs::read_to_string(home_dir.join("plugins.txt")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    // If WinRust.exe updated but an interrupted run left plugins on an older version, report the older plugin version
+    // If YRust.exe updated but an interrupted run left plugins on an older version, report the older plugin version
     // so the updater still offers to finish applying the release.
     if let (Some(v), Some(p)) = (&ver_txt, &plug_txt) {
         if let (Some(vv), Some(pv)) = (parse_ver(v), parse_ver(p)) {
@@ -62,13 +62,13 @@ fn installed_version_in(home_dir: &Path, arp_display_version: Option<&str>) -> O
     Some(if v.starts_with('v') { v.to_string() } else { format!("v{v}") })
 }
 
-/// The installed WinRust version: `version.txt` first, falling back to the HKLM Uninstall `DisplayVersion` value.
+/// The installed YRust version: `version.txt` first, falling back to the HKLM Uninstall `DisplayVersion` value.
 pub fn installed_version() -> Option<String> {
     let arp = crate::reg::get_text(ARP_KEY, "DisplayVersion");
     installed_version_in(&home(), arp.as_deref())
 }
 
-/// Whether automatic updates are enabled (`HKLM\...\Uninstall\WinRust\AutoUpdate != 0`). Defaults to `true` when missing.
+/// Whether automatic updates are enabled (`HKLM\...\Uninstall\YRust\AutoUpdate != 0`). Defaults to `true` when missing.
 pub fn autoupdate_enabled() -> bool {
     crate::reg::get_dword(ARP_KEY, "AutoUpdate") != Some(0)
 }
@@ -79,10 +79,10 @@ pub fn notify_only_enabled() -> bool {
     crate::reg::get_dword(ARP_KEY, "AutoUpdateNotifyOnly") == Some(1)
 }
 
-/// `%ProgramData%\WinRust\update-state.txt` (world-readable status written by `WinRust.exe autoupdate`).
+/// `%ProgramData%\YRust\update-state.txt` (world-readable status written by `YRust.exe autoupdate`).
 pub fn update_state_file() -> PathBuf {
     PathBuf::from(std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into()))
-        .join("WinRust")
+        .join("YRust")
         .join("update-state.txt")
 }
 
@@ -105,7 +105,7 @@ pub fn read_update_state() -> (Option<u64>, Option<String>, String) {
     (checked, latest, note)
 }
 
-/// Writes the last updater check state under `%ProgramData%\WinRust\update-state.txt`.
+/// Writes the last updater check state under `%ProgramData%\YRust\update-state.txt`.
 /// Best-effort: standard users may not have write access to a SYSTEM-created folder, in which case callers keep state in memory.
 pub fn write_update_state(checked_secs: u64, latest: Option<&str>, note: &str) -> std::io::Result<()> {
     let path = update_state_file();
@@ -136,20 +136,20 @@ pub fn component_label(id: &str) -> &'static str {
     }
 }
 
-/// Returns `(id, localized label)` for every WinRust component currently installed under `pf` (`%ProgramFiles%`).
+/// Returns `(id, localized label)` for every YRust component currently installed under `pf` (`%ProgramFiles%`).
 /// Paths must match `src/install/*.rs` (`bar_dir`, `rx_dir`, `files_dir`/`FILES_EXE`, `prog_dir`, `tm_dir`,
 /// `st_dir`, `ks_dir`, `pv_dir`, `wz_dir`, `wt_dir`, `db_dir`, `pu_dir`).
 pub fn installed_components_in(pf: &Path) -> Vec<(&'static str, &'static str)> {
     let checks: &[(&str, &str)] = &[
         ("topbar", r"topbar\topbar.exe"),
         ("rust-explorer", r"rust-explorer\rust-explorer.exe"),
-        ("rust-explorer-app", r"winrust-files\rs-files.exe"),
+        ("rust-explorer-app", r"yrust-files\rs-files.exe"),
         ("rust-search", r"rs-search\rs.exe"),
         ("rtaskmgr-win32", r"rtaskmgr\rtaskmgr-win32.exe"),
         ("rust-settings", r"rust-settings\rust-settings.exe"),
         ("rust-shortcuts", r"rust-shortcuts\rust-shortcuts.exe"),
         ("photoview", r"photoview\photoview.exe"),
-        ("wiztree", r"winrust-disk\wiztree.exe"),
+        ("wiztree", r"yrust-disk\wiztree.exe"),
         ("wintools", r"wintools\wintools.exe"),
         ("debloat", r"debloat\debloat.exe"),
         ("purge", r"purge\purge.exe"),
@@ -161,13 +161,13 @@ pub fn installed_components_in(pf: &Path) -> Vec<(&'static str, &'static str)> {
         .collect()
 }
 
-/// Returns `(id, label)` for every WinRust component currently installed under `%ProgramFiles%`.
+/// Returns `(id, label)` for every YRust component currently installed under `%ProgramFiles%`.
 pub fn installed_components() -> Vec<(&'static str, &'static str)> {
     let pf = PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into()));
     installed_components_in(&pf)
 }
 
-/// `Some(enabled)` when `WinRust.exe` is installed under `%ProgramFiles%\WinRust`, or `None` when not installed.
+/// `Some(enabled)` when `YRust.exe` is installed under `%ProgramFiles%\YRust`, or `None` when not installed.
 pub fn autoupdate_state() -> Option<bool> {
     self_exe().is_file().then(autoupdate_enabled)
 }
@@ -192,14 +192,14 @@ pub fn parse_ver(s: &str) -> Option<Vec<u64>> {
     parts.filter(|v| !v.is_empty())
 }
 
-/// Strictly parses `winrust-update://apply/v0.8.8` and returns `Some("v0.8.8")` only for valid version strings.
+/// Strictly parses `yrust-update://apply/v0.8.8` and returns `Some("v0.8.8")` only for valid version strings.
 pub fn parse_apply_uri(uri: &str) -> Option<String> {
     let raw = uri.trim().trim_matches('"');
     let rest = raw
-        .strip_prefix("winrust-update://apply/")
+        .strip_prefix("yrust-update://apply/")
         .or_else(|| {
             let (scheme, tail) = raw.split_once("://apply/")?;
-            scheme.eq_ignore_ascii_case("winrust-update").then_some(tail)
+            scheme.eq_ignore_ascii_case("yrust-update").then_some(tail)
         })?;
     let ver = rest.trim_end_matches('/');
     parse_ver(ver)?;
@@ -211,7 +211,7 @@ pub fn parse_apply_uri(uri: &str) -> Option<String> {
 }
 
 /// Extracts the release version string (e.g. `v0.8.7`) from a `manifest.txt` body.
-/// Handles `winrust-manifest 1` + `version v0.8.7`, `version=v0.8.7`, and a bare `v0.8.7` line.
+/// Handles `yrust-manifest 1` + `version v0.8.7`, `version=v0.8.7`, and a bare `v0.8.7` line.
 pub fn parse_manifest_version(text: &str) -> Option<String> {
     let norm = |s: &str| match s.strip_prefix(['v', 'V']) {
         Some(rest) => format!("v{rest}"),
@@ -219,7 +219,7 @@ pub fn parse_manifest_version(text: &str) -> Option<String> {
     };
     for line in text.lines() {
         let l = line.trim();
-        if l.is_empty() || l.starts_with('#') || l.starts_with("winrust-manifest") {
+        if l.is_empty() || l.starts_with('#') || l.starts_with("yrust-manifest") {
             continue;
         }
         if let Some(v) = l.strip_prefix("version=").or_else(|| l.strip_prefix("version ")) {
@@ -449,7 +449,7 @@ pub fn is_fullscreen_or_busy() -> bool {
     matches!(state, 2..=4)
 }
 
-/// Runtime status of an installed WinRust component relative to the latest check and running processes.
+/// Runtime status of an installed YRust component relative to the latest check and running processes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompState {
     UpToDate,
@@ -463,13 +463,13 @@ pub fn component_exe_paths(id: &str) -> Vec<PathBuf> {
     match id {
         "topbar" => vec![pf.join(r"topbar\topbar.exe"), pf.join(r"topbar\reshell.exe")],
         "rust-explorer" => vec![pf.join(r"rust-explorer\rs-shell.exe"), pf.join(r"rust-explorer\rust-explorer.exe")],
-        "rust-explorer-app" => vec![pf.join(r"winrust-files\rs-files.exe")],
+        "rust-explorer-app" => vec![pf.join(r"yrust-files\rs-files.exe")],
         "rust-search" => vec![pf.join(r"rs-search\rs-launcher.exe"), pf.join(r"rs-search\rs.exe")],
         "rtaskmgr-win32" => vec![pf.join(r"rtaskmgr\rtaskmgr-win32.exe")],
         "rust-settings" => vec![pf.join(r"rust-settings\rust-settings.exe")],
         "rust-shortcuts" => vec![pf.join(r"rust-shortcuts\rust-shortcuts.exe")],
         "photoview" => vec![pf.join(r"photoview\photoview.exe")],
-        "wiztree" => vec![pf.join(r"winrust-disk\wiztree.exe")],
+        "wiztree" => vec![pf.join(r"yrust-disk\wiztree.exe")],
         "wintools" => vec![pf.join(r"wintools\wintools.exe")],
         "debloat" => vec![pf.join(r"debloat\debloat.exe")],
         "purge" => vec![pf.join(r"purge\purge.exe")],
@@ -636,7 +636,7 @@ pub fn restart_stale_component(
         let pf = PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into()));
         let sh = pf.join(r"rust-explorer\rs-shell.exe");
         // Prefer starting rs-shell directly with the desktop user's normal token: `explorer.exe <shortcut>`
-        // shows error -2147219195 when Explorer is replaced by WinRust.
+        // shows error -2147219195 when Explorer is replaced by YRust.
         if !(sh.is_file() && crate::launch::executable_args(&sh, &["--overlay"])) {
             let pd = std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into());
             let lnk = PathBuf::from(pd).join(r"plugin-launcher\rs-overlay.lnk");
@@ -717,7 +717,7 @@ mod tests {
 
     #[test]
     fn installed_version_prefers_marker_and_prefixes_arp_fallback() {
-        let dir = std::env::temp_dir().join(format!("winrust-install-meta-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("yrust-install-meta-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
@@ -729,7 +729,7 @@ mod tests {
         fs::write(dir.join("version.txt"), " v0.8.8\r\n").unwrap();
         assert_eq!(installed_version_in(&dir, Some("0.8.7")).as_deref(), Some("v0.8.8"));
 
-        // Interrupted update where WinRust.exe reached v0.8.8 while plugins.txt stayed on v0.8.7
+        // Interrupted update where YRust.exe reached v0.8.8 while plugins.txt stayed on v0.8.7
         fs::write(dir.join("plugins.txt"), "v0.8.7\r\n").unwrap();
         assert_eq!(installed_version_in(&dir, Some("0.8.8")).as_deref(), Some("v0.8.7"));
         fs::write(dir.join("plugins.txt"), "v0.8.8\r\n").unwrap();
@@ -744,13 +744,13 @@ mod tests {
 
     #[test]
     fn installed_components_matches_real_program_files_layout() {
-        let dir = std::env::temp_dir().join(format!("winrust-components-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("yrust-components-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         for rel in [
             r"rs-search\rs.exe",
             r"rtaskmgr\rtaskmgr-win32.exe",
-            r"winrust-disk\wiztree.exe",
-            r"winrust-files\rs-files.exe",
+            r"yrust-disk\wiztree.exe",
+            r"yrust-files\rs-files.exe",
             r"wintools\wintools.exe",
             r"debloat\debloat.exe",
         ] {
@@ -776,7 +776,7 @@ mod tests {
 
     #[test]
     fn parse_manifest_version_reads_supported_formats() {
-        assert_eq!(parse_manifest_version("winrust-manifest 1\nversion v0.8.7\nabc file.exe\n").as_deref(), Some("v0.8.7"));
+        assert_eq!(parse_manifest_version("yrust-manifest 1\nversion v0.8.7\nabc file.exe\n").as_deref(), Some("v0.8.7"));
         assert_eq!(parse_manifest_version("v0.8.7\nabc file.exe\n").as_deref(), Some("v0.8.7"));
         assert_eq!(parse_manifest_version("version=0.8.8\n").as_deref(), Some("v0.8.8"));
         assert_eq!(parse_manifest_version("version v0.9.0\n").as_deref(), Some("v0.9.0"));
@@ -794,11 +794,11 @@ mod tests {
 
     #[test]
     fn apply_uri_accepts_only_valid_versions() {
-        assert_eq!(parse_apply_uri("winrust-update://apply/v0.8.8").as_deref(), Some("v0.8.8"));
-        assert_eq!(parse_apply_uri("\"winrust-update://apply/0.8.9/\"").as_deref(), Some("v0.8.9"));
-        assert_eq!(parse_apply_uri("WINRUST-UPDATE://apply/V1.0.0").as_deref(), Some("v1.0.0"));
-        assert_eq!(parse_apply_uri("winrust-update://apply/../../calc"), None);
-        assert_eq!(parse_apply_uri("winrust-update://other/v0.8.8"), None);
-        assert_eq!(parse_apply_uri("ms-settings:winrust"), None);
+        assert_eq!(parse_apply_uri("yrust-update://apply/v0.8.8").as_deref(), Some("v0.8.8"));
+        assert_eq!(parse_apply_uri("\"yrust-update://apply/0.8.9/\"").as_deref(), Some("v0.8.9"));
+        assert_eq!(parse_apply_uri("YRUST-UPDATE://apply/V1.0.0").as_deref(), Some("v1.0.0"));
+        assert_eq!(parse_apply_uri("yrust-update://apply/../../calc"), None);
+        assert_eq!(parse_apply_uri("yrust-update://other/v0.8.8"), None);
+        assert_eq!(parse_apply_uri("ms-settings:yrust"), None);
     }
 }

@@ -25,7 +25,7 @@ unsafe fn appear(key: isize) -> f32 {
         }
         *m.entry(key).or_insert(now)
     });
-    if !winrust_common::motion::enabled() {
+    if !yrust_common::motion::enabled() {
         return 1.0;
     }
     let t = now.saturating_sub(t0) as f32 / 260.0;
@@ -258,7 +258,7 @@ static CORNER: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::
 unsafe extern "system" fn corner_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_LBUTTONUP => {
-            let (down, up) = winrust_common::desktop::toggle_report();
+            let (down, up) = yrust_common::desktop::toggle_report();
             liquid::note(&format!("corner click: minimized {down}, restored {up}"));
             0
         }
@@ -504,7 +504,7 @@ pub(crate) unsafe fn bounce(key: isize, attention: bool) {
 /// with the hop it is in. With Windows' animation effects off the icon rests, bounce asked for or not.
 unsafe fn hop(key: isize, running: bool, attention: bool) -> f32 {
     const PERIOD: f32 = 420.0;
-    if !winrust_common::motion::enabled() {
+    if !yrust_common::motion::enabled() {
         BOUNCE.with_borrow_mut(|m| {
             m.remove(&key);
         });
@@ -1264,7 +1264,7 @@ pub(crate) unsafe fn power_with_update(restart: bool) -> bool {
         }
         CloseHandle(tok);
     }
-    let how = if restart { SHUTDOWN_RESTART } else { SHUTDOWN_POWEROFF | if winrust_common::power::fast_startup() { SHUTDOWN_HYBRID } else { 0 } };
+    let how = if restart { SHUTDOWN_RESTART } else { SHUTDOWN_POWEROFF | if yrust_common::power::fast_startup() { SHUTDOWN_HYBRID } else { 0 } };
     // nobody is logged off by force: with someone else signed in Windows refuses, and the plain restart is used
     InitiateShutdownW(null_mut(), null_mut(), 0, how | SHUTDOWN_INSTALL_UPDATES, SHTDN_REASON_MAJOR_OPERATINGSYSTEM | SHTDN_REASON_MINOR_UPGRADE | SHTDN_REASON_FLAG_PLANNED) == 0
 }

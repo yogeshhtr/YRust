@@ -7,7 +7,7 @@ use windows_sys::Win32::{
     Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*},
     UI::Shell::{DefSubclassProc, SetWindowSubclass},
 };
-use winrust_common::style::{self, Style, pal};
+use yrust_common::style::{self, Style, pal};
 
 thread_local! {
     static BG: Cell<(u32, isize)> = const { Cell::new((0, 0)) };
@@ -77,7 +77,7 @@ fn fill(dc: HDC, r: &RECT, colour: u32) {
 fn label(dc: HDC, s: &str, r: RECT, colour: u32, format: u32) {
     unsafe {
         SetBkMode(dc, TRANSPARENT as i32);
-        winrust_common::dwrite::draw_text(dc, s, r, colour, format | DT_SINGLELINE | DT_VCENTER);
+        yrust_common::dwrite::draw_text(dc, s, r, colour, format | DT_SINGLELINE | DT_VCENTER);
     }
 }
 
@@ -217,7 +217,7 @@ fn measure_menu(h: HWND, m: &mut MEASUREITEMSTRUCT) {
     let (cx, cy) = unsafe {
         let dc = GetDC(h);
         let old = SelectObject(dc, ui_font());
-        let sz = winrust_common::dwrite::measure_text(dc, &expanded, 0, DT_SINGLELINE | DT_NOPREFIX);
+        let sz = yrust_common::dwrite::measure_text(dc, &expanded, 0, DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(dc, old);
         ReleaseDC(h, dc);
         sz

@@ -49,7 +49,7 @@ pub fn subkeys(path: &str) -> Vec<String> {
 }
 
 /// `HKLM\x` -> (HKEY_LOCAL_MACHINE, "x" as UTF-16). None for an unknown root.
-/// When `WINRUST_SID` is set (cross-account UAC), `HKCU\...` targets `HKU\<sid>\...` like `user_args` (#642).
+/// When `YRUST_SID` is set (cross-account UAC), `HKCU\...` targets `HKU\<sid>\...` like `user_args` (#642).
 fn split(path: &str) -> Option<(windows_sys::Win32::System::Registry::HKEY, Vec<u16>)> {
     let sid = std::env::var(SID_ENV).ok().filter(|s| valid_sid(s));
     split_for(path, sid.as_deref())
@@ -188,7 +188,7 @@ pub fn dword(out: &str) -> Option<u32> {
 
 /// Set by the installer for its children when the signed-in user is not the elevated account (UAC was answered with another
 /// administrator): the SID of the signed-in user. Per-user keys then go to `HKU\<sid>`, not to the elevated account's HKCU.
-pub const SID_ENV: &str = "WINRUST_SID";
+pub const SID_ENV: &str = "YRUST_SID";
 
 pub fn valid_sid(s: &str) -> bool {
     s.starts_with("S-1-") && s.len() > 4 && s.chars().all(|c| c.is_ascii_digit() || c == '-' || c == 'S')
@@ -247,7 +247,7 @@ mod tests {
 
     #[test]
     fn native_write_enumerate_delete() {
-        let k = r"HKCU\Software\winrust-reg-test-5c1d";
+        let k = r"HKCU\Software\yrust-reg-test-5c1d";
         assert!(set_dword(k, "a", 7) && get_dword(k, "a") == Some(7));
         assert!(set_dword(k, "a", 0x8000_0001) && get_dword(k, "a") == Some(0x8000_0001));
         assert_eq!(values(k), [("a".to_string(), 4, 0x8000_0001u32.to_le_bytes().to_vec())]);
@@ -255,8 +255,8 @@ mod tests {
         assert!(set_text(k, "", "default text") && get_text(k, "").as_deref() == Some("default text"));
         assert!(delete_value(k, "a") && get_dword(k, "a").is_none());
         assert!(delete_value(k, "a"), "already gone counts as done");
-        unsafe { windows_sys::Win32::System::Registry::RegDeleteTreeW(windows_sys::Win32::System::Registry::HKEY_CURRENT_USER, w(r"Software\winrust-reg-test-5c1d").as_ptr()) };
-        assert!(values(r"HKCU\Software\no-such-key-winrust").is_empty());
+        unsafe { windows_sys::Win32::System::Registry::RegDeleteTreeW(windows_sys::Win32::System::Registry::HKEY_CURRENT_USER, w(r"Software\yrust-reg-test-5c1d").as_ptr()) };
+        assert!(values(r"HKCU\Software\no-such-key-yrust").is_empty());
         let sz: Vec<u8> = w(r"C:\x.exe /s").iter().flat_map(|c| c.to_le_bytes()).collect();
         assert_eq!(text(1, &sz).as_deref(), Some(r"C:\x.exe /s"));
         assert_eq!(text(3, &[1, 2]), None);
@@ -267,11 +267,11 @@ mod tests {
     fn native_read() {
         assert!(exists(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", Some("ProductName")));
         assert!(exists(r"HKLM\SOFTWARE\Microsoft", None));
-        assert!(!exists(r"HKLM\SOFTWARE\no-such-key-winrust", None));
+        assert!(!exists(r"HKLM\SOFTWARE\no-such-key-yrust", None));
         assert!(!exists(r"BAD\x", None));
         assert!(get_dword(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentMajorVersionNumber").is_some_and(|v| v >= 10));
         assert_eq!(get_dword(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "ProductName"), None, "REG_SZ is not a DWORD");
         assert!(subkeys(r"HKLM\SOFTWARE").iter().any(|k| k == "Microsoft"));
-        assert!(subkeys(r"HKLM\SOFTWARE\no-such-key-winrust").is_empty());
+        assert!(subkeys(r"HKLM\SOFTWARE\no-such-key-yrust").is_empty());
     }
 }

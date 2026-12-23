@@ -7,7 +7,7 @@ pub fn extra(en: &str, or: &'static str) -> &'static str {
     text(crate::lang!(), en).unwrap_or(or)
 }
 
-/// Localize a WinRust Start menu shortcut without changing its path or pin identity.
+/// Localize a YRust Start menu shortcut without changing its path or pin identity.
 pub fn start_name(stem: &str) -> &str {
     if stem.starts_with("YRust ") && crate::lang!() == Lang::ZhTw {
         return text(Lang::ZhTw, stem).unwrap_or(stem);
@@ -536,7 +536,7 @@ pub fn text(l: Lang, en: &str) -> Option<&'static str> {
             "Yellow" => "黃色",
             "Green" => "綠色",
             "Graphite" => "石墨色",
-            // WinRust built-in tools (plugins/wintools/src/gui.rs & src/install/tools.rs)
+            // YRust built-in tools (plugins/wintools/src/gui.rs & src/install/tools.rs)
             "YRust Notepad" => "YRust 記事本",
             "YRust Calculator" => "YRust 小算盤",
             "YRust Registry Editor" => "YRust 登錄編輯程式",
@@ -763,7 +763,7 @@ pub fn text(l: Lang, en: &str) -> Option<&'static str> {
             "Yellow" => "Жовтий",
             "Green" => "Зелений",
             "Graphite" => "Графітовий",
-            // WinRust built-in tools (plugins/wintools/src/gui.rs & src/install/tools.rs)
+            // YRust built-in tools (plugins/wintools/src/gui.rs & src/install/tools.rs)
             "YRust Notepad" => "YRust Блокнот",
             "YRust Calculator" => "YRust Калькулятор",
             "YRust Registry Editor" => "YRust Редактор реєстру",

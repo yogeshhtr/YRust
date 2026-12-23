@@ -6,7 +6,7 @@ use winapi::um::{
     winnt::{KEY_READ, KEY_SET_VALUE, REG_DWORD, REG_EXPAND_SZ, REG_SZ},
     winreg::*,
 };
-use winrust_common::{reg, startup::{self, Scope}};
+use yrust_common::{reg, startup::{self, Scope}};
 
 struct Source {
     label: &'static str,
@@ -196,7 +196,7 @@ fn tasks() -> Vec<Item> {
 
 const SERVICES_KEY: &str = r"SYSTEM\CurrentControlSet\Services";
 /// Службы, отключённые здесь (Start 2 → 3): имя значения = имя службы.
-const SVC_OFF: &str = r"SOFTWARE\WinRust\rtaskmgr\StartupSvc";
+const SVC_OFF: &str = r"SOFTWARE\YRust\rtaskmgr\StartupSvc";
 
 fn create(r: HKEY, path: &str) -> Option<HKEY> {
     let mut k: HKEY = null_mut();
@@ -396,7 +396,7 @@ mod tests {
         let xml = events_xml("System", "*", 40); // more than one EvtNext batch
         assert_eq!(xml.matches("<Event ").count(), 40);
         assert!(xml.trim_end().ends_with("</Event>") && !xml.contains('\0'));
-        assert_eq!(events_xml("No-Such-Channel/winrust", "*", 5), "");
+        assert_eq!(events_xml("No-Such-Channel/yrust", "*", 5), "");
     }
 
     #[test]

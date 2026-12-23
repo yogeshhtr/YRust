@@ -105,7 +105,7 @@ fn measure_fly(count: usize) -> (usize, i32, i32) {
         let dc = CreateCompatibleDC(null_mut());
         let f = hint_font(fly_px(12));
         let of = SelectObject(dc, f);
-        let (_, bh) = winrust_common::dwrite::measure_text(dc, fly_hint(count == 0), w - 2 * fly_px(10), DT_LEFT | DT_NOPREFIX | DT_WORDBREAK);
+        let (_, bh) = yrust_common::dwrite::measure_text(dc, fly_hint(count == 0), w - 2 * fly_px(10), DT_LEFT | DT_NOPREFIX | DT_WORDBREAK);
         SelectObject(dc, of);
         DeleteObject(f);
         DeleteDC(dc);
@@ -161,7 +161,7 @@ pub(super) unsafe fn fly_toggle() {
     TRAY_MENU_OWNER.set(0);
     FHOT.set(-1);
     let (x, y, fw, fh) = fly_layout(w, now_ms());
-    let animate = winrust_common::motion::enabled();
+    let animate = yrust_common::motion::enabled();
     SetLayeredWindowAttributes(w, 0, if animate { 0 } else { 255 }, LWA_ALPHA); // tf_step fades it in; opaque at once with animation effects off
     let slide = if animate { tf_slide(0.0) } else { 0 };
     SetWindowPos(w, HWND_TOPMOST, x, y + slide, fw, fh, SWP_SHOWWINDOW);
@@ -250,7 +250,7 @@ pub(super) unsafe fn tf_slide(e: f32) -> i32 {
 /// Opening progress 0..1 of the tray flyout, eased, and of its icon `n` (each one starts 25 ms after the previous).
 /// With Windows' animation effects off the flyout is there at once.
 pub(super) unsafe fn tf_progress(n: i32) -> f32 {
-    if !winrust_common::motion::enabled() {
+    if !yrust_common::motion::enabled() {
         return 1.0;
     }
     let age = now_ms().saturating_sub(TF_ANIM.get().0) as f32;
@@ -334,7 +334,7 @@ pub(super) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             } else {
                 RECT { left: fly_px(10), top: fly_px(8) + over.len().div_ceil(cols) as i32 * fly_px(FCELL) + fly_px(8), right: r.right - fly_px(10), bottom: r.bottom - fly_px(4) }
             };
-            winrust_common::dwrite::draw_text(dc, tip, tr, pal().dim, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK);
+            yrust_common::dwrite::draw_text(dc, tip, tr, pal().dim, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK);
             SelectObject(dc, of);
             DeleteObject(f);
             BitBlt(wdc, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
@@ -485,7 +485,7 @@ unsafe fn paint_vol_osd_content(dc: HDC, w: i32, h: i32) {
     let vol = vol.max(0);
     let f_glyph = CreateFontW(
         -sc(18), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0,
-        wide(winrust_common::style::icon_face()).as_ptr(),
+        wide(yrust_common::style::icon_face()).as_ptr(),
     );
     let of = SelectObject(dc, f_glyph);
     SetBkMode(dc, TRANSPARENT as i32);
@@ -976,7 +976,7 @@ pub(super) unsafe extern "system" fn tip_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             let of = SelectObject(dc, f);
             SetBkMode(dc, TRANSPARENT as i32);
             let tr = RECT { left: sc(8), top: sc(5), right: r.right - sc(8), bottom: r.bottom - sc(5) };
-            TIP.with_borrow(|s| winrust_common::dwrite::draw_text(dc, s, tr, pal().text, DT_CENTER | DT_NOPREFIX | DT_WORDBREAK));
+            TIP.with_borrow(|s| yrust_common::dwrite::draw_text(dc, s, tr, pal().text, DT_CENTER | DT_NOPREFIX | DT_WORDBREAK));
             SelectObject(dc, of);
             DeleteObject(f);
         }
@@ -1001,7 +1001,7 @@ pub(super) unsafe extern "system" fn tip_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         let of = SelectObject(mdc, f);
         SetBkMode(mdc, TRANSPARENT as i32);
         let tr = RECT { left: sc(8), top: sc(5), right: r.right - sc(8), bottom: r.bottom - sc(5) };
-        TIP.with_borrow(|s| winrust_common::dwrite::draw_text(mdc, s, tr, pal().text, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK));
+        TIP.with_borrow(|s| yrust_common::dwrite::draw_text(mdc, s, tr, pal().text, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK));
         SelectObject(mdc, of);
         DeleteObject(f);
     }
@@ -1025,7 +1025,7 @@ pub(super) unsafe fn tip_text(h: i32) -> String {
         KEYB => t!("Сенсорная клавиатура", "Touch keyboard", ja: "タッチ キーボード", pt: "Teclado virtual", zh: "触摸键盘", es: "Teclado táctil", de: "Touchtastatur", fr: "Clavier tactile", tr: "Dokunmatik klavye", tw: "觸控式鍵盤", ko: "터치 키보드", uk: "Сенсорна клавіатура").into(),
         0 => t!("Start", "Start", tw: "開始", zh: "开始", uk: "Пуск").into(),
         TAPP => t!("Hidden icons", "Hidden icons", tw: "隱藏的圖示", zh: "隐藏的图标", uk: "Приховані значки").into(),
-        GEAR if crate::winrust_settings().is_some() => t!("Настройки YRust", "YRust Settings", ja: "YRust の設定", pt: "Configurações do YRust", zh: "YRust 设置", es: "Configuración de YRust", de: "YRust-Einstellungen", fr: "Paramètres de YRust", tr: "YRust ayarları", tw: "YRust 設定", ko: "YRust 설정", uk: "Налаштування YRust").into(),
+        GEAR if crate::yrust_settings().is_some() => t!("Настройки YRust", "YRust Settings", ja: "YRust の設定", pt: "Configurações do YRust", zh: "YRust 设置", es: "Configuración de YRust", de: "YRust-Einstellungen", fr: "Paramètres de YRust", tr: "YRust ayarları", tw: "YRust 設定", ko: "YRust 설정", uk: "Налаштування YRust").into(),
         GEAR => t!("Настройки панели", "Bar settings", ja: "バーの設定", pt: "Configurações da barra", zh: "任务栏设置", es: "Configuración de la barra", de: "Leisteneinstellungen", fr: "Paramètres de la barre", tr: "Çubuk ayarları", tw: "工作列設定", ko: "작업 표시줄 설정", uk: "Налаштування панелі").into(),
         SHOWDESK => t!("Показать рабочий стол", "Show desktop", ja: "デスクトップを表示", pt: "Mostrar a área de trabalho", zh: "显示桌面", es: "Mostrar escritorio", de: "Desktop anzeigen", fr: "Afficher le bureau", tr: "Masaüstünü göster", tw: "顯示桌面", uk: "Показати робочий стіл").into(),
         CLOCK => {
@@ -1152,7 +1152,7 @@ pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Opti
     thumb_drop();
     let (dc, f) = (GetDC(tw), tip_font());
     let of = SelectObject(dc, f);
-    let (tw_px, th_px) = winrust_common::dwrite::measure_text(dc, &s, sc(280), DT_NOPREFIX | DT_WORDBREAK);
+    let (tw_px, th_px) = yrust_common::dwrite::measure_text(dc, &s, sc(280), DT_NOPREFIX | DT_WORDBREAK);
     SelectObject(dc, of);
     DeleteObject(f);
     ReleaseDC(tw, dc);

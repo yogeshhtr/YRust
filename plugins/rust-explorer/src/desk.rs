@@ -370,7 +370,7 @@ pub fn drag_end(h: HWND, list: HWND) -> bool {
     let mut ht: LVHITTESTINFO = unsafe { std::mem::zeroed() };
     ht.pt = pt;
     let tgt = put(list, LVM_HITTEST, 0, &mut ht as *mut _ as isize);
-    if winrust_common::shortcuts::current_mods() & winrust_common::shortcuts::MOD_ALT != 0 && !paths.is_empty() {
+    if yrust_common::shortcuts::current_mods() & yrust_common::shortcuts::MOD_ALT != 0 && !paths.is_empty() {
         // Alt+drag: a shortcut in the folder icon under the pointer, or in the desktop folder itself (#1017)
         let to = if tgt >= 0 && !sel.contains(&(tgt as usize)) {
             ST.with_borrow(|st| st.rows.get(tgt as usize).filter(|r| r.dir).map(|r| st.dir.join(&r.name)))
@@ -395,7 +395,7 @@ pub fn drag_end(h: HWND, list: HWND) -> bool {
         let target = ST.with_borrow(|st| st.rows.get(tgt as usize).filter(|r| !r.hdr && (r.dir || r.name == BIN || sh::takes_files(std::path::Path::new(&r.name)))).map(|r| (st.dir.join(&r.name), r.dir)));
         if let Some((t, is_dir)) = target.filter(|_| !paths.is_empty()) {
             let _ = dir;
-            use winrust_common::shortcuts::{current_mods, MOD_CONTROL};
+            use yrust_common::shortcuts::{current_mods, MOD_CONTROL};
             if is_bin(&t) { delete_in_background(h, &paths); } // onto the Recycle Bin icon: into the bin
             else if is_dir && current_mods() & MOD_CONTROL != 0 { shell_paste(h, false, &paths, &t); } // Ctrl: a copy
             else if is_dir { move_to(h, &paths, &t); }

@@ -1,7 +1,7 @@
 //! Instant rows of the search card, shown above the file results: a calculator, Windows tools and settings by name,
 //! `kill <name>` for running programs. A row is one string
 //! "\u{1}title\u{1}subtitle\u{1}glyph\u{1}action" so it travels in the same list as the file paths.
-use winrust_common::{t, tf};
+use yrust_common::{t, tf};
 
 pub const TAG: char = '\u{1}';
 
@@ -19,10 +19,10 @@ pub fn split(r: &str) -> Option<(&str, &str, &str, &str)> {
 }
 
 pub fn answers(q: &str, procs: impl FnOnce() -> Vec<(u32, String)>) -> Vec<String> {
-    answers_for_language(q, procs, winrust_common::lang!())
+    answers_for_language(q, procs, yrust_common::lang!())
 }
 
-fn answers_for_language(q: &str, procs: impl FnOnce() -> Vec<(u32, String)>, lang: winrust_common::Lang) -> Vec<String> {
+fn answers_for_language(q: &str, procs: impl FnOnce() -> Vec<(u32, String)>, lang: yrust_common::Lang) -> Vec<String> {
     let q = q.trim();
     let ql = q.to_lowercase();
     let mut v = vec![];
@@ -60,8 +60,8 @@ fn answers_for_language(q: &str, procs: impl FnOnce() -> Vec<(u32, String)>, lan
     let ours = !cfg!(test) && std::env::var_os("ProgramFiles").is_some_and(|p| std::path::Path::new(&p).join(r"wintools\wintools.exe").is_file());
     let replaced = |c: &str| ["notepad", "calc", "regedit", "devmgmt.msc", "diskmgmt.msc", "eventvwr.msc"].contains(&c);
     let description = |k: &(&'static str, &'static str, &'static str, &'static str, &'static str, &'static str)| {
-        use winrust_common::Lang;
-        winrust_common::tables::text(lang, k.2).unwrap_or(match lang {
+        use yrust_common::Lang;
+        yrust_common::tables::text(lang, k.2).unwrap_or(match lang {
             Lang::Ru => k.1,
             Lang::Ja => k.3,
             Lang::Pt => k.4,
@@ -203,7 +203,7 @@ mod tests {
 
     #[test]
     fn two_ideograph_localized_tool_queries() {
-        use winrust_common::Lang;
+        use yrust_common::Lang;
         let simplified = "\u{7ec8}\u{7aef}";
         let traditional = "\u{7d42}\u{7aef}";
         let actions = |q: &str, lang| {

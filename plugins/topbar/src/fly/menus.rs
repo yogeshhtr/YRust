@@ -28,7 +28,7 @@ pub(super) fn r(l: i32, t: i32, rr: i32, b: i32) -> RECT {
 }
 
 /// The tile's corner button: Wi-Fi's network list, the settings pages of Bluetooth and the hotspot, the night light's
-/// strengths (WinRust Settings' own filter only: Windows' night light has one).
+/// strengths (YRust Settings' own filter only: Windows' night light has one).
 pub(super) fn more(tile: u8) -> Option<Act> {
     match tile {
         0 => Some(Act::WifiMore),
@@ -43,7 +43,7 @@ pub(super) fn more(tile: u8) -> Option<Act> {
 /// Start's power buttons, left to right: lock, sleep, hibernate (where the PC can), restart, shut down.
 pub(super) fn power_order() -> &'static [u8] {
     static HIB: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *HIB.get_or_init(winrust_common::power::can_hibernate) { &[0, 1, 4, 2, 3] } else { &[0, 1, 2, 3] }
+    if *HIB.get_or_init(yrust_common::power::can_hibernate) { &[0, 1, 4, 2, 3] } else { &[0, 1, 2, 3] }
 }
 
 /// A power button's icon and what it is called.
@@ -239,7 +239,7 @@ pub fn context_menu(x: i32) {
             Some(B::Cascade) => crate::arrange::arrange(B::Cascade),
             Some(B::Stacked) => crate::arrange::arrange(B::Stacked),
             Some(B::SideBySide) => crate::arrange::arrange(B::SideBySide),
-            Some(B::ShowDesktop) => winrust_common::desktop::toggle(),
+            Some(B::ShowDesktop) => yrust_common::desktop::toggle(),
             // with rtaskmgr-win32 installed this is our task manager; a full path because explorer.exe does not search PATH
             Some(B::TaskMgr) => open(&wide(&format!(r"{}\System32\taskmgr.exe", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())))),
             Some(B::Lock) => crate::arrange::set_locked(!crate::arrange::locked()),
@@ -353,7 +353,7 @@ unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i
             return;
         }
         3 => {
-            winrust_common::reveal(path);
+            yrust_common::reveal(path);
         }
         4 => {
             start_toggle(path);
@@ -368,10 +368,10 @@ pub(super) fn output_title() -> &'static str {
     t!("Вывод звука", "Audio output", ja: "音声出力", pt: "Saída de áudio", zh: "音频输出", tw: "音訊輸出", uk: "Вивід звуку")
 }
 
-pub(super) fn output_items(devices: &[winrust_common::audio::Dev]) -> Vec<MItem> {
+pub(super) fn output_items(devices: &[yrust_common::audio::Dev]) -> Vec<MItem> {
     devices.iter().enumerate().map(|(i, dev)| {
         // Prefix duplicates so the number survives truncation on a narrow menu.
-        let same = |d: &&winrust_common::audio::Dev| d.name == dev.name;
+        let same = |d: &&yrust_common::audio::Dev| d.name == dev.name;
         let label = if devices.iter().filter(same).nth(1).is_some() {
             format!("{}. {}", devices[..i].iter().filter(same).count() + 1, dev.name)
         } else {
@@ -383,7 +383,7 @@ pub(super) fn output_items(devices: &[winrust_common::audio::Dev]) -> Vec<MItem>
 
 /// The sound outputs to pick from. `back`: opened from the quick settings, which return once a device is picked.
 pub(crate) unsafe fn output_menu(back: bool) {
-    use winrust_common::audio;
+    use yrust_common::audio;
     let devices = audio::devices(false);
     if devices.is_empty() {
         let msg = t!("Нет доступных устройств вывода", "No audio outputs available", ja: "使用可能な出力デバイスがありません", pt: "Nenhuma saída disponível", zh: "没有可用的音频输出设备", tw: "沒有可用的音訊輸出裝置", uk: "Немає доступних пристроїв виведення");

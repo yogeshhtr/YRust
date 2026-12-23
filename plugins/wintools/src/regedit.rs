@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::os::windows::process::CommandExt;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::System::Registry::*;
-use winrust_common::{reg, t, tf};
+use yrust_common::{reg, t, tf};
 
 const ROOTS: [(&str, HKEY); 5] = [
     ("HKEY_CLASSES_ROOT", HKEY_CLASSES_ROOT),
@@ -353,7 +353,7 @@ fn new_value(h: HWND, ty: u32) {
 
 /// `reg export` of the key before anything in it is deleted. false = no backup, so do not delete.
 fn backup(h: HWND, path: &str) -> bool {
-    let Some(dir) = std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join(r"WinRust\regedit-backups")) else { return false };
+    let Some(dir) = std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join(r"YRust\regedit-backups")) else { return false };
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
     let file = dir.join(format!("{stamp}.reg"));
     let ok = std::fs::create_dir_all(&dir).is_ok()

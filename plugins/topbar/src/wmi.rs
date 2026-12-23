@@ -117,7 +117,7 @@ mod tests {
     fn converts_wmi_text_and_preserves_missing_values() {
         use super::{VARIANT, variant_string};
 
-        let command_line = r#""C:\Program Files\WinRust\topbar.exe" --name=écran"#;
+        let command_line = r#""C:\Program Files\YRust\topbar.exe" --name=écran"#;
         assert_eq!(variant_string(&VARIANT::from(command_line)).as_deref(), Some(command_line));
         assert_eq!(variant_string(&VARIANT::from("")), None);
         assert_eq!(variant_string(&VARIANT::default()), None);

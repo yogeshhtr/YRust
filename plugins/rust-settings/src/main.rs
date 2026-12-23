@@ -3,7 +3,7 @@
 // Pages: Display (resolution, refresh rate, scale, orientation, HDR, night light, arrangement of several displays by dragging), Sound (output/input
 // device, volume, mute, volume per app), Power & storage (battery, power plan, drives with the disk model and SSD/HDD, disk cleanup), Network (adapters, Wi-Fi on every adapter:
 // radio, connect with a password or 802.1X user name/password, hidden networks, disconnect/forget on right click; mobile hotspot; VPN; proxy), Bluetooth (radio,
-// airplane mode, paired and nearby devices), Apps (installed programs, uninstall), Default apps (WinRust Notepad, WinRust
+// airplane mode, paired and nearby devices), Apps (installed programs, uninstall), Default apps (YRust Notepad, YRust
 // Player, Photo Viewer and the wintools redirects: which file types and programs already open with them, links to Windows'
 // Default apps page), Windows Update (check, install), Personalization, Right-click menu, Security, Shortcuts, About.
 // Without `page` (or with a bare ms-settings:, Win+I) it opens the home grid of pages. `page` is a name or an ms-settings: address;
@@ -18,7 +18,7 @@
 // Several displays: pick the display the rows act on, extend/duplicate/one screen only (confirmed like a resolution), make main.
 // shortcut: night light is a colour filter of our own (a gamma ramp kept by a helper process), not Windows' schedule-driven one (an undocumented per-build blob).
 #[macro_use]
-extern crate winrust_common;
+extern crate yrust_common;
 mod glyphs;
 mod handlers;
 mod home;
@@ -147,9 +147,9 @@ enum Op {
     HotName, // asks for the hotspot's network name
     HotPass, // asks for the hotspot's password
     SettingsLayout, // grid home vs left sidebar list
-    Look(u8), // a setting of the WinRust bar, see look.rs
-    WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
-    WinRustNotifyOnly, // switch between silent auto-install and notify-before-install
+    Look(u8), // a setting of the YRust bar, see look.rs
+    YRustAutoUpdate, // turns YRust's scheduled auto-update on/off
+    YRustNotifyOnly, // switch between silent auto-install and notify-before-install
     LiveScreen, // which display the video rows below act on
     LiveVolume,
     LiveSpeed,
@@ -172,14 +172,14 @@ enum Cmd {
     Vpn(ext::Vpn),
     CleanTemp,
     EmptyBin,
-    /// Check for a newer WinRust without admin rights (read-only).
-    WinRustUpdate,
-    /// Apply a detected WinRust update in-place inside Settings (asks UAC when clicked).
-    WinRustApply(String),
+    /// Check for a newer YRust without admin rights (read-only).
+    YRustUpdate,
+    /// Apply a detected YRust update in-place inside Settings (asks UAC when clicked).
+    YRustApply(String),
     /// Restart one stale updated component in-place from Settings.
-    WinRustRestart(&'static str),
+    YRustRestart(&'static str),
     /// Restart all stale updated components in-place from Settings.
-    WinRustRestartAll,
+    YRustRestartAll,
     /// The uninstall command and the program's icon (file, index).
     Uninstall(String, Option<(String, i32)>),
     BtPair(String),
@@ -296,7 +296,7 @@ enum Prompt {
 thread_local! { static APP: RefCell<App> = RefCell::new(App::default()) }
 
 /// Words that select each page, in the order of `pages()`.
-const PAGE_KEYS: [&[&str]; 14] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet"], &["bluetooth", "airplane"], &["apps"], &["defaultapps", "default"], &["update"], &["personal", "color", "theme"], &["contextmenu", "rightclick"], &["security", "defender"], &["shortcut", "hotkey", "keyboard"], &["winrust", "updater"], &["about"]];
+const PAGE_KEYS: [&[&str]; 14] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet"], &["bluetooth", "airplane"], &["apps"], &["defaultapps", "default"], &["update"], &["personal", "color", "theme"], &["contextmenu", "rightclick"], &["security", "defender"], &["shortcut", "hotkey", "keyboard"], &["yrust", "updater"], &["about"]];
 
 const NET_PAGE: usize = 3;
 const BT_PAGE: usize = 4;
@@ -306,14 +306,14 @@ const WU_PAGE: usize = 7;
 const MENU_PAGE: usize = 9;
 const SECURITY_PAGE: usize = 10;
 const SHORTCUTS_PAGE: usize = 11;
-const WINRUST_UPDATE_PAGE: usize = 12;
+const YRUST_UPDATE_PAGE: usize = 12;
 
 thread_local! { static EXPANDED: RefCell<Option<String>> = const { RefCell::new(None) } } // the adapter whose details show
 thread_local! { static RADIO: std::cell::Cell<Option<(bool, bool)>> = const { std::cell::Cell::new(None) } }
 
 static BY_DATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The colours of the shared WinRust style (the topbar settings window picks it), derived once per paint: quiet surfaces a few
+/// The colours of the shared YRust style (the topbar settings window picks it), derived once per paint: quiet surfaces a few
 /// percent lighter than the background, hairline separators, one accent.
 struct Theme {
     bg: u32,
@@ -328,7 +328,7 @@ struct Theme {
     square: bool,
 }
 
-use winrust_common::style::rgb;
+use yrust_common::style::rgb;
 
 /// Icon and tile colour of each page, in the order of `pages()` (the coloured squares of macOS' System Settings).
 const ICONS: [(&str, u32); 14] = [
@@ -370,7 +370,7 @@ impl Map {
     }
 }
 
-const SETTINGS_KEY: &str = r"Software\WinRust\Settings";
+const SETTINGS_KEY: &str = r"Software\YRust\Settings";
 const LIST_LAYOUT_VAL: &str = "ListLayout";
 const SIDE: i32 = 228;
 const NAV_TOP: i32 = 54;
@@ -421,15 +421,15 @@ const EM_SETMARGINS: u32 = 0xD3;
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
-        if msg == winrust_common::style::msg() {
-            winrust_common::style::reload(); // the style or UI font changed: repaint in it
+        if msg == yrust_common::style::msg() {
+            yrust_common::style::reload(); // the style or UI font changed: repaint in it
             frame(hwnd);
-            winrust_common::icons::apply(hwnd, 1);
+            yrust_common::icons::apply(hwnd, 1);
             sync_ui_font_row(hwnd);
             return 0;
         }
-        if msg == winrust_common::shortcuts::msg() {
-            winrust_common::shortcuts::reload();
+        if msg == yrust_common::shortcuts::msg() {
+            yrust_common::shortcuts::reload();
             if APP.with_borrow(|a| a.page == SHORTCUTS_PAGE) {
                 refresh_page(hwnd);
             } else {
@@ -576,13 +576,13 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 0
             }
             WM_VSCROLL => scrollbar::on_vscroll(hwnd, wp),
-            winrust_common::touch::WM_GESTURENOTIFY => {
-                winrust_common::touch::allow_vertical_pan(hwnd);
+            yrust_common::touch::WM_GESTURENOTIFY => {
+                yrust_common::touch::allow_vertical_pan(hwnd);
                 DefWindowProcW(hwnd, msg, wp, lp)
             }
-            winrust_common::touch::WM_GESTURE if APP.with_borrow(|a| a.pick.is_some()) => {
+            yrust_common::touch::WM_GESTURE if APP.with_borrow(|a| a.pick.is_some()) => {
                 let step = (28 * APP.with_borrow(|a| a.dpi.max(96)) / 96).max(1);
-                if let Some(steps) = winrust_common::touch::vertical_pan_steps(hwnd, lp, step) {
+                if let Some(steps) = yrust_common::touch::vertical_pan_steps(hwnd, lp, step) {
                     if steps != 0 {
                         APP.with_borrow_mut(|a| {
                             if let Some(pk) = a.pick.as_mut() {
@@ -601,9 +601,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     DefWindowProcW(hwnd, msg, wp, lp)
                 }
             }
-            winrust_common::touch::WM_GESTURE => {
+            yrust_common::touch::WM_GESTURE => {
                 let dpi = APP.with_borrow(|a| a.dpi.max(96) as u32);
-                if let Some(dy) = winrust_common::touch::vertical_pan_logical(hwnd, lp, dpi) {
+                if let Some(dy) = yrust_common::touch::vertical_pan_logical(hwnd, lp, dpi) {
                     if dy != 0 {
                         APP.with_borrow_mut(|a| a.hover = None);
                         clamp_scroll(hwnd, dy);
@@ -712,13 +712,13 @@ fn main() {
     }
     if args.get(1).map(String::as_str) == Some("--restart-component") {
         let target = args.get(2).map(String::as_str).unwrap_or("all");
-        if target != "all" && winrust_common::install::component_exe_paths(target).is_empty() {
+        if target != "all" && yrust_common::install::component_exe_paths(target).is_empty() {
             std::process::exit(2);
         }
         let r = if target == "all" {
-            winrust_common::install::restart_all_stale_components(|_| false, |_| 0).map(|_| ())
+            yrust_common::install::restart_all_stale_components(|_| false, |_| 0).map(|_| ())
         } else {
-            winrust_common::install::restart_stale_component(target, |_| false, |_| 0)
+            yrust_common::install::restart_stale_component(target, |_| false, |_| 0)
         };
         std::process::exit(if r.is_ok() { 0 } else { 1 });
     }
@@ -733,11 +733,11 @@ fn main() {
     }
     let arg1 = args.get(1).map(String::as_str);
     let start = start_page(arg1);
-    let class = wide("WinRustSettings");
+    let class = wide("YRustSettings");
     // Only a plain launch (the taskbar gear or Win+I) reuses a window. A page or update URI still runs its own action.
     let _home_instance = if start.is_none() {
         use std::os::windows::io::{FromRawHandle, OwnedHandle};
-        let name = wide(r"Local\WinRust.Settings.Home");
+        let name = wide(r"Local\YRust.Settings.Home");
         unsafe {
             let h = windows_sys::Win32::System::Threading::CreateMutexW(null(), 0, name.as_ptr());
             let starting = !h.is_null() && GetLastError() == ERROR_ALREADY_EXISTS;
@@ -759,26 +759,26 @@ fn main() {
         windows_sys::Win32::Graphics::GdiPlus::GdiplusStartup(&mut token, &input, null_mut()); // for the smooth rounded shapes
         SetProcessDPIAware();
         let dpi = GetDpiForSystem() as i32;
-        let apply_ver = arg1.and_then(winrust_common::install::parse_apply_uri);
+        let apply_ver = arg1.and_then(yrust_common::install::parse_apply_uri);
         let (pg, lay) = (pages(), display::layout()); // read before the borrow: COM calls inside can run the window procedure
         APP.with_borrow_mut(|a| (a.pages, a.page, a.dpi, a.layout) = (pg, start.unwrap_or(0), dpi, lay));
         refresh_fonts();
         let inst = GetModuleHandleW(null());
         let wc = WNDCLASSW { style: 0, lpfnWndProc: Some(proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: LoadIconW(inst, 1 as _), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
         RegisterClassW(&wc);
-        let p = winrust_common::place::centered(940 * dpi / 96, 620 * dpi / 96);
+        let p = yrust_common::place::centered(940 * dpi / 96, 620 * dpi / 96);
         let hwnd = CreateWindowExW(0, class.as_ptr(), wide(t!("Параметры", "Settings", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", uk: "Параметри")).as_ptr(), WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_CLIPCHILDREN | WS_VSCROLL, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
         frame(hwnd);
-        winrust_common::icons::apply(hwnd, 1);
+        yrust_common::icons::apply(hwnd, 1);
         MAIN.store(hwnd as isize, std::sync::atomic::Ordering::Relaxed);
         wifi::watch(hwnd);
         if let Some(ver) = apply_ver {
-            let already = winrust_common::install::installed_version()
-                .and_then(|cur| winrust_common::install::parse_ver(&cur))
-                .zip(winrust_common::install::parse_ver(&ver))
+            let already = yrust_common::install::installed_version()
+                .and_then(|cur| yrust_common::install::parse_ver(&cur))
+                .zip(yrust_common::install::parse_ver(&ver))
                 .is_some_and(|(cur, tgt)| cur >= tgt);
             if !already {
-                run_winrust_apply(ver);
+                run_yrust_apply(ver);
             }
         }
         LIST_LAYOUT.set(sys::dword(HKEY_CURRENT_USER, SETTINGS_KEY, LIST_LAYOUT_VAL).unwrap_or(0) != 0);
@@ -897,8 +897,8 @@ mod tests {
         assert_eq!(os_name("Windows 10 Pro", 19045), "Windows 10 Pro");
         assert_eq!(gb(16 << 30), "16.0 GB");
         assert_eq!((page_for("ms-settings:about"), page_for("more"), page_for("ms-settings:display"), page_for("")), (13, 0, 0, 0));
-        assert_eq!(page_for("ms-settings:winrust"), WINRUST_UPDATE_PAGE);
-        assert_eq!(page_for("winrust-update://apply/v0.8.8"), WINRUST_UPDATE_PAGE);
+        assert_eq!(page_for("ms-settings:yrust"), YRUST_UPDATE_PAGE);
+        assert_eq!(page_for("yrust-update://apply/v0.8.8"), YRUST_UPDATE_PAGE);
         assert_eq!(page_for("ms-settings:windowsupdate"), WU_PAGE);
         assert_eq!(page_for("ms-settings:windowsdefender"), SECURITY_PAGE);
         assert_eq!(page_for("ms-settings:shortcuts"), SHORTCUTS_PAGE);

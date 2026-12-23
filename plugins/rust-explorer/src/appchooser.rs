@@ -300,12 +300,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             CH.with_borrow_mut(|c| if let Some(c) = c { c.top = (c.top as i32 - steps).clamp(0, c.shown.len().saturating_sub(vis) as i32) as usize; });
             InvalidateRect(h, ptr::null(), 0);
         }
-        winrust_common::touch::WM_GESTURENOTIFY => {
-            winrust_common::touch::allow_vertical_pan(h);
+        yrust_common::touch::WM_GESTURENOTIFY => {
+            yrust_common::touch::allow_vertical_pan(h);
             return DefWindowProcW(h, m, wp, lp);
         }
-        winrust_common::touch::WM_GESTURE => {
-            if let Some(steps) = winrust_common::touch::vertical_pan_steps(h, lp, 32) {
+        yrust_common::touch::WM_GESTURE => {
+            if let Some(steps) = yrust_common::touch::vertical_pan_steps(h, lp, 32) {
                 if steps != 0 {
                     let vis = vis_of(h);
                     CH.with_borrow_mut(|c| if let Some(c) = c { c.top = (c.top as i32 + steps).clamp(0, c.shown.len().saturating_sub(vis) as i32) as usize; });
@@ -351,7 +351,7 @@ pub(super) unsafe fn choose(h: HWND, file: &Path) {
     let (inst, class) = (GetModuleHandleW(ptr::null()), w("RxChooseApp"));
     RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: class.as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
     let owner = if desk() { ptr::null_mut() } else { GetAncestor(h, GA_ROOT) };
-    let (ui_font, glyph_font) = (ui::font(14, 400, ui_face()), ui::font(16, 400, winrust_common::style::icon_face()));
+    let (ui_font, glyph_font) = (ui::font(14, 400, ui_face()), ui::font(16, 400, yrust_common::style::icon_face()));
     let pill = CreateSolidBrush(ui::pill()) as isize;
     let mut ch = Ch { win: ptr::null_mut(), edit: ptr::null_mut(), apps: first.clone(), shown: vec![], q: String::new(), sel: 0, top: 0, hot: -1, tracking: false, loading: true, icons: HashMap::new(), fonts: (ui_font, glyph_font), pill, inbox: inbox.clone(), out: None, done: false };
     ch.refilter(1, false);

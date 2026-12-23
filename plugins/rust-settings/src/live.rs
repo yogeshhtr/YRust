@@ -1,16 +1,16 @@
 //! rust-settings: live wallpapers. With Wallpaper Engine installed, it plays them: every Workshop subscription (scenes, web
-//! pages and videos; a new one shows up the next time Settings opens) and the user's own videos (Videos\WinRust Wallpapers)
+//! pages and videos; a new one shows up the next time Settings opens) and the user's own videos (Videos\YRust Wallpapers)
 //! go to it through its command line (`-control openWallpaper`), and what it shows is read from its config.json. Without
 //! it there are only the user's own videos, played by rs-wallpaper.exe next to this exe.
 
 use super::*;
 use std::{cell::Cell, path::Path, path::PathBuf};
-use winrust_common::live_wallpaper::{Live, displays};
+use yrust_common::live_wallpaper::{Live, displays};
 
 /// Wallpaper Engine's Steam app id.
 const APP_ID: &str = "431960";
-use winrust_common::startup::RUN_KEY as RUN;
-const RUN_NAME: &str = "WinRustWallpaper";
+use yrust_common::startup::RUN_KEY as RUN;
+const RUN_NAME: &str = "YRustWallpaper";
 const VOLUMES: [u32; 5] = [0, 25, 50, 75, 100];
 const SPEEDS: [u32; 6] = [50, 75, 100, 125, 150, 200];
 /// What Media Foundation plays without extra codecs.
@@ -219,7 +219,7 @@ fn engine_play(exe: &Path, video: Option<&str>) {
     let (exe, video) = (exe.to_path_buf(), video.map(str::to_string));
     std::thread::spawn(move || {
         const NO_WINDOW: u32 = 0x0800_0000;
-        let running = || ["wallpaper64.exe", "wallpaper32.exe"].iter().any(|n| !winrust_common::proc::pids(n).is_empty());
+        let running = || ["wallpaper64.exe", "wallpaper32.exe"].iter().any(|n| !yrust_common::proc::pids(n).is_empty());
         if !running() {
             if video.is_none() {
                 return; // nothing shows: nothing to take away
@@ -248,7 +248,7 @@ fn engine_play(exe: &Path, video: Option<&str>) {
 /// Wallpaper Engine's own window, to browse the Workshop or change a wallpaper's settings.
 pub fn open_engine() {
     if let Some(exe) = engine() {
-        winrust_common::launch::executable_args(&exe, &[]);
+        yrust_common::launch::executable_args(&exe, &[]);
     }
 }
 
@@ -297,7 +297,7 @@ pub fn play(video: Option<&str>) -> Result<(), String> {
     sys::set_hkcu_string(RUN, RUN_NAME, &run);
     if video.is_some() {
         // a second copy exits at once: the running one follows the file
-        winrust_common::launch::executable_args(&exe, &[]);
+        yrust_common::launch::executable_args(&exe, &[]);
     }
     Ok(())
 }
@@ -421,7 +421,7 @@ mod tests {
 
     #[test]
     fn own_videos_are_kept_once_and_listed_by_name() {
-        let base = std::env::temp_dir().join(format!("winrust-own-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("yrust-own-{}", std::process::id()));
         let (from, to) = (base.join("from"), base.join("to"));
         std::fs::create_dir_all(&from).unwrap();
         std::fs::write(from.join("Rain.MP4"), b"a").unwrap();
@@ -436,7 +436,7 @@ mod tests {
 
     #[test]
     fn every_kind_of_project_is_listed_with_a_preview_inside_its_folder() {
-        let dir = std::env::temp_dir().join(format!("winrust-we-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("yrust-we-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("p.jpg"), b"x").unwrap();
         let project = |t: &str, preview: &str, title: &str| std::fs::write(dir.join("project.json"), format!(r#"{{"general":{{"properties":{{"type":"color"}}}},"type":"{t}","file":"scene.json","preview":"{preview}","title":"{title}"}}"#)).unwrap();
@@ -448,7 +448,7 @@ mod tests {
         }
         project("scene", "..\\\\p.jpg", ""); // a preview outside the folder is not used; no title: the folder's name
         let p = super::project(&dir).unwrap();
-        assert!(p.preview.is_none() && p.title.starts_with("winrust-we-"));
+        assert!(p.preview.is_none() && p.title.starts_with("yrust-we-"));
         project("", "p.jpg", "T"); // a preset, not a wallpaper
         assert!(super::project(&dir).is_none());
         let _ = std::fs::remove_dir_all(dir);
@@ -472,7 +472,7 @@ mod tests {
         assert!(super::same(item, "D:/SteamLibrary/steamapps/workshop/content/431960/2722810197/project.json"));
         assert!(super::same(item, "d:/steamlibrary/steamapps/workshop/content/431960/2722810197/scene.pkg"));
         assert!(!super::same(item, "D:/SteamLibrary/steamapps/workshop/content/431960/27228101970/scene.pkg"));
-        assert!(super::same(r"C:\Users\a\Videos\WinRust Wallpapers\Rain.mp4", "C:/Users/a/Videos/WinRust Wallpapers/Rain.mp4"));
-        assert!(!super::same(r"C:\Users\a\Videos\WinRust Wallpapers\Rain.mp4", "C:/Users/a/Videos/WinRust Wallpapers/Rain (2).mp4"));
+        assert!(super::same(r"C:\Users\a\Videos\YRust Wallpapers\Rain.mp4", "C:/Users/a/Videos/YRust Wallpapers/Rain.mp4"));
+        assert!(!super::same(r"C:\Users\a\Videos\YRust Wallpapers\Rain.mp4", "C:/Users/a/Videos/YRust Wallpapers/Rain (2).mp4"));
     }
 }

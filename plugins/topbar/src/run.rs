@@ -305,7 +305,7 @@ pub(crate) fn run_dialog() {
     });
 }
 
-/// Win+R and the Start menu's "Run": rs-launcher's own Run mode when it runs (history, folder completion, the WinRust
+/// Win+R and the Start menu's "Run": rs-launcher's own Run mode when it runs (history, folder completion, the YRust
 /// look), else the Windows box.
 pub(crate) unsafe fn run_box() {
     let h = launcher_hwnd();
@@ -506,7 +506,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
                 return 1;
             }
-            for (action, what) in [(Action::BarOnTop, crate::tools::ON_TOP), (Action::BarPlainPaste, crate::tools::PLAIN_PASTE), (Action::BarAwake, crate::tools::AWAKE)] {
+            for (action, what) in [(Action::BarOnTop, crate::tools::ON_TOP), (Action::BarPlainPaste, crate::tools::PLAIN_PASTE), (Action::BarAwake, crate::tools::AWAKE), (Action::BarScratch, crate::tools::SCRATCH)] {
                 if is(action) {
                     if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
                         eat_win();
@@ -546,7 +546,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 down0,
             );
             // ShareX owns PrtSc while it runs (#1079); the process list is read only on that key press
-            if let Some(capture) = capture.filter(|_| k.vkCode != VK_SNAPSHOT as u32 || !winrust_common::proc::list().iter().any(|(_, n)| n.eq_ignore_ascii_case("ShareX.exe"))) {
+            if let Some(capture) = capture.filter(|_| k.vkCode != VK_SNAPSHOT as u32 || !yrust_common::proc::list().iter().any(|(_, n)| n.eq_ignore_ascii_case("ShareX.exe"))) {
                 if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
                     if cur & sc::MOD_WIN != 0 {
                         // a key between Win down and up, so Windows does not open Start on release (the same key keeps a
@@ -611,10 +611,10 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                         if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
                             eat_win();
                             match act {
-                                ShellHook::Files => { std::thread::spawn(|| unsafe { open(&wide(winrust_common::THIS_PC)); }); }
+                                ShellHook::Files => { std::thread::spawn(|| unsafe { open(&wide(yrust_common::THIS_PC)); }); }
                                 // Show desktop: the shortcut alone may be primary-only (setting read on each press)
-                                ShellHook::Desktop => { std::thread::spawn(winrust_common::desktop::toggle_shortcut); }
-                                ShellHook::Settings => { std::thread::spawn(|| winrust_common::settings::open("ms-settings:")); }
+                                ShellHook::Desktop => { std::thread::spawn(yrust_common::desktop::toggle_shortcut); }
+                                ShellHook::Settings => { std::thread::spawn(|| yrust_common::settings::open("ms-settings:")); }
                                 ShellHook::Terminal => { std::thread::spawn(|| unsafe { open_terminal(); }); }
                             }
                         }
@@ -815,7 +815,7 @@ fn match_shell_hook(table: &i18n::shortcuts::Table, cur: u32, vk: u32) -> Option
     .find_map(|(act, hook)| table[act as usize].matches(cur, vk).then_some(hook))
 }
 
-/// Default Win+E belongs to WinRust only while its file manager replaces Explorer. Otherwise leave the key
+/// Default Win+E belongs to YRust only while its file manager replaces Explorer. Otherwise leave the key
 /// to Windows or to another file manager's integration (e.g. Arke, #1070); a user's own remap is still ours.
 fn owns_shell_hook(act: ShellHook, files_default: bool, has_file_manager: bool) -> bool {
     act != ShellHook::Files || !files_default || has_file_manager
@@ -1093,7 +1093,7 @@ mod tests {
 
         use super::owns_shell_hook;
         assert!(owns_shell_hook(ShellHook::Files, false, false)); // a remapped shortcut is still ours
-        assert!(owns_shell_hook(ShellHook::Files, true, true)); // WinRust's file manager handles it
+        assert!(owns_shell_hook(ShellHook::Files, true, true)); // YRust's file manager handles it
         assert!(!owns_shell_hook(ShellHook::Files, true, false)); // default Win+E goes to Windows / Arke
         assert!(owns_shell_hook(ShellHook::Desktop, true, false));
         assert!(owns_shell_hook(ShellHook::Terminal, true, false));
@@ -1103,7 +1103,7 @@ mod tests {
     fn show_desktop_shortcut_picks_primary_only_when_opted_in() {
         use super::{match_shell_hook, owns_shell_hook, ShellHook};
         use crate::i18n::shortcuts::{defaults, Action, Shortcut, MOD_CONTROL, MOD_SHIFT, MOD_WIN, NONE};
-        use winrust_common::desktop::{shortcut_action, toggle, toggle_primary};
+        use yrust_common::desktop::{shortcut_action, toggle, toggle_primary};
         let all: fn() = toggle;
         let primary: fn() = toggle_primary;
         // default Win+D and a user's remap both reach the Desktop hook, which the bar owns

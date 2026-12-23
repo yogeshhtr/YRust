@@ -1,4 +1,4 @@
-//! Automatic updates without a UAC prompt: a scheduled task runs `WinRust.exe autoupdate` as SYSTEM at boot and once a day.
+//! Automatic updates without a UAC prompt: a scheduled task runs `YRust.exe autoupdate` as SYSTEM at boot and once a day.
 //! It reads the latest release's signed manifest (manifest.rs), downloads only the exes whose hash differs from the
 //! installed copy, checks each against the manifest and swaps it in. Nothing new is installed and no setting is changed:
 //! only files that are already in Program Files get replaced.
@@ -14,10 +14,10 @@ use engine::{ReleaseConfig, ReleaseTransport, apply_targets, check_release, comb
 use i18n::install::{ARP_KEY as ARP, autoupdate_enabled, home, self_exe, version_file};
 use manifest::{marker_outdated, sha256_hex, ver};
 
-/// The owner's ed25519 public key (`winrust-sign keygen`). The private half never enters the repository.
+/// The owner's ed25519 public key (`yrust-sign keygen`). The private half never enters the repository.
 const KEY: &str = include_str!("../../update-key.pub");
 pub(crate) const BASE: &str = i18n::install::RELEASE_BASE;
-const TASK: &str = "WinRust-update";
+const TASK: &str = "YRust-update";
 const UPDATER_LNK: &str = "YRust Updater";
 
 /// Process-wide lock so overlapping manual and scheduled runs never race on staging files.
@@ -26,7 +26,7 @@ struct UpdateLock(HANDLE);
 impl UpdateLock {
     fn acquire() -> Option<Self> {
         use windows_sys::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
-        let name = wide(r"Global\WinRust-AutoUpdate");
+        let name = wide(r"Global\YRust-AutoUpdate");
         let handle = unsafe { CreateMutexW(null(), 0, name.as_ptr()) };
         if handle.is_null() {
             return None;
@@ -55,7 +55,7 @@ impl Drop for UpdateLock {
 fn targets(name: &str) -> Vec<PathBuf> {
     let pf = program_files();
     match name {
-        "WinRust.exe" => vec![self_exe()],
+        "YRust.exe" => vec![self_exe()],
         "rs.exe" | "rs-launcher.exe" => vec![prog_dir().join(name)],
         "Task manager.exe" => vec![tm_dir().join("rtaskmgr-win32.exe")],
         "rs-du.exe" => vec![tm_dir().join(name)],
@@ -63,7 +63,7 @@ fn targets(name: &str) -> Vec<PathBuf> {
         "topbar.exe" | "reshell.exe" => vec![bar_dir().join(name)],
         "rust-explorer.exe" => vec![rx_dir().join(name), files_dir().join(FILES_EXE)],
         "rs-shell.exe" => vec![rx_dir().join(name)],
-        "rs-wallpaper.exe" | "winrust-picker.exe" => vec![st_dir().join(name)],
+        "rs-wallpaper.exe" | "yrust-picker.exe" => vec![st_dir().join(name)],
         "wintools.exe" => vec![wt_dir().join(name)],
         "wiztree.exe" => vec![wz_dir().join(name)], // never Program Files\wiztree: that path is also the real WizTree.exe (#410)
         "photoview.exe" | "rust-settings.exe" | "rust-shortcuts.exe" | "purge.exe" => vec![pf.join(name.trim_end_matches(".exe")).join(name)],
@@ -81,7 +81,7 @@ fn plugin_files(plugin: &str) -> Vec<(&'static str, PathBuf)> {
         "rust-explorer" => vec![("rust-explorer.exe", rx_dir().join("rust-explorer.exe")), ("rs-shell.exe", rx_dir().join("rs-shell.exe"))],
         "wiztree" => vec![("wiztree.exe", wz_dir().join("wiztree.exe"))],
         "photoview" => vec![("photoview.exe", pv_dir().join("photoview.exe"))],
-        "rust-settings" => vec![("rust-settings.exe", st_dir().join("rust-settings.exe")), ("rs-wallpaper.exe", st_dir().join("rs-wallpaper.exe")), ("winrust-picker.exe", st_dir().join("winrust-picker.exe"))],
+        "rust-settings" => vec![("rust-settings.exe", st_dir().join("rust-settings.exe")), ("rs-wallpaper.exe", st_dir().join("rs-wallpaper.exe")), ("yrust-picker.exe", st_dir().join("yrust-picker.exe"))],
         "rust-shortcuts" => vec![("rust-shortcuts.exe", ks_dir().join("rust-shortcuts.exe"))],
         _ => vec![],
     }
@@ -179,7 +179,7 @@ impl ReleaseTransport for CurlTransport {
 
 /// Leftovers of earlier swaps whose program has exited since.
 fn sweep() {
-    let names = PAYLOAD.iter().map(|(n, ..)| *n).chain(["WinRust.exe"]);
+    let names = PAYLOAD.iter().map(|(n, ..)| *n).chain(["YRust.exe"]);
     let dirs: Vec<PathBuf> = names.flat_map(targets).filter_map(|t| t.parent().map(Path::to_path_buf)).collect();
     for d in dirs {
         for e in fs::read_dir(&d).into_iter().flatten().flatten() {
@@ -231,7 +231,7 @@ fn run_self_apply() -> Result<String, String> {
     }
 }
 
-/// Stage 2 invoked synchronously by a freshly swapped `WinRust.exe` so embedded plugins apply right away.
+/// Stage 2 invoked synchronously by a freshly swapped `YRust.exe` so embedded plugins apply right away.
 pub(crate) fn autoupdate_apply() -> Result<String, String> {
     let work = home().join(format!("update-{}", std::process::id()));
     let _ = fs::remove_dir_all(&work);
@@ -255,7 +255,7 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
         return Ok(t!("обновление уже выполняется", "autoupdate: already running", ja: "自動更新: 実行中です", pt: "autoupdate: já em execução", zh: "自动更新：正在运行", tw: "自動更新：正在執行中", uk: "автооновлення: уже виконується").into());
     };
     sweep();
-    // an older release left WinRust Disk in the real WizTree's folder (#410): move it to its own before anything else
+    // an older release left YRust Disk in the real WizTree's folder (#410): move it to its own before anything else
     if wz_old_install() {
         match wz_install() {
             Ok(()) => log(&format!("autoupdate: YRust Disk -> {}", wz_dir().display())),
@@ -266,15 +266,15 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
     let _ = fs::remove_dir_all(&work);
     fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
     let r = check(&work, approved);
-    let swapped_self = r.as_ref().is_ok_and(|m| m.contains("WinRust.exe"));
+    let swapped_self = r.as_ref().is_ok_and(|m| m.contains("YRust.exe"));
     if swapped_self {
         if let Ok(v) = fs::read_to_string(version_file()) {
             sync_arp_version(&v);
         }
     }
     let _ = fs::remove_dir_all(&work);
-    // Release UpdateLock before invoking the newly swapped WinRust.exe so legacy releases (like v0.8.7)
-    // that fall back to `WinRust.exe autoupdate` can acquire the mutex cleanly.
+    // Release UpdateLock before invoking the newly swapped YRust.exe so legacy releases (like v0.8.7)
+    // that fall back to `YRust.exe autoupdate` can acquire the mutex cleanly.
     drop(lock);
     let plugins_pending = fs::read_to_string(version_file()).ok().is_some_and(|v| {
         let v = v.trim();
@@ -311,7 +311,7 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
     outcome
 }
 
-/// A release may ship WinRust.exe alone (the plugins ride inside it). Once the auto-updater has put such a release in
+/// A release may ship YRust.exe alone (the plugins ride inside it). Once the auto-updater has put such a release in
 /// (version.txt is this copy's own version), this copy replaces installed plugins that differ from the ones it carries,
 /// once per version (plugins.txt). A plugin updated by hand afterwards (`update`, a dev build) is left alone.
 fn from_self(work: &Path) -> Result<String, String> {
@@ -356,7 +356,7 @@ fn from_self(work: &Path) -> Result<String, String> {
 /// A newer signed release than this one, found by the installer window (None until found, or when up to date).
 pub(crate) static NEWER: Mutex<Option<String>> = Mutex::new(None);
 
-/// This build's version. Not the installed one: an old WinRust.exe then called itself new and hid the update (#311).
+/// This build's version. Not the installed one: an old YRust.exe then called itself new and hid the update (#311).
 pub(crate) fn current() -> &'static str {
     concat!("v", env!("CARGO_PKG_VERSION"))
 }
@@ -397,7 +397,7 @@ struct WatchLock(HANDLE);
 impl WatchLock {
     fn acquire() -> Option<Self> {
         use windows_sys::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
-        let name = wide(r"Global\WinRust-AutoUpdateWatch");
+        let name = wide(r"Global\YRust-AutoUpdateWatch");
         let handle = unsafe { CreateMutexW(null(), 0, name.as_ptr()) };
         if handle.is_null() {
             return None;
@@ -421,7 +421,7 @@ impl Drop for WatchLock {
     }
 }
 
-/// Background headless loop (`WinRust.exe autoupdate watch`): no window, no tray icon.
+/// Background headless loop (`YRust.exe autoupdate watch`): no window, no tray icon.
 /// - Boot offline -> wait quietly until internet returns, then check immediately.
 /// - No update -> wait 1 hour (even if internet drops mid-hour, finish the 1-hour timer).
 /// - Timer ends offline -> stop timer and wait for internet to come back, then check immediately.
@@ -485,7 +485,7 @@ pub(crate) fn autoupdate_watch() -> Result<String, String> {
     }
 }
 
-/// Launches the fullscreen-safe update popup (`WinRust Updater.exe --notify <ver>`).
+/// Launches the fullscreen-safe update popup (`YRust Updater.exe --notify <ver>`).
 /// From an interactive session it checks `is_fullscreen_or_busy()` first; from Session 0 (SYSTEM)
 /// it launches into the active console user's session so the popup itself checks fullscreen state there.
 pub(crate) fn notify_user_update(version: &str) {
@@ -609,8 +609,8 @@ pub(crate) fn probe_latest() -> Result<Option<String>, String> {
     r
 }
 
-/// The installed WinRust version being tracked (so a standalone `WinRust Updater.exe` still detects updates
-/// for an older `v0.8.6` `WinRust.exe` and stays intact even after updating to `v0.8.7`).
+/// The installed YRust version being tracked (so a standalone `YRust Updater.exe` still detects updates
+/// for an older `v0.8.6` `YRust.exe` and stays intact even after updating to `v0.8.7`).
 pub(crate) fn tracked_version() -> String {
     i18n::install::installed_version().unwrap_or_else(|| current().to_string())
 }
@@ -626,7 +626,7 @@ fn probe() -> Result<Option<String>, String> {
         return Err(i18n::install::no_release_for_cpu());
     }
     let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-    let work = env::temp_dir().join(format!("winrust-vercheck-{}-{nonce}", std::process::id()));
+    let work = env::temp_dir().join(format!("yrust-vercheck-{}-{nonce}", std::process::id()));
     fs::create_dir(&work).map_err(|e| e.to_string())?;
     let base_ver = tracked_version();
     let r = available_version(BASE, &work, KEY, &base_ver, &CurlTransport);
@@ -704,11 +704,11 @@ pub(crate) fn set_autoupdate(on: bool) -> Result<String, String> {
     }
 }
 
-/// Keeps `WinRust Updater.exe` and its Start Menu shortcut mutually exclusive with `rust-settings`:
-/// - When `rust-settings` IS installed: removes `WinRust Updater.exe` (or moves it aside to `.old` if running)
-///   and deletes the `WinRust Updater` Start Menu shortcut so Settings handles all updates.
+/// Keeps `YRust Updater.exe` and its Start Menu shortcut mutually exclusive with `rust-settings`:
+/// - When `rust-settings` IS installed: removes `YRust Updater.exe` (or moves it aside to `.old` if running)
+///   and deletes the `YRust Updater` Start Menu shortcut so Settings handles all updates.
 /// - When `rust-settings` is NOT installed (and at least one plugin is installed): creates or swap-updates
-///   `WinRust Updater.exe` from `source_exe` and registers the `WinRust Updater` Start Menu shortcut.
+///   `YRust Updater.exe` from `source_exe` and registers the `YRust Updater` Start Menu shortcut.
 pub(crate) fn sync_updater_presence(source_exe: &Path) {
     let upd_exe = i18n::install::updater_exe();
     if i18n::install::settings_installed() {
@@ -731,7 +731,7 @@ pub(crate) fn sync_updater_presence(source_exe: &Path) {
         } else {
             put(source_exe, &upd_exe)
         };
-        soft("WinRust Updater.exe", r);
+        soft("YRust Updater.exe", r);
     }
     let target = if upd_exe.is_file() { upd_exe } else { self_exe() };
     soft(UPDATER_LNK, shortcut(&start_lnk(UPDATER_LNK), &target, "--updater"));
@@ -740,9 +740,9 @@ pub(crate) fn sync_updater_presence(source_exe: &Path) {
 
 fn register_watch_task() -> Result<(), String> {
     let upd_exe = i18n::install::updater_exe();
-    // On v0.8.8+ `WinRust.exe` itself carries `autoupdate watch`, so removing `WinRust Updater.exe` when
-    // `rust-settings` is installed never breaks the scheduled task. Fall back to `WinRust Updater.exe` only
-    // when `WinRust.exe` is missing or an older pre-updater release.
+    // On v0.8.8+ `YRust.exe` itself carries `autoupdate watch`, so removing `YRust Updater.exe` when
+    // `rust-settings` is installed never breaks the scheduled task. Fall back to `YRust Updater.exe` only
+    // when `YRust.exe` is missing or an older pre-updater release.
     let self_outdated = fs::read_to_string(version_file()).ok().is_some_and(|s| marker_outdated(&s, current()));
     let watch_exe = if !i18n::install::settings_installed() && upd_exe.is_file() && (!self_exe().is_file() || self_outdated) {
         upd_exe

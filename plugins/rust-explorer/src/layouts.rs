@@ -103,7 +103,7 @@ impl Store {
         let local = env::var_os("LOCALAPPDATA").map(PathBuf::from).filter(|p| p.is_absolute()).ok_or_else(bad)?;
         let live = desk::pos_file();
         if !live.is_absolute() { return Err(bad()); }
-        Ok(Self { live, root: local.join(r"WinRust\IconLayouts") })
+        Ok(Self { live, root: local.join(r"YRust\IconLayouts") })
     }
 
     fn current(&self) -> io::Result<Option<String>> {

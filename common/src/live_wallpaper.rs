@@ -1,4 +1,4 @@
-//! Video wallpapers: what rs-wallpaper.exe plays and how, written by rust-settings (%APPDATA%\WinRust\wallpaper.txt).
+//! Video wallpapers: what rs-wallpaper.exe plays and how, written by rust-settings (%APPDATA%\YRust\wallpaper.txt).
 use std::path::PathBuf;
 
 #[derive(Clone, PartialEq, Debug)]
@@ -82,7 +82,7 @@ impl Live {
 }
 
 pub fn file() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"WinRust\wallpaper.txt"))
+    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"YRust\wallpaper.txt"))
 }
 
 /// A picture was chosen as the wallpaper: it must not stay hidden behind a video.
@@ -154,7 +154,7 @@ mod tests {
 
     #[test]
     fn save_to_uses_pid_temp_and_cleans_up_on_error() {
-        let dir = std::env::temp_dir().join(format!("winrust-live-wp-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("yrust-live-wp-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let f = dir.join("wallpaper.txt");
         let tmp = f.with_extension(format!("{}.tmp", std::process::id()));

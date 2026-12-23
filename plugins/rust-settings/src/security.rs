@@ -527,7 +527,7 @@ fn wmi_mp_exclusion(add: bool, path: &str) -> bool {
 
 /// Turning it back on restores the level it had: "RequireAdmin" or "Block" are stricter than "Warn".
 fn set_smartscreen(on: bool) -> bool {
-    const SAVED: &str = r"SOFTWARE\WinRust\rust-settings";
+    const SAVED: &str = r"SOFTWARE\YRust\rust-settings";
     let level = if on {
         sys::string(HKEY_LOCAL_MACHINE, SAVED, "SmartScreenBefore").filter(|v| !v.is_empty() && v != "Off").unwrap_or_else(|| "Warn".into())
     } else {
@@ -1097,7 +1097,7 @@ fn card_title_font(dpi: i32, mono: bool) -> isize {
         if f != 0 {
             unsafe { DeleteObject(f as _) };
         }
-        let face = winrust_common::style::ui_face();
+        let face = yrust_common::style::ui_face();
         let nf = unsafe { CreateFontW(-((13.5 * dpi as f32 / 96.0).round() as i32), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr()) as isize };
         cell.set((dpi, mono, nf));
         nf
@@ -1410,7 +1410,7 @@ pub(super) unsafe fn paint_home(dc: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
 
         let saved = SaveDC(dc);
         IntersectClipRect(dc, if list { p(SIDE) + 1 } else { 0 }, p(114), cw, ch);
-        let glyph_blue = if winrust_common::style::style().light() { rgb(0, 120, 212) } else { rgb(76, 194, 255) };
+        let glyph_blue = if yrust_common::style::style().light() { rgb(0, 120, 212) } else { rgb(76, 194, 255) };
         let card_idle = mix(t.card, t.fg, 0.018);
         let card_hot = mix(t.card, t.fg, 0.065);
         let border_idle = mix(t.card, t.fg, 0.095);

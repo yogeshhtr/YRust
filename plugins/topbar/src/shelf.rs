@@ -137,7 +137,7 @@ pub(crate) unsafe fn update() {
     let (v, hwnd) = ST.with_borrow_mut(|s| {
         let dt = if s.v <= 0.0 { 15.0 } else { t.saturating_sub(s.at).min(50) as f32 };
         s.at = t;
-        s.v = if winrust_common::motion::enabled() {
+        s.v = if yrust_common::motion::enabled() {
             out(s.v, p, dt, active)
         } else if active && p <= 0.0 {
             1.0
@@ -190,7 +190,7 @@ pub(crate) unsafe fn update() {
     words.push((time, p_.text));
     let mut hs = std::collections::hash_map::DefaultHasher::new();
     (apps.iter().map(|(i, f)| (*i as isize, *f)).collect::<Vec<_>>(), &words, SCALE.get().to_bits(), p_.accent, p_.text).hash(&mut hs);
-    (g.liquid, g.tint, g.clarity, g.round, winrust_common::style::mac_light()).hash(&mut hs);
+    (g.liquid, g.tint, g.clarity, g.round, yrust_common::style::mac_light()).hash(&mut hs);
     let sig = hs.finish() | 1;
     // the glass looks behind itself again when the picture is made anew, and now and then while it rests (not on its
     // way: the dock is still in the picture then)
@@ -203,7 +203,7 @@ pub(crate) unsafe fn update() {
             (s.sig, s.look, s.fade) = (sig, t, None);
             if !old.is_empty() && old.len() == (s.w * s.h) as usize && !s.bits.is_null() {
                 let px = std::slice::from_raw_parts_mut(s.bits, old.len());
-                if px[..] != old[..] && winrust_common::motion::enabled() {
+                if px[..] != old[..] && yrust_common::motion::enabled() {
                     let to = px.to_vec();
                     px.copy_from_slice(&old);
                     s.fade = Some((old, to, t));
@@ -246,7 +246,7 @@ unsafe fn fade_step() {
                 // Animation effects turned off mid-fade: jump to the final frame instead
                 // of freezing on the half-blended one. `mix(.., 256)` writes exactly `to`,
                 // which the tail below presents once before ending the way.
-                let k = if winrust_common::motion::enabled() {
+                let k = if yrust_common::motion::enabled() {
                     crate::fade::part(now_ms().saturating_sub(*t0) as u32, crate::fade::length_ms(i18n::style::glass_cfg().look))
                 } else {
                     256
@@ -292,7 +292,7 @@ unsafe fn render(hwnd: HWND, apps: &[(HICON, bool)], words: &[(String, u32)], ac
             if !s.font.0.is_null() {
                 DeleteObject(s.font.0);
             }
-            s.font = (CreateFontW(-sc(12), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::sans_face()).as_ptr()), key);
+            s.font = (CreateFontW(-sc(12), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, wide(yrust_common::style::sans_face()).as_ptr()), key);
         }
         s.font.0
     });
@@ -427,14 +427,14 @@ mod tests {
 
     #[test]
     fn the_docks_icon_and_height_are_set_apart() {
-        use winrust_common::style::{dock_sizes, nearest_size, DOCK_HEIGHTS, DOCK_ICONS};
+        use yrust_common::style::{dock_sizes, nearest_size, DOCK_HEIGHTS, DOCK_ICONS};
         assert_eq!(dock_sizes(0, 0, 33.2), (33.2, 42.2)); // neither set: as before
         assert_eq!(dock_sizes(24, 47, 33.2), (24.0, 47.0)); // a small icon in a tall dock
         assert_eq!(dock_sizes(38, 34, 33.2), (27.0, 34.0)); // a big icon in a small dock: what fits
         assert_eq!(dock_sizes(0, 34, 30.0), (27.0, 34.0));
         assert_eq!((nearest_size(&DOCK_ICONS, 33.2), nearest_size(&DOCK_HEIGHTS, 42.2)), (2, 2)); // M and M
         // the side text and symbols grow with the dock, whatever the icon: 11 to 16 px of text, 13 to 17 px symbols
-        let px: Vec<(i32, i32)> = DOCK_HEIGHTS.iter().map(|&d| winrust_common::style::dock_side(d as f32)).map(|(t, g)| ((13.0 * t).round() as i32, (16.0 * g).round() as i32)).collect();
+        let px: Vec<(i32, i32)> = DOCK_HEIGHTS.iter().map(|&d| yrust_common::style::dock_side(d as f32)).map(|(t, g)| ((13.0 * t).round() as i32, (16.0 * g).round() as i32)).collect();
         assert_eq!(px, [(11, 13), (13, 14), (14, 16), (15, 16), (16, 17)]);
     }
 
@@ -478,7 +478,7 @@ mod tests {
         assert!(!wanted(true, true, true, false)); // a film has the screen: that corner is its "leave full screen"
         assert!(!wanted(false, false, true, false)); // the dock is down
         assert!(!wanted(false, true, true, true)); // an area of the screen is being picked
-        assert!(!wanted(false, true, false, false)); // WinRust's own bar has no such corner
+        assert!(!wanted(false, true, false, false)); // YRust's own bar has no such corner
     }
 
     #[test]

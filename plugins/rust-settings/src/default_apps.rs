@@ -3,7 +3,7 @@
 //! and opens Windows Settings on the app's own page, where one click makes it the default.
 
 use super::*;
-use winrust_common::assoc::{PV_APP, PV_EXTS, PV_PROG, WT_REPLACES, WT_TYPES};
+use yrust_common::assoc::{PV_APP, PV_EXTS, PV_PROG, WT_REPLACES, WT_TYPES};
 
 /// True when `rel` is a file under Program Files, where the installer puts our tools.
 fn installed(rel: &str) -> bool {
@@ -70,34 +70,34 @@ fn app_label(app: &str) -> String {
 /// for Explorer, and security::open_uri only lets Defender links through.
 pub(super) unsafe fn open(hwnd: HWND, app: &str) {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    let (op, uri) = (wide("open"), wide(&winrust_common::settings::default_apps_uri(app)));
+    let (op, uri) = (wide("open"), wide(&yrust_common::settings::default_apps_uri(app)));
     unsafe { ShellExecuteW(hwnd, op.as_ptr(), uri.as_ptr(), null(), null(), SW_SHOWNORMAL) };
 }
 
-/// winrust-picker.exe next to this exe: shows our file window in place of the standard Open window of browsers and other apps.
+/// yrust-picker.exe next to this exe: shows our file window in place of the standard Open window of browsers and other apps.
 fn picker_exe() -> Option<std::path::PathBuf> {
-    std::env::current_exe().ok().map(|p| p.with_file_name("winrust-picker.exe")).filter(|p| p.is_file())
+    std::env::current_exe().ok().map(|p| p.with_file_name("yrust-picker.exe")).filter(|p| p.is_file())
 }
 
 const PICKER_RUN: &str = "YRustFilePicker"; // src/install/tools.rs removes it with Settings
 
 /// None: not installed, the switch is drawn disabled.
 fn picker_on() -> Option<bool> {
-    picker_exe().map(|_| sys::string(HKEY_CURRENT_USER, winrust_common::startup::RUN_KEY, PICKER_RUN).is_some())
+    picker_exe().map(|_| sys::string(HKEY_CURRENT_USER, yrust_common::startup::RUN_KEY, PICKER_RUN).is_some())
 }
 
 /// Starts it now and at every sign-in, or ends it.
 pub(super) fn toggle_picker() {
     let (Some(exe), Some(on)) = (picker_exe(), picker_on()) else { return };
     let run = if on { String::new() } else { format!("\"{}\"", exe.display()) };
-    if sys::set_hkcu_string(winrust_common::startup::RUN_KEY, PICKER_RUN, &run) {
-        winrust_common::launch::executable_args(&exe, if on { &["--stop"] } else { &[] });
+    if sys::set_hkcu_string(yrust_common::startup::RUN_KEY, PICKER_RUN, &run) {
+        yrust_common::launch::executable_args(&exe, if on { &["--stop"] } else { &[] });
     }
 }
 
 /// Every handler goes to the group it needs: needing setup first, then not installed, then already done.
 pub(super) fn rows() -> Vec<Row> {
-    let wt = installed(r"wintools\wintools.exe"); // WinRust Notepad, WinRust Player and the redirects
+    let wt = installed(r"wintools\wintools.exe"); // YRust Notepad, YRust Player and the redirects
     let pv = installed(r"photoview\photoview.exe");
     let (mut todo, mut missing, mut good): (Vec<Row>, Vec<Row>, Vec<Row>) = (vec![], vec![], vec![]);
     let item = |label: String, status: String, app: Option<&'static str>, done: bool| match app {
@@ -153,10 +153,10 @@ mod tests {
 
     #[test]
     fn choice_matches_our_progid_in_any_case() {
-        assert!(is_ours("WinRustText", Some("WinRustText")));
-        assert!(is_ours("WinRustText", Some("winrusttext")));
-        assert!(!is_ours("WinRustText", Some("AppX4ztfk9wxr86nxmzzq47px0nh0e58b8fw")));
-        assert!(!is_ours("WinRustText", None));
+        assert!(is_ours("YRustText", Some("YRustText")));
+        assert!(is_ours("YRustText", Some("yrusttext")));
+        assert!(!is_ours("YRustText", Some("AppX4ztfk9wxr86nxmzzq47px0nh0e58b8fw")));
+        assert!(!is_ours("YRustText", None));
     }
 
     #[test]

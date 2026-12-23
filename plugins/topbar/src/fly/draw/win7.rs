@@ -9,7 +9,7 @@
 
 use super::*;
 use crate::mac::draw_icon;
-use winrust_common::style::Pal;
+use yrust_common::style::Pal;
 
 /// The panel's width in logical px: wide enough for two columns plus margins.
 pub(crate) const WIN7_W: i32 = 584;

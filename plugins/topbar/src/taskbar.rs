@@ -62,7 +62,7 @@ pub(super) unsafe fn show_taskbar(state: usize) {
     let tb = tray()[0];
     if tb.is_null() {
         // No explorer taskbar (rs-shell): start explorer to bring back the native taskbar (#302).
-        let _ = winrust_common::proc::start_shell_explorer();
+        let _ = yrust_common::proc::start_shell_explorer();
         return;
     }
     set_state(tb, state);

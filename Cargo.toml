@@ -45,7 +45,7 @@ name = "explorer-folder-backups"
 path = "src/install/explorer/folder_backup.rs"
 
 [dependencies]
-winrust-common = { path = "common" }
+yrust-common = { path = "common" }
 ed25519-dalek = "2.1.1" # signed update manifests (src/update)
 sha2 = "0.10.8"
 miniz_oxide = "0.9" # the embedded exes are deflated (build.rs, src/install/mod.rs)
@@ -76,7 +76,7 @@ members = [
     "plugins/rust-settings",
     "plugins/rust-shortcuts",
     "plugins/wintools",
-    "tools/winrust-sign",
+    "tools/yrust-sign",
 ]
 # Stay separate projects with their own target\ and Cargo.lock, because they need panic = "unwind" (the profile below is
 # shared by every member): rust-search's service threads must not take the process down.

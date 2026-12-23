@@ -46,7 +46,7 @@ struct Selection {
 
 impl Selection {
     fn read() -> Self {
-        let pair = if std::env::var_os("WINRUST_STYLE").is_some() {
+        let pair = if std::env::var_os("YRUST_STYLE").is_some() {
             None // a process's existing preview override takes priority
         } else {
             let names = windows_looks();

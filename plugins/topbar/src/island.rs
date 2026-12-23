@@ -178,7 +178,7 @@ unsafe fn fullscreen_app() -> bool {
         return false; // asked to stay over games and videos too
     }
     // the bar's own look at the window in front comes first: Windows' answer below needs Explorer's taskbar, which is
-    // not there under WinRust (it then says nothing at all, and the island stood over videos and games)
+    // not there under YRust (it then says nothing at all, and the island stood over videos and games)
     if FULLSCREEN.load(Relaxed) {
         return true;
     }
@@ -325,7 +325,7 @@ pub(crate) unsafe fn update() {
         if h.is_null() {
             return;
         }
-        let start = if winrust_common::motion::enabled() {
+        let start = if yrust_common::motion::enabled() {
             (NUB.0 * 0.5, 2.0) // grows in from a dot
         } else {
             dims(target(false, false, rest_mode(), false, covered(), false), false, false)
@@ -571,7 +571,7 @@ unsafe fn step(fs: bool) -> bool {
         // real elapsed time: a late WM_TIMER must not slow the animation down (clamped after a rest)
         let dt = (t.saturating_sub(s.last_frame) as f32 / 1000.0).clamp(0.004, 0.05) * speed();
         s.last_frame = t;
-        let animate = winrust_common::motion::enabled();
+        let animate = yrust_common::motion::enabled();
         let ta = match size {
             _ if !on() || fs => 0.0,
             Size::Hidden => 0.0,
@@ -951,7 +951,7 @@ unsafe fn island_fonts() -> Fonts {
                 }
             }
             // always the system sans (Segoe UI Variable / Segoe UI): the island looks modern in every style, colours still follow it
-            let (face, gface) = (wide(winrust_common::style::sans_face()), wide(winrust_common::style::icon_face()));
+            let (face, gface) = (wide(yrust_common::style::sans_face()), wide(yrust_common::style::icon_face()));
             let font = |f: &[u16], px: i32, wt: i32| CreateFontW(-sc(px), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
             *f = Some((Fonts { big: font(&face, 24, 600), semi: font(&face, 12, 600), title: font(&face, 13, 600), small: font(&face, 11, 400), glyph: font(&gface, 13, 400), art: font(&gface, 17, 400) }, key));
         }
@@ -991,10 +991,10 @@ unsafe fn set_through(h: HWND, on: bool) {
 
 /// The sound goes to the next output in the list (with two of them: to the other one).
 fn next_output() {
-    let d = winrust_common::audio::devices(false);
+    let d = yrust_common::audio::devices(false);
     if d.len() > 1 {
         let cur = d.iter().position(|x| x.default).unwrap_or(0);
-        winrust_common::audio::set_default(&d[(cur + 1) % d.len()].id);
+        yrust_common::audio::set_default(&d[(cur + 1) % d.len()].id);
     }
 }
 

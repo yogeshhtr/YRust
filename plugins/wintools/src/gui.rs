@@ -84,7 +84,7 @@ pub fn window(class: &str, title: &str, width: i32, height: i32, proc: Proc, sty
             ..std::mem::zeroed()
         };
         RegisterClassW(&wc);
-        let p = winrust_common::place::centered(px(width), px(height));
+        let p = yrust_common::place::centered(px(width), px(height));
         let h = CreateWindowExW(ex, class.as_ptr(), w(title).as_ptr(), style, p.x, p.y, p.w, p.h, null_mut(), null_mut(), wc.hInstance, null());
         assert!(!h.is_null(), "window was not created");
         apply_icon(h);
@@ -120,10 +120,10 @@ fn store(h: HWND) -> Option<windows::Win32::UI::Shell::PropertiesSystem::IProper
 fn set_identity(h: HWND) {
     let id = ICON.load(std::sync::atomic::Ordering::Relaxed);
     let Some(&(tool, ru, en)) = TOOLS.get(id.wrapping_sub(1)) else { return };
-    let name = winrust_common::tables::extra(en, winrust_common::t!(ru, en));
+    let name = yrust_common::tables::extra(en, yrust_common::t!(ru, en));
     if let Some(s) = store(h) {
         unsafe {
-            set_prop(&s, 5, &format!("WinRust.{tool}"));
+            set_prop(&s, 5, &format!("YRust.{tool}"));
             set_prop(&s, 4, name);
             let _ = s.Commit();
         }
@@ -135,7 +135,7 @@ fn set_relaunch_icon(h: HWND, id: u16) {
     let Some(exe) = std::env::current_exe().ok() else { return };
     if let Some(s) = store(h) {
         unsafe {
-            set_prop(&s, 3, &format!("{},-{}", exe.display(), winrust_common::icons::resource(id)));
+            set_prop(&s, 3, &format!("{},-{}", exe.display(), yrust_common::icons::resource(id)));
             let _ = s.Commit();
         }
     }
@@ -144,7 +144,7 @@ fn set_relaunch_icon(h: HWND, id: u16) {
 /// The tool's icon in the current style (at creation and on a style change).
 pub fn apply_icon(h: HWND) {
     let id = ICON.load(std::sync::atomic::Ordering::Relaxed) as u16;
-    winrust_common::icons::apply(h, id);
+    yrust_common::icons::apply(h, id);
     set_relaunch_icon(h, id);
 }
 
@@ -305,7 +305,7 @@ fn file_dialog(owner: HWND, save: bool, initial: &str, filter: &str) -> Option<s
 }
 
 pub fn open_file(owner: HWND, filter: &str) -> Option<std::path::PathBuf> {
-    winrust_picker::choose(owner, filter, || file_dialog(owner, false, "", filter))
+    yrust_picker::choose(owner, filter, || file_dialog(owner, false, "", filter))
 }
 
 pub fn save_file(owner: HWND, initial: &str, filter: &str) -> Option<std::path::PathBuf> {
@@ -335,7 +335,7 @@ pub fn prompt(owner: HWND, title: &str, initial: &str) -> Option<String> {
     let edit = ctl(h, "EDIT", initial, WS_TABSTOP | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE, 100);
     send(edit, EM_SETLIMITTEXT, 0x10000, 0);
     let ok = ctl(h, "BUTTON", "OK", WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, IDOK as usize);
-    let no = ctl(h, "BUTTON", winrust_common::t!("Отмена", "Cancel", tw: "取消", uk: "Скасувати"), WS_TABSTOP, 0, IDCANCEL as usize);
+    let no = ctl(h, "BUTTON", yrust_common::t!("Отмена", "Cancel", tw: "取消", uk: "Скасувати"), WS_TABSTOP, 0, IDCANCEL as usize);
     let (cx, cy) = client(h);
     place(edit, px(12), px(16), cx - px(24), px(24));
     place(ok, cx - px(196), cy - px(40), px(90), px(28));

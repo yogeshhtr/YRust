@@ -92,11 +92,11 @@ pub(super) fn is_wallpaper_image(p: &Path) -> bool {
 pub(super) fn set_wallpaper(h: HWND, p: &Path) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE};
     let ok = unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, w(&p.to_string_lossy()).as_ptr() as _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) } != 0;
-    if ok { winrust_common::live_wallpaper::off(); } else { warn(h, &std::io::Error::last_os_error().to_string()); }
+    if ok { yrust_common::live_wallpaper::off(); } else { warn(h, &std::io::Error::last_os_error().to_string()); }
 }
 
 /// "Hide desktop icons" is a marker file, so it survives restarts.
-pub(super) fn icons_marker() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join(r"WinRust\desktop-icons-hidden.txt") }
+pub(super) fn icons_marker() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join(r"YRust\desktop-icons-hidden.txt") }
 
 pub(super) fn small_marker() -> PathBuf { icons_marker().with_file_name("small-icons") }
 
@@ -220,7 +220,7 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     let mut layouts_menu = layouts::Menu::default();
     // One row per family: two kinds of "new", five ways to open a terminal here, six switches of how the desktop looks.
     // A column of nineteen equal rows is read from the top every time; each family is a submenu now.
-    let disk = env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join(r"winrust-disk\wiztree.exe")).filter(|p| p.is_file());
+    let disk = env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join(r"yrust-disk\wiztree.exe")).filter(|p| p.is_file());
     let paste_lbl = t!("Вставить", "Paste", ja: "貼り付け", pt: "Colar", zh: "粘贴", es: "Pegar", de: "Einfügen", fr: "Coller", tr: "Yapıştır", tw: "貼上", uk: "Вставити");
     let new = CreatePopupMenu();
     let choices = newfile::populate(new);
@@ -326,8 +326,8 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         16 => { SHOW_HIDDEN.fetch_xor(true, Relaxed); } // the reload below lists them
         17 => open_cmd(&dir),
         33 | 34 => return open_admin(h, &dir, id == 34),
-        35 => return winrust_common::settings::open("ms-settings:display"),
-        36 => return winrust_common::settings::open("ms-settings:personalization"),
+        35 => return yrust_common::settings::open("ms-settings:display"),
+        36 => return yrust_common::settings::open("ms-settings:personalization"),
         20..=23 => { SORT_COL.store(id as usize - 20, Relaxed); folders::remember_sort(&dir); } // the reload below sorts again
         30 | 31 => { SORT_ASC.store(id == 30, Relaxed); folders::remember_sort(&dir); }
         13 => set_group(&dir, !group_on(&dir)),
@@ -379,7 +379,7 @@ impl Drop for DesktopGuard {
 /// an earlier instance is still initializing or waiting in `wait_for_explorer`, leaving two
 /// `rs-desktop` windows fighting over `HWND_BOTTOM` on every click and drag.
 pub(super) fn claim_desktop_instance() -> Option<DesktopGuard> {
-    claim_named_desktop_mutex(r"Local\WinRust-RustExplorer-Desktop").filter(|_| unsafe {
+    claim_named_desktop_mutex(r"Local\YRust-RustExplorer-Desktop").filter(|_| unsafe {
         FindWindowW(w("Progman").as_ptr(), w("rs-desktop").as_ptr()).is_null()
     })
 }
@@ -424,7 +424,7 @@ mod tests {
 
     #[test]
     fn desktop_mutex_allows_only_one_owner_until_dropped() {
-        let name = format!(r"Local\WinRust-RustExplorer-Desktop-Test-{}", std::process::id());
+        let name = format!(r"Local\YRust-RustExplorer-Desktop-Test-{}", std::process::id());
         let first = claim_named_desktop_mutex(&name);
         assert!(first.is_some(), "first desktop claim should succeed");
         assert!(claim_named_desktop_mutex(&name).is_none(), "second desktop claim must be rejected while first lives");

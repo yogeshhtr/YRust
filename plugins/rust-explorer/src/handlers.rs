@@ -273,7 +273,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     if hdr { return 1; }
                 }
             }
-            LVN_ITEMCHANGED | LVN_ODSTATECHANGED => { ui::status_dirty(h); details::refresh(); if desk() { desk_alpha::request_render(list); } }
+            LVN_ITEMCHANGED | LVN_ODSTATECHANGED => { ui::status_dirty(h); details::refresh(); quicklook::follow(); if desk() { desk_alpha::request_render(list); } }
             // typing a letter jumps to the next row that starts with it (#81): a virtual list asks us to search
             LVN_ODFINDITEMW if nm.hwndFrom == list => {
                 let f = &*(lp as *const NMLVFINDITEMW);
@@ -532,18 +532,18 @@ pub(super) unsafe fn keyboard_menu(h: HWND, list: HWND) {
 }
 
 pub(super) fn allow_close_tab_globally(on_list: bool, mods: u32) -> bool {
-    on_list || mods & (winrust_common::shortcuts::MOD_CONTROL | winrust_common::shortcuts::MOD_ALT | winrust_common::shortcuts::MOD_WIN) != 0
+    on_list || mods & (yrust_common::shortcuts::MOD_CONTROL | yrust_common::shortcuts::MOD_ALT | yrust_common::shortcuts::MOD_WIN) != 0
 }
 
 pub(super) fn allow_fullscreen_key(in_text_input: bool, mods: u32, vk: u32) -> bool {
     !in_text_input
-        || mods & (winrust_common::shortcuts::MOD_CONTROL | winrust_common::shortcuts::MOD_ALT | winrust_common::shortcuts::MOD_WIN) != 0
+        || mods & (yrust_common::shortcuts::MOD_CONTROL | yrust_common::shortcuts::MOD_ALT | yrust_common::shortcuts::MOD_WIN) != 0
         || matches!(vk, 0x70..=0x87)
 }
 
 /// Resolves a key press in the file list to a configurable Explorer action (or legacy Ctrl+N / F3 / F4 / Alt+D fallback).
-fn resolve_explorer_shortcut(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32, is_desk: bool, is_this_pc: bool) -> Option<winrust_common::shortcuts::Action> {
-    use winrust_common::shortcuts::{ALL, Action, Tool, MOD_ALT, MOD_CONTROL};
+fn resolve_explorer_shortcut(table: &yrust_common::shortcuts::Table, vk: u32, mods: u32, is_desk: bool, is_this_pc: bool) -> Option<yrust_common::shortcuts::Action> {
+    use yrust_common::shortcuts::{ALL, Action, Tool, MOD_ALT, MOD_CONTROL};
     let is = |a: Action| table[a as usize].matches(mods, vk);
     if !is_desk {
         for a in [
@@ -593,9 +593,12 @@ fn resolve_explorer_shortcut(table: &winrust_common::shortcuts::Table, vk: u32, 
 
 /// Handles configurable shortcuts and fixed list keys for the file list. Returns true when consumed.
 pub(super) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
-    use winrust_common::shortcuts::{self as sc, Action};
+    use yrust_common::shortcuts::{self as sc, Action};
     if sc::is_modifier_vk(vk) {
         return false;
+    }
+    if vk == 0x1B && unsafe { quicklook::close() } {
+        return true;
     }
     if vk == 0x1B && jobs::busy() {
         jobs::cancel();
@@ -613,7 +616,10 @@ pub(super) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     if let Some(act) = resolve_explorer_shortcut(&sc::snapshot(), vk, mods, desk(), this_pc(&dir)) {
         match act {
             Action::ExplorerParent => if let Some(p) = up_target(&dir) { load(h, p); }
-            Action::ExplorerQuickLook => if let Some(p) = paths.first().filter(|p| p.is_file()) { unsafe { activate(h, p.clone(), false) }; }
+            Action::ExplorerQuickLook => match paths.first().filter(|p| quicklook::can_show(p)) {
+                Some(p) => unsafe { quicklook::toggle(h, p) },
+                None => _ = unsafe { quicklook::close() },
+            },
             Action::ExplorerSearch => search_focus(),
             Action::ExplorerAddress => address_focus(),
             Action::ExplorerToggleView => toggle_view(h),
@@ -726,7 +732,7 @@ pub(super) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
 mod tests {
     #[test]
     fn ctrl_n_opens_tab_and_ctrl_shift_n_creates_folder_by_default() {
-        use winrust_common::shortcuts::{defaults, Action, Shortcut, MOD_CONTROL, MOD_SHIFT};
+        use yrust_common::shortcuts::{defaults, Action, Shortcut, MOD_CONTROL, MOD_SHIFT};
         let t = defaults();
         assert_eq!(Action::ExplorerNewFolder.default(), Shortcut::new(MOD_CONTROL | MOD_SHIFT, 0x4E));
         assert_eq!(Action::ExplorerNewTab.default(), Shortcut::new(MOD_CONTROL, 0x54));
@@ -750,12 +756,12 @@ mod tests {
 
         // F3 -> Search, Alt+D -> Address bar
         assert_eq!(super::resolve_explorer_shortcut(&t, 0x72, 0, false, false), Some(Action::ExplorerSearch));
-        assert_eq!(super::resolve_explorer_shortcut(&t, 0x44, winrust_common::shortcuts::MOD_ALT, false, false), Some(Action::ExplorerAddress));
+        assert_eq!(super::resolve_explorer_shortcut(&t, 0x44, yrust_common::shortcuts::MOD_ALT, false, false), Some(Action::ExplorerAddress));
     }
 
     #[test]
     fn delete_and_copy_path_are_configurable() {
-        use winrust_common::shortcuts::{defaults, Action, Shortcut, MOD_CONTROL, MOD_SHIFT};
+        use yrust_common::shortcuts::{defaults, Action, Shortcut, MOD_CONTROL, MOD_SHIFT};
         let t = defaults();
         assert_eq!(super::resolve_explorer_shortcut(&t, 0x2E, 0, false, false), Some(Action::ExplorerDelete));
         assert_eq!(super::resolve_explorer_shortcut(&t, 0x43, MOD_CONTROL | MOD_SHIFT, false, false), Some(Action::ExplorerCopyPath));
@@ -774,7 +780,7 @@ mod tests {
 
     #[test]
     fn ctrl_d_delete_fallback_respects_disable_and_override() {
-        use winrust_common::shortcuts::{defaults, Action, Shortcut, MOD_CONTROL, NONE};
+        use yrust_common::shortcuts::{defaults, Action, Shortcut, MOD_CONTROL, NONE};
         let t = defaults();
         assert_eq!(super::resolve_explorer_shortcut(&t, 0x44, MOD_CONTROL, false, false), Some(Action::ExplorerDelete));
 
@@ -789,7 +795,7 @@ mod tests {
 
     #[test]
     fn close_tab_requires_a_modifier_outside_the_file_list() {
-        use winrust_common::shortcuts::{MOD_CONTROL, MOD_SHIFT};
+        use yrust_common::shortcuts::{MOD_CONTROL, MOD_SHIFT};
         assert!(super::allow_close_tab_globally(true, 0));
         assert!(!super::allow_close_tab_globally(false, 0));
         assert!(!super::allow_close_tab_globally(false, MOD_SHIFT));
@@ -798,7 +804,7 @@ mod tests {
 
     #[test]
     fn fullscreen_key_allows_function_keys_and_modifiers_in_text_input() {
-        use winrust_common::shortcuts::{MOD_ALT, MOD_CONTROL};
+        use yrust_common::shortcuts::{MOD_ALT, MOD_CONTROL};
         assert!(super::allow_fullscreen_key(true, 0, 0x7A)); // F11 works in edit boxes
         assert!(super::allow_fullscreen_key(true, MOD_CONTROL, b'F' as u32));
         assert!(super::allow_fullscreen_key(true, MOD_ALT, b'F' as u32));

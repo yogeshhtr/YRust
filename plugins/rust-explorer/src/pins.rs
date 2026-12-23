@@ -2,9 +2,9 @@
 use std::{env, fs, io::{self, Write}, os::windows::ffi::OsStrExt, path::{Path, PathBuf}, ptr, sync::OnceLock};
 use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Videos};
 use windows_sys::Win32::{Foundation::*, Globalization::{CSTR_EQUAL, CompareStringOrdinal}, System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject}, UI::WindowsAndMessaging::RegisterWindowMessageW};
-use winrust_common::t;
+use yrust_common::t;
 
-const HEADER: &str = "# WinRust Quick access v1";
+const HEADER: &str = "# YRust Quick access v1";
 
 pub struct KnownFolder { pub path: PathBuf, pub label: &'static str, pub glyph: &'static str }
 
@@ -23,7 +23,7 @@ pub fn known_folders() -> Vec<KnownFolder> {
 }
 
 fn file() -> io::Result<PathBuf> {
-    env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"WinRust\rust-explorer-pins.txt"))
+    env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"YRust\rust-explorer-pins.txt"))
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "APPDATA is not available"))
 }
 
@@ -68,7 +68,7 @@ fn decode(text: &str, folders: &[KnownFolder]) -> io::Result<Vec<PathBuf>> {
     let mut paths = if explicit {
         lines.next();
         Vec::new()
-    } else if lines.peek().is_some_and(|line| line.starts_with("# WinRust Quick access")) {
+    } else if lines.peek().is_some_and(|line| line.starts_with("# YRust Quick access")) {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "Unsupported Quick access file version"));
     } else {
         defaults(folders)
@@ -140,7 +140,7 @@ struct EditLock(HANDLE);
 
 impl EditLock {
     fn acquire() -> io::Result<Self> {
-        let name = crate::w(r"Local\WinRust.RustExplorer.QuickAccessEdit");
+        let name = crate::w(r"Local\YRust.RustExplorer.QuickAccessEdit");
         let handle = unsafe { CreateMutexW(ptr::null(), 0, name.as_ptr()) };
         if handle.is_null() { return Err(io::Error::last_os_error()); }
         match unsafe { WaitForSingleObject(handle, 2_000) } {
@@ -217,7 +217,7 @@ fn update(folders: &[KnownFolder], change: impl FnOnce(&mut Vec<PathBuf>) -> boo
 
 pub fn changed_msg() -> u32 {
     static MSG: OnceLock<u32> = OnceLock::new();
-    *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(crate::w("WinRustQuickAccessChanged").as_ptr()) })
+    *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(crate::w("YRustQuickAccessChanged").as_ptr()) })
 }
 
 #[cfg(test)]
@@ -240,7 +240,7 @@ mod tests {
         let paths = decode(&format!("\u{feff}{HEADER}\r\n\\\\server\\share\\文件夹\r\nD:\\My Pictures\r\n"), &folders()).unwrap();
         assert_eq!(paths, [PathBuf::from(r"\\server\share\文件夹"), r"D:\My Pictures".into()]);
         assert!(decode(&format!("{HEADER}\n"), &folders()).unwrap().is_empty());
-        assert!(decode("# WinRust Quick access v2\n", &folders()).is_err());
+        assert!(decode("# YRust Quick access v2\n", &folders()).is_err());
     }
 
     #[test]

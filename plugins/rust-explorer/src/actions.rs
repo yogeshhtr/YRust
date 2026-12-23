@@ -332,7 +332,7 @@ pub(super) fn zip_names(paths: &[PathBuf]) -> Option<(PathBuf, Vec<String>)> {
 /// Folders of earlier days are cleaned up here.
 pub(super) fn materialize(arc: &Path, names: &[String]) -> Result<Vec<PathBuf>, String> {
     static N: AtomicUsize = AtomicUsize::new(0);
-    let root = env::temp_dir().join("WinRust-zip");
+    let root = env::temp_dir().join("YRust-zip");
     for e in fs::read_dir(&root).into_iter().flatten().flatten() {
         if e.path().is_dir() && e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a > std::time::Duration::from_secs(86_400)) {
             // a folder somebody has worked in stays: those edits exist nowhere else

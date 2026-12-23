@@ -1,19 +1,19 @@
-# WinRust Store
+# YRust Store
 
-A store where people submit projects they host on GitHub. WinRust keeps no project data: each project carries its own manifest, media and downloads in its repository. WinRust keeps only an index of approved projects and their file hashes.
+A store where people submit projects they host on GitHub. YRust keeps no project data: each project carries its own manifest, media and downloads in its repository. YRust keeps only an index of approved projects and their file hashes.
 
-Status: the foundation (this document, `winrust-common::store`, the CI validator and the first store/issue windows) is in review on PR #1402. Tasks below are ticked when the code is written and checked; the "merged" rule applies once the PR lands.
+Status: the foundation (this document, `yrust-common::store`, the CI validator and the first store/issue windows) is in review on PR #1402. Tasks below are ticked when the code is written and checked; the "merged" rule applies once the PR lands.
 
 ## Concept
 
-- A project is a GitHub repository with a `winrust.toml` at its root, plus whatever media and downloads it wants to ship. WinRust never hosts or mirrors any of it.
-- The WinRust repository holds two small files: `store/index.txt` (approved projects) and `store/deny.txt` (blocked commit/hash pairs). Nothing else.
+- A project is a GitHub repository with a `winrust.toml` at its root, plus whatever media and downloads it wants to ship. YRust never hosts or mirrors any of it.
+- The YRust repository holds two small files: `store/index.txt` (approved projects) and `store/deny.txt` (blocked commit/hash pairs). Nothing else.
 - Approval is pinned to a commit and a SHA-256 hash. A project that changes after review is not the approved project any more: the pin fails and the install is refused.
-- Installs go to `%LOCALAPPDATA%\WinRust\store\<name>`, per user, never elevated.
+- Installs go to `%LOCALAPPDATA%\YRust\store\<name>`, per user, never elevated.
 
 ## Manifest (`winrust.toml`)
 
-Parsed by `winrust_common::store::Manifest::parse`, checked by `validate` and by `scripts/check-store-manifest.py` in CI. Unknown keys are ignored.
+Parsed by `yrust_common::store::Manifest::parse`, checked by `validate` and by `scripts/check-store-manifest.py` in CI. Unknown keys are ignored.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
@@ -68,21 +68,21 @@ One blocked pair per line: `commit sha256` or `commit | sha256`. `parse_deny_lis
 - **Archives are checked twice.** The SHA-256 is verified before anything is extracted, and `extract_zip` uses `enclosed_name` so an entry cannot write outside the install folder.
 - **Browsers open URLs, not a shell.** `open_in_browser` goes through `launch::url`, which only accepts `http`, `https` and `mailto` and hands the target to the shell without `cmd /c` parsing.
 - **"Reviewed" is not a safety guarantee.** It means a moderator looked at that commit. Permissions are claims only for `.exe` apps.
-- **The deny list is remote and refreshable.** A bad commit can be blocked without shipping a new WinRust build.
+- **The deny list is remote and refreshable.** A bad commit can be blocked without shipping a new YRust build.
 
 ## Issue tool
 
 - Entry points: the search card rows (`issue`, `report`, `баг`, `ошибка`, `проблема`) and a "Report an issue" link in the mod store footer and the app store footer.
 - `issue_win.rs` collects a type (Bug, Idea, Question, Security), a title and a description.
 - Security opens the private advisory page (`advisory_url`), never a public issue.
-- Everything else opens a pre-filled GitHub issue (`issue_url` + `issue_tool_body`, which adds the WinRust version and Windows build, and an optional logs block).
-- WinRust never posts for the user: the browser opens the form and the user submits it.
+- Everything else opens a pre-filled GitHub issue (`issue_url` + `issue_tool_body`, which adds the YRust version and Windows build, and an optional logs block).
+- YRust never posts for the user: the browser opens the form and the user submits it.
 
 ## Phased rollout and UI rules
 
-- Phases 0-3 (spec, manifest, index, submission helpers) are library work in `winrust-common`.
+- Phases 0-3 (spec, manifest, index, submission helpers) are library work in `yrust-common`.
 - Phase 4 adds the issue tool; Phase 5 the store window for programs; Phase 6 themes and wallpapers; Phase 7 the review bot; Phase 8 polish.
-- UI must match WinRust themes and styles: reuse the `store_win.rs` look (accent, borders, fonts, icon font, square/light settings, touch and wheel scroll).
+- UI must match YRust themes and styles: reuse the `store_win.rs` look (accent, borders, fonts, icon font, square/light settings, touch and wheel scroll).
 - Every user-visible text goes through `t!` / `tf!` with all 12 languages.
 - Never install store apps as administrator.
 
@@ -101,7 +101,7 @@ Mark a task with `[x]` only after its code is written, checked and merged.
 
 ### Phase 1 - Manifest (common crate)
 
-- [x] Add a `store` module to `winrust-common`.
+- [x] Add a `store` module to `yrust-common`.
 - [x] Define `Manifest` struct with all fields.
 - [x] Parse `winrust.toml` into `Manifest`.
 - [x] Validate required fields and formats (name, category, version, download URL, sha256 hex, icon path, screenshots).
@@ -129,7 +129,7 @@ Mark a task with `[x]` only after its code is written, checked and merged.
 - [ ] Add an "Issue" entry point in the topbar fly menu. (Search card rows and both store footers are wired; the topbar menu is not.)
 - [x] Dialog: pick type (Bug, Idea, Question, Security).
 - [x] Collect title and description.
-- [x] Add WinRust version and Windows version (common helpers).
+- [x] Add YRust version and Windows version (common helpers).
 - [ ] Preview logs before adding them. (`issue_tool_body` accepts a logs block; no UI collects or previews logs yet.)
 - [x] Security opens the private advisory page (common helper + URL).
 - [x] Open the pre-filled GitHub issue in the browser (common helper + mod-store Report link).
@@ -150,7 +150,7 @@ Mark a task with `[x]` only after its code is written, checked and merged.
 
 ### Phase 6 - Themes and wallpapers first
 
-- [x] Wallpaper apply helper (winrust_common::wallpaper::set).
+- [x] Wallpaper apply helper (yrust_common::wallpaper::set).
 - [ ] Theme category in the store.
 - [ ] Wallpaper category in the store.
 - [ ] Apply a theme pack.
@@ -171,7 +171,7 @@ Mark a task with `[x]` only after its code is written, checked and merged.
 
 ## Notes
 
-- UI must match WinRust themes and styles: reuse `store_win.rs` look (accent, borders, fonts, icon font, square/light settings, touch and wheel scroll).
+- UI must match YRust themes and styles: reuse `store_win.rs` look (accent, borders, fonts, icon font, square/light settings, touch and wheel scroll).
 - Never install store apps as administrator.
 - Permissions are claims only for `.exe` apps.
 - "Reviewed" is not a safety guarantee.

@@ -8,7 +8,7 @@ use windows_sys::Win32::{
     System::DataExchange::COPYDATASTRUCT,
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
-use winrust_common::shortcuts::{self as sc, Action, Shortcut, Tool, TOOLS};
+use yrust_common::shortcuts::{self as sc, Action, Shortcut, Tool, TOOLS};
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const TIMER_SEARCH_ANIM: usize = 1;
@@ -172,8 +172,8 @@ unsafe fn reload_state(hwnd: HWND) {
 }
 
 pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    if msg == winrust_common::style::msg() {
-        winrust_common::style::reload();
+    if msg == yrust_common::style::msg() {
+        yrust_common::style::reload();
         frame(hwnd);
         InvalidateRect(hwnd, null(), 0);
         return 0;
@@ -292,13 +292,13 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
             0
         }
-        winrust_common::touch::WM_GESTURENOTIFY => {
-            winrust_common::touch::allow_vertical_pan(hwnd);
+        yrust_common::touch::WM_GESTURENOTIFY => {
+            yrust_common::touch::allow_vertical_pan(hwnd);
             DefWindowProcW(hwnd, msg, wp, lp)
         }
-        winrust_common::touch::WM_GESTURE => {
+        yrust_common::touch::WM_GESTURE => {
             let dpi = APP.with_borrow(|a| a.dpi.max(96) as u32);
-            if let Some(dy) = winrust_common::touch::vertical_pan_logical(hwnd, lp, dpi) {
+            if let Some(dy) = yrust_common::touch::vertical_pan_logical(hwnd, lp, dpi) {
                 if dy != 0 {
                     scroll_list(hwnd, |pos, _| pos.saturating_add(dy));
                 }

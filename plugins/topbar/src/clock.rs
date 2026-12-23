@@ -7,7 +7,7 @@ const ADVANCED: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer
 const SECONDS: &str = "ShowSecondsInSystemClock";
 
 thread_local! {
-    pub(super) static SHOW_SECONDS: Cell<bool> = Cell::new(winrust_common::reg::get_dword(ADVANCED, SECONDS) == Some(1));
+    pub(super) static SHOW_SECONDS: Cell<bool> = Cell::new(yrust_common::reg::get_dword(ADVANCED, SECONDS) == Some(1));
     pub(super) static DISCORD: RefCell<Vec<(HWND, u32)>> = const { RefCell::new(Vec::new()) }; // Discord windows with unread messages and how many
     pub(super) static CLOCK_CFG: Cell<(u64, (Option<i32>, Option<bool>))> = const { Cell::new((u64::MAX, (None, None))) };
 }
@@ -41,7 +41,7 @@ fn nepali_date_is_off_until_asked_for() {
 
 pub(super) fn toggle_seconds() {
     let show = !SHOW_SECONDS.get();
-    if winrust_common::reg::set_dword(ADVANCED, SECONDS, u32::from(show)) {
+    if yrust_common::reg::set_dword(ADVANCED, SECONDS, u32::from(show)) {
         SHOW_SECONDS.set(show);
         unsafe { repaint_if_changed(BAR.load(Relaxed) as HWND, true) };
     }
@@ -113,11 +113,11 @@ fn seconds_change_time_without_changing_date() {
     assert_eq!(short.1, long.1);
 }
 
-/// %ProgramData%\WinRust\clock-offset.txt: hours from UTC to show instead of the system time zone ("8" = Beijing
+/// %ProgramData%\YRust\clock-offset.txt: hours from UTC to show instead of the system time zone ("8" = Beijing
 /// time); absent or not a whole number from -12 to 14 = the system's local time. clock-24h.txt: "1" = 24-hour HH:mm,
 /// "0" = the locale's format; absent = 24-hour when a fixed offset is set, the locale's format otherwise.
 pub(super) fn clock_cfg_file(name: &str) -> Option<PathBuf> {
-    std::env::var_os("ProgramData").map(|p| PathBuf::from(p).join("WinRust").join(name))
+    std::env::var_os("ProgramData").map(|p| PathBuf::from(p).join("YRust").join(name))
 }
 
 pub(super) fn clock_offset_of(s: &str) -> Option<i32> {

@@ -1,4 +1,4 @@
-use winrust_common::shortcuts::{self as sc, Action, Shortcut, Table, Tool, TOOLS};
+use yrust_common::shortcuts::{self as sc, Action, Shortcut, Table, Tool, TOOLS};
 
 pub(crate) const SIDE_W: i32 = 250;
 pub(crate) const HEAD_H: i32 = 64;

@@ -92,7 +92,7 @@ pub fn subkeys(root: HKEY, key: &str) -> Vec<String> {
 
 /// Single-file wallpaper selection. Keep the system dialog available as a fallback.
 pub fn pick_file(owner: HWND, filter: &str) -> Option<String> {
-    winrust_picker::choose(owner, filter, || native_file(owner, filter).map(Into::into))
+    yrust_picker::choose(owner, filter, || native_file(owner, filter).map(Into::into))
         .map(|p| p.to_string_lossy().into_owned())
 }
 

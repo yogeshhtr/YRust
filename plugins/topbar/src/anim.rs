@@ -3,7 +3,7 @@
 
 use super::*;
 
-// the dock answers the pointer: in in a fifth of a second, out in a seventh (WinRust's bar keeps its calmer pace).
+// the dock answers the pointer: in in a fifth of a second, out in a seventh (YRust's bar keeps its calmer pace).
 // The wall-clock slide keeps these per style: same curve, the durations the two styles always had.
 const DOCK_SHOW_MS: f32 = 200.0;
 const DOCK_HIDE_MS: f32 = 150.0;
@@ -63,7 +63,7 @@ pub(super) unsafe fn now_ms() -> u64 {
 /// the painter then schedules another frame. With Windows' animation effects off it is there at once.
 pub(super) unsafe fn hv(key: i32, on: bool) -> f32 {
     let target = if on { 1.0 } else { 0.0 };
-    if !winrust_common::motion::enabled() {
+    if !yrust_common::motion::enabled() {
         return target;
     }
     let now = now_ms();
@@ -101,7 +101,7 @@ pub(super) unsafe fn press(key: i32) {
 /// 1.0 right after the click, easing to 0 over 320 ms (keeps the painter running meanwhile). No flash with Windows'
 /// animation effects off.
 pub(super) unsafe fn press_t(key: i32) -> f32 {
-    if !winrust_common::motion::enabled() {
+    if !yrust_common::motion::enabled() {
         return 0.0;
     }
     let (k, t0) = PRESS.get();
@@ -175,7 +175,7 @@ pub(super) unsafe fn edge_watch(hwnd: HWND) {
 }
 
 fn slide_durations() -> (f32, f32) {
-    if !winrust_common::motion::enabled() { return (1.0, 1.0); } // Windows' animation effects off: there at once
+    if !yrust_common::motion::enabled() { return (1.0, 1.0); } // Windows' animation effects off: there at once
     if mac_dock() { (DOCK_SHOW_MS, DOCK_HIDE_MS) } else { (BAR_SHOW_MS, BAR_HIDE_MS) }
 }
 
@@ -253,7 +253,7 @@ pub(super) unsafe fn bar_step(hwnd: HWND) {
     BAR_P.set(p);
     if mac_dock() {
         // lying down or standing up, as far as it has come (before anything is painted: the first frame leans too)
-        liquid::tilt(hwnd, if leans() && winrust_common::motion::enabled() { lie(p) } else { 0.0 });
+        liquid::tilt(hwnd, if leans() && yrust_common::motion::enabled() { lie(p) } else { 0.0 });
     }
     let shown = p > 0.0 && IsWindowVisible(hwnd) == 0;
     if shown {

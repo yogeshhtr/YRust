@@ -247,16 +247,16 @@ fn pause_label(paused: bool) -> &'static str {
 unsafe fn draw_button(dc: HDC, r: RECT, label: &str, primary: bool, hot: bool) {
     let p = ui::pal();
     let bg = if primary {
-        if hot { winrust_common::style::mix(p.accent, p.text, 0.15) } else { p.accent }
+        if hot { yrust_common::style::mix(p.accent, p.text, 0.15) } else { p.accent }
     } else if hot {
-        winrust_common::style::mix(p.bg, p.text, 0.14)
+        yrust_common::style::mix(p.bg, p.text, 0.14)
     } else {
-        winrust_common::style::mix(p.bg, p.text, 0.08)
+        yrust_common::style::mix(p.bg, p.text, 0.08)
     };
     ui::fill(dc, r, bg, ui::sc(16));
     let f = ui::font(14, 400, ui::ui_face()) as HFONT;
     let old = SelectObject(dc, f);
-    let fg = if primary { winrust_common::style::rgb(255, 255, 255) } else { p.text };
+    let fg = if primary { yrust_common::style::rgb(255, 255, 255) } else { p.text };
     ui::text(dc, label, r, fg, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
     SelectObject(dc, old);
     DeleteObject(f as _);
@@ -297,10 +297,10 @@ unsafe fn paint(hw: HWND) {
     // Progress bar: rounded track with an accent fill (dimmed while paused).
     let bar_top = top + ui::sc(38);
     let bar = RECT { left: pad, top: bar_top, right: rc.right - pad, bottom: bar_top + ui::sc(8) };
-    ui::fill(dc, bar, winrust_common::style::mix(p.bg, p.text, 0.14), ui::sc(4));
+    ui::fill(dc, bar, yrust_common::style::mix(p.bg, p.text, 0.14), ui::sc(4));
     let w = (bar.right - bar.left) * snap.pct as i32 / 100;
     if w > 0 {
-        let fill = if snap.paused || snap.cancelled { winrust_common::style::mix(p.accent, p.bg, 0.45) } else { p.accent };
+        let fill = if snap.paused || snap.cancelled { yrust_common::style::mix(p.accent, p.bg, 0.45) } else { p.accent };
         ui::fill(dc, RECT { left: bar.left, top: bar.top, right: bar.left + w.max(ui::sc(8)), bottom: bar.bottom }, fill, ui::sc(4));
     }
 

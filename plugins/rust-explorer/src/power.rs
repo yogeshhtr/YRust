@@ -3,7 +3,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use crate::{task_dialog::{choose, FIRST_ID}, w};
 use std::{ptr, sync::atomic::{AtomicBool, AtomicIsize, Ordering::SeqCst}};
-use winrust_common::{power::Action, t};
+use yrust_common::{power::Action, t};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, WPARAM},
     UI::WindowsAndMessaging::{HWND_TOPMOST, MB_ICONWARNING, MessageBoxW, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowPos},

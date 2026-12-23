@@ -1,7 +1,7 @@
 //! Actual window on a private, never switched-to desktop. Only a test fixture is ever opened.
 use std::{env,fs,ptr::{null,null_mut},thread,time::{Instant,Duration}};
 use windows_sys::{core::w, Win32::{Foundation::*,System::{ProcessStatus::*,StationsAndDesktops::*,Threading::*},UI::WindowsAndMessaging::*}};
-use winrust_picker::{Choice,open};
+use yrust_picker::{Choice,open};
 
 #[link(name="user32")]
 unsafe extern "system" { fn GetGuiResources(h: HANDLE, kind:u32)->u32; }
@@ -9,7 +9,7 @@ unsafe extern "system" { fn GetGuiResources(h: HANDLE, kind:u32)->u32; }
 #[test]
 #[ignore="creates an isolated Windows desktop"]
 fn native_open() {
-    let root=env::temp_dir().join(format!("winrust-picker-{}-files",std::process::id()));
+    let root=env::temp_dir().join(format!("yrust-picker-{}-files",std::process::id()));
     fs::create_dir(&root).unwrap();
     let n=env::var("PICKER_FILES").ok().and_then(|s|s.parse::<usize>().ok()).unwrap_or(24);
     let count=env::var("PICKER_RUNS").ok().and_then(|s|s.parse::<usize>().ok()).unwrap_or(16);
@@ -42,7 +42,7 @@ fn native_open() {
                 assert_ne!(SetThreadDesktop(desktop as _),0);
                 let t=rx.recv().unwrap();
                 let h=loop {
-                    let h=FindWindowW(w!("WinRust.OpenPicker"),null());
+                    let h=FindWindowW(w!("YRust.OpenPicker"),null());
                     if !h.is_null() && IsWindowVisible(h)!=0 { break h; }
                     if t.elapsed().as_secs()>=5 { return None; }
                     thread::sleep(Duration::from_millis(1));

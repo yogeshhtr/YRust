@@ -28,4 +28,4 @@ On real hardware (a VM cannot show these): touchpad gestures, two monitors, slee
 
 ## Bug report
 
-Windows version, WinRust version, display scale, theme, steps, expected, actual, screenshot.
+Windows version, YRust version, display scale, theme, steps, expected, actual, screenshot.

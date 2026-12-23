@@ -10,7 +10,7 @@ use windows_sys::Win32::{
     Foundation::HWND,
     UI::{Shell::ShellExecuteW, WindowsAndMessaging::{CreatePopupMenu, HMENU, SW_SHOWNORMAL}},
 };
-use winrust_common::{reg, t, tf};
+use yrust_common::{reg, t, tf};
 use crate::{menu, sh, w, warn};
 
 pub const MENU_SHARE_BASE: u32 = 0x9100;
@@ -48,7 +48,7 @@ pub struct ShareEntry {
 }
 
 pub fn config_path() -> Option<PathBuf> {
-    env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"WinRust\share.txt"))
+    env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"YRust\share.txt"))
 }
 
 pub fn parse_config(text: &str) -> ShareConfig {

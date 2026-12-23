@@ -184,7 +184,7 @@ fn push_mru(v: &mut Vec<&'static str>, ch: &'static str) {
 }
 
 fn filter_items(sym_mode: bool, cat: u8, query: &str, mru: &[&'static str]) -> Vec<&'static str> {
-    filter_localized(sym_mode, cat, query, mru, lang!() == winrust_common::Lang::ZhTw)
+    filter_localized(sym_mode, cat, query, mru, lang!() == yrust_common::Lang::ZhTw)
 }
 
 fn filter_localized(sym_mode: bool, cat: u8, query: &str, mru: &[&'static str], tw: bool) -> Vec<&'static str> {
@@ -294,7 +294,7 @@ unsafe fn pick_char(ch: &'static str) {
 }
 
 fn entry_name(sym_mode: bool, ch: &str) -> &'static str {
-    if lang!() == winrust_common::Lang::ZhTw {
+    if lang!() == yrust_common::Lang::ZhTw {
         return labels_tw(sym_mode).iter().find(|e| e.0 == ch).map(|e| e.1).unwrap_or("");
     }
     let pool = if sym_mode { SYMBOLS } else { EMOJIS };
@@ -312,7 +312,7 @@ unsafe fn draw_color_emojis(mem: HDC, rc: &RECT, draws: &[(&str, RECT, bool, u32
         .iter()
         .map(|&(ch, r, is_tab, col)| (ch, r, if is_tab { px_tab } else { px_grid }, col))
         .collect();
-    winrust_common::dwrite::draw_text_batch(
+    yrust_common::dwrite::draw_text_batch(
         mem,
         *rc,
         "Segoe UI Emoji",
@@ -470,7 +470,7 @@ unsafe fn paint(hw: HWND) {
         t!("General punctuation & symbols", "General punctuation & symbols", tw: "常用標點與符號", uk: "Загальна пунктуація та символи")
     } else {
         let category = CATS[cat as usize].1;
-        winrust_common::tables::extra(category, category)
+        yrust_common::tables::extra(category, category)
     };
     SelectObject(mem, f_sec as _);
     text(mem, sec_title, RECT { left: pad_x + sc(4), top: y, right: w - pad_x, bottom: y + sc(18) }, p.dim, DT_LEFT);
@@ -637,12 +637,12 @@ unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             }
             0
         }
-        winrust_common::touch::WM_GESTURENOTIFY => {
-            winrust_common::touch::allow_vertical_pan(hw);
+        yrust_common::touch::WM_GESTURENOTIFY => {
+            yrust_common::touch::allow_vertical_pan(hw);
             DefWindowProcW(hw, msg, wp, lp)
         }
-        winrust_common::touch::WM_GESTURE => {
-            if let Some(steps) = winrust_common::touch::vertical_pan_steps(hw, lp, crate::sc(28).max(1)) {
+        yrust_common::touch::WM_GESTURE => {
+            if let Some(steps) = yrust_common::touch::vertical_pan_steps(hw, lp, crate::sc(28).max(1)) {
                 if steps != 0 {
                     let total_rows = current_items().len().div_ceil(COLS);
                     let vis = VISIBLE_ROWS.get();

@@ -2,8 +2,8 @@
 //! (title bar, close/min, accent, fonts, scroll, search). Minimal but functional: name, author,
 //! category, "Reviewed" badge, Open (author page) / Remove, and a "Report an issue" footer link.
 use super::*;
-use winrust_common::store;
-use winrust_common::{t, tf};
+use yrust_common::store;
+use yrust_common::{t, tf};
 use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, WS_POPUP, WS_MINIMIZEBOX, WS_SYSMENU, WS_EX_APPWINDOW};
 
 const AW: i32 = 760;
@@ -45,7 +45,7 @@ fn ss<R>(f: impl FnOnce(&mut St) -> R) -> R { S.with(|s| f(&mut s.borrow_mut()))
 
 pub unsafe fn open(_main: HWND) {
     let old = ss(|s| s.hwnd) as HWND;
-    if !old.is_null() && IsWindow(old) != 0 { ShowWindow(old, SW_RESTORE); winrust_common::fg::force(old); return; }
+    if !old.is_null() && IsWindow(old) != 0 { ShowWindow(old, SW_RESTORE); yrust_common::fg::force(old); return; }
     static CLASS: std::sync::Once = std::sync::Once::new();
     let cls = wide("rs_apps");
     CLASS.call_once(|| {
@@ -72,7 +72,7 @@ pub unsafe fn open(_main: HWND) {
     ss(|s| *s = St { hwnd: hw as isize, scale: sc, ..Default::default() });
     restyle(hw);
     ShowWindow(hw, SW_SHOW);
-    winrust_common::fg::force(hw);
+    yrust_common::fg::force(hw);
     load(hw);
 }
 
@@ -83,13 +83,13 @@ unsafe fn restyle(h: HWND) {
     DwmSetWindowAttribute(h, 33, &round as *const _ as _, 4);
     DwmSetWindowAttribute(h, 20, &dark as *const _ as _, 4);
     DwmSetWindowAttribute(h, 34, &border as *const _ as _, 4);
-    winrust_common::icons::apply(h, 1);
+    yrust_common::icons::apply(h, 1);
     // fonts are created on demand in draw_text and cached by (size, weight); a style change drops the cache
     for old in ss(|s| std::mem::take(&mut s.fonts)) { DeleteObject(old.1 as _); }
 }
 
 unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    if m == winrust_common::style::msg() { restyle(h); InvalidateRect(h, null(), 0); return 0; }
+    if m == yrust_common::style::msg() { restyle(h); InvalidateRect(h, null(), 0); return 0; }
     let pos = || ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
     match m {
         WM_NCHITTEST => {
@@ -115,10 +115,10 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
             InvalidateRect(h, null(), 0);
             0
         }
-        winrust_common::touch::WM_GESTURENOTIFY => { winrust_common::touch::allow_vertical_pan(h); DefWindowProcW(h, m, wp, lp) }
-        winrust_common::touch::WM_GESTURE => {
+        yrust_common::touch::WM_GESTURENOTIFY => { yrust_common::touch::allow_vertical_pan(h); DefWindowProcW(h, m, wp, lp) }
+        yrust_common::touch::WM_GESTURE => {
             let dpi = (ss(|s| s.scale) * 96.0).round() as u32;
-            if let Some(dy) = winrust_common::touch::vertical_pan_logical(h, lp, dpi) {
+            if let Some(dy) = yrust_common::touch::vertical_pan_logical(h, lp, dpi) {
                 if dy != 0 {
                     let n = shown().len();
                     ss(|s| s.scroll = s.scroll.saturating_add(dy).clamp(0, max_scroll(n)));
@@ -255,8 +255,8 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
             }
         }
         Some(Hit::Report) => {
-            let version = winrust_common::install::installed_version().unwrap_or_else(|| "unknown".to_string());
-            let body = store::issue_tool_body("Bug", "", &version, winrust_common::windows_build(), None);
+            let version = yrust_common::install::installed_version().unwrap_or_else(|| "unknown".to_string());
+            let body = store::issue_tool_body("Bug", "", &version, yrust_common::windows_build(), None);
             let title = t!("Проблема из магазина приложений YRust", "Issue from YRust app store", ja: "YRust アプリストアからの報告", pt: "Problema da loja de apps da YRust", zh: "来自 YRust 应用商店的问题", cs: "Problém z obchodu s aplikacemi YRust", es: "Problema de la tienda de apps de YRust", de: "Problem aus dem YRust App-Store", fr: "Problème depuis la boutique d’applications YRust", tr: "YRust uygulama mağazasından sorun", tw: "來自 YRust 應用程式商店的問題", ko: "YRust 앱 스토어에서 보낸 문제", uk: "Проблема з магазину застосунків YRust");
             let url = store::issue_url("yogeshhtr/YRust", title, &body);
             let _ = store::open_in_browser(&url);
@@ -339,7 +339,7 @@ fn draw_text(dc: HDC, s: &str, x: i32, y: i32, fg: Rgb, size: i32, weight: i32, 
     unsafe {
         let f = ss(|st| {
             *st.fonts.entry((size, weight)).or_insert_with(|| {
-                CreateFontW(-((size as f32 * sc).round() as i32), 0,0,0, weight,0,0,0, DEFAULT_CHARSET as _,0,0,CLEARTYPE_QUALITY as _,0, wide(winrust_common::style::sans_face()).as_ptr()) as isize
+                CreateFontW(-((size as f32 * sc).round() as i32), 0,0,0, weight,0,0,0, DEFAULT_CHARSET as _,0,0,CLEARTYPE_QUALITY as _,0, wide(yrust_common::style::sans_face()).as_ptr()) as isize
             })
         });
         let of = SelectObject(dc, f as *mut _);

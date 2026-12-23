@@ -6,9 +6,9 @@
 //! Both paths respect `SHQueryUserNotificationState` so nothing pops up over fullscreen games or apps.
 use crate::*;
 
-const AUMID: &str = "WinRust.Updater";
-const AUMID_KEY: &str = r"HKCU\Software\Classes\AppUserModelId\WinRust.Updater";
-const PROTO_KEY: &str = r"HKCU\Software\Classes\winrust-update";
+const AUMID: &str = "YRust.Updater";
+const AUMID_KEY: &str = r"HKCU\Software\Classes\AppUserModelId\YRust.Updater";
+const PROTO_KEY: &str = r"HKCU\Software\Classes\yrust-update";
 
 const NW: f32 = 368.0;
 const NH: f32 = 128.0;
@@ -31,16 +31,16 @@ fn xml_esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
 }
 
-/// Strictly parses `winrust-update://apply/v0.8.8` and returns `Some("v0.8.8")` only for valid version strings.
+/// Strictly parses `yrust-update://apply/v0.8.8` and returns `Some("v0.8.8")` only for valid version strings.
 pub(crate) fn parse_apply_uri(uri: &str) -> Option<String> {
     i18n::install::parse_apply_uri(uri)
 }
 
-/// Opens `rust-settings` (`winrust-update://apply/<ver>`) when installed, or the standalone `WinRust Updater.exe` otherwise.
+/// Opens `rust-settings` (`yrust-update://apply/<ver>`) when installed, or the standalone `YRust Updater.exe` otherwise.
 pub(crate) fn launch_update(ver: &str) {
     if i18n::install::settings_installed() {
-        let uri = format!("winrust-update://apply/{ver}");
-        let _ = winrust_common::launch::executable_args(&i18n::install::settings_exe(), &[&uri]);
+        let uri = format!("yrust-update://apply/{ver}");
+        let _ = yrust_common::launch::executable_args(&i18n::install::settings_exe(), &[&uri]);
     } else {
         let exe = {
             let u = i18n::install::updater_exe();
@@ -80,8 +80,8 @@ fn register_toast() {
     let _ = run("reg", &["add", &format!(r"{PROTO_KEY}\shell\open\command"), "/ve", "/t", "REG_SZ", "/d", &cmd, "/f"]);
 }
 
-/// Keeps an existing `winrust-update://` protocol registration pointing at `rust-settings.exe` when Settings is
-/// installed, or at `WinRust Updater.exe` when Settings is removed.
+/// Keeps an existing `yrust-update://` protocol registration pointing at `rust-settings.exe` when Settings is
+/// installed, or at `YRust Updater.exe` when Settings is removed.
 pub(crate) fn refresh_toast_if_registered() {
     if out("reg", &["query", PROTO_KEY]).is_ok() {
         register_toast();
@@ -150,7 +150,7 @@ fn show_windows_toast(version: &str) -> Result<(), String> {
     let body = xml_esc(notify_body());
     let not_now = xml_esc(label_not_now());
     let update_now = xml_esc(label_update_now());
-    let uri = xml_esc(&format!("winrust-update://apply/{version}"));
+    let uri = xml_esc(&format!("yrust-update://apply/{version}"));
     let xml_str = format!(
         r#"<toast activationType="protocol" launch="{uri}"><visual><binding template="ToastGeneric"><text>{title}</text><text>{body}</text></binding></visual><actions><action content="{not_now}" activationType="system" arguments="dismiss"/><action content="{update_now}" activationType="protocol" arguments="{uri}"/></actions></toast>"#
     );
@@ -211,7 +211,7 @@ unsafe fn n_round_box(g: *mut GpGraphics, b: Box4, rad: f32, s: f32, fill: u32, 
 }
 
 unsafe fn n_text(dc: HDC, text: &str, b: Box4, s: f32, size: f32, wt: i32, color: u32, flags: u32) {
-    let f = CreateFontW(-spx(s, size), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::sans_face()).as_ptr());
+    let f = CreateFontW(-spx(s, size), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, wide(yrust_common::style::sans_face()).as_ptr());
     let of = SelectObject(dc, f);
     SetTextColor(dc, color);
     SetBkMode(dc, TRANSPARENT as i32);
@@ -325,7 +325,7 @@ fn show_custom_popup(version: &str) {
         input.GdiplusVersion = 1;
         GdiplusStartup(&mut token, &input, null_mut());
         let hi = GetModuleHandleW(null());
-        let cls = wide("WinRustUpdateNotify");
+        let cls = wide("YRustUpdateNotify");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: cls.as_ptr(), ..zeroed() });
 
         let (w, h) = (spx(s, NW), spx(s, NH));
@@ -356,7 +356,7 @@ fn show_custom_popup(version: &str) {
 
 /// Shows an update notification unless a fullscreen game/app/presentation is active (unless `ignore_fullscreen` is true).
 /// - If `topbar` is NOT installed: uses the native Windows 10/11 Toast notification system (falling back to the custom popup if unavailable).
-/// - If `topbar` IS installed: shows the custom WinRust popup anchored above `topbar`.
+/// - If `topbar` IS installed: shows the custom YRust popup anchored above `topbar`.
 /// Returns `false` if suppressed due to fullscreen/busy mode.
 pub(crate) fn show(version: &str, ignore_fullscreen: bool) -> bool {
     if !ignore_fullscreen && i18n::install::is_fullscreen_or_busy() {

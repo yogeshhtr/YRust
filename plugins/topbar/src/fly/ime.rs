@@ -198,7 +198,7 @@ pub(super) unsafe fn paint(dc: HDC, query: &str, field: RECT) -> bool {
     let width = |n: usize| {
         if n == 0 { return 0 }
         let sub = String::from_utf16_lossy(&line[..n]);
-        winrust_common::dwrite::measure_text(dc, &sub, 0, DT_SINGLELINE | DT_NOPREFIX).0
+        yrust_common::dwrite::measure_text(dc, &sub, 0, DT_SINGLELINE | DT_NOPREFIX).0
     };
     let caret = width(cursor);
     let x = field.left.min(field.right - caret - sc(2));
@@ -207,7 +207,7 @@ pub(super) unsafe fn paint(dc: HDC, query: &str, field: RECT) -> bool {
         IntersectClipRect(dc, field.left, field.top, field.right, field.bottom);
         let rc = RECT { left: x, ..field };
         let col = if SELALL.get() && preedit.is_empty() { pal().accent } else { pal().text };
-        winrust_common::dwrite::draw_text_clipped(dc, &full_str, rc, field, col, DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER);
+        yrust_common::dwrite::draw_text_clipped(dc, &full_str, rc, field, col, DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER);
         if !preedit.is_empty() {
             let y = field.bottom - sc(8);
             fill(dc, RECT { left: (x + width(base)).max(field.left), top: y, right: (x + width(preedit_end)).min(field.right), bottom: y + 1 }, pal().accent, 0);

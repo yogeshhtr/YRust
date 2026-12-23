@@ -4,7 +4,7 @@ use std::{
     io::ErrorKind,
     path::{Path, PathBuf},
 };
-use winrust_common::tf;
+use yrust_common::tf;
 
 use super::{manifest, swap};
 use manifest::{Manifest, VersionAction, sha256_hex, ver, version_action, verify};
@@ -34,7 +34,7 @@ pub(crate) fn needs_update(name: &str, t: &Path, sha: &str) -> Result<bool, Stri
         // a companion that a newer release added to an installed plugin (lives in the same folder as its host exe)
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(match name {
             "reshell.exe" => t.parent().is_some_and(|d| d.join("topbar.exe").is_file()),
-            "rs-wallpaper.exe" | "winrust-picker.exe" => t.parent().is_some_and(|d| d.join("rust-settings.exe").is_file()),
+            "rs-wallpaper.exe" | "yrust-picker.exe" => t.parent().is_some_and(|d| d.join("rust-settings.exe").is_file()),
             _ => false,
         }),
         Err(e) => Err(format!("{}: {e}", t.display())),
@@ -120,7 +120,7 @@ pub(crate) fn check_release(
 ) -> Result<String, String> {
     let m = fetch_manifest(cfg.base, cfg.work, cfg.key, transport)?;
     if cfg.approved.is_some_and(|v| v != m.version) {
-        return Err(winrust_common::t!("Версия изменилась. Проверьте снова.", "Release changed. Check again.", tw: "可用的版本已變更，請重新檢查更新。", uk: "Версія змінилася. Перевірте ще раз.").into());
+        return Err(yrust_common::t!("Версия изменилась. Проверьте снова.", "Release changed. Check again.", tw: "可用的版本已變更，請重新檢查更新。", uk: "Версія змінилася. Перевірте ще раз.").into());
     }
     // Only a newer release replaces anything: an older signed manifest is a rollback attack, an equal one would
     // overwrite a local build of the same version.

@@ -76,7 +76,7 @@ pub(super) unsafe fn spinner(dc: HDC, b: RECT, color: u32, angle: f32) {
 
 pub(super) fn order_file() -> std::path::PathBuf {
     // the glass style's panel has places of two kinds, so its order is its own
-    std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(if crate::mac() { r"WinRust\tiles-oxid.txt" } else { r"WinRust\tiles.txt" })
+    std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(if crate::mac() { r"YRust\tiles-oxid.txt" } else { r"YRust\tiles.txt" })
 }
 
 // ---------- the Control Center of the glass style ----------
@@ -253,7 +253,7 @@ pub(super) unsafe fn tiles_drawn() -> [(i32, i32); TILES as usize] {
                 (l as f32, tp as f32)
             }
         };
-        if grab.is_some_and(|g| g.0 as usize == id) || !winrust_common::motion::enabled() {
+        if grab.is_some_and(|g| g.0 as usize == id) || !yrust_common::motion::enabled() {
             *p = to; // the dragged tile follows the pointer; the rest snap into their places with animation effects off
         } else {
             *p = (glide(p.0, to.0, dt), glide(p.1, to.1, dt));

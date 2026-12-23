@@ -58,7 +58,7 @@ pub(crate) fn close_rect(r: &RECT) -> RECT {
 /// button in the bar: the UI font does not carry the glyph on every system and then shows a hollow box (#1314).
 /// The caller's font is restored before returning.
 unsafe fn close_glyph(mem: HDC, x: RECT, color: u32) {
-    let f = CreateFontW(-sc(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr());
+    let f = CreateFontW(-sc(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(yrust_common::style::icon_face()).as_ptr());
     let old = SelectObject(mem, f);
     text(mem, CLOSE_GLYPH, x, color, DT_CENTER);
     SelectObject(mem, old);
@@ -321,7 +321,7 @@ unsafe fn paint_cards(host: HWND, wins: &[HWND], rects: &[RECT], ids: &[Option<T
             let playing = crate::quick::MEDIA.lock().unwrap().as_ref().is_some_and(|m| m.playing);
             let sep_y = c.bottom - sc(MEDIA_H);
             fill(mem, RECT { left: c.left + sc(8), top: sep_y, right: c.right - sc(8), bottom: sep_y + 1 }, pal().line, 0);
-            let fg = CreateFontW(-sc(13), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr());
+            let fg = CreateFontW(-sc(13), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(yrust_common::style::icon_face()).as_ptr());
             SelectObject(mem, fg);
             for (j, br) in media_rects(c).into_iter().enumerate() {
                 let hot_btn = media_hot == Some((k, j as u8));
@@ -721,7 +721,7 @@ unsafe fn paint_pv(host: HWND, p: &PvState) {
                     let playing = crate::quick::MEDIA.lock().unwrap().as_ref().is_some_and(|m| m.playing);
                     let sep_y = c.bottom - sc(MEDIA_H);
                     fill(mem, RECT { left: c.left + sc(8), top: sep_y, right: c.right - sc(8), bottom: sep_y + 1 }, pal().line, 0);
-                    let fg = CreateFontW(-sc(13), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr());
+                    let fg = CreateFontW(-sc(13), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(yrust_common::style::icon_face()).as_ptr());
                     SelectObject(mem, fg);
                     for (j, br) in media_rects(c).into_iter().enumerate() {
                         let hot_btn = p.media_hot == Some((k, j as u8));

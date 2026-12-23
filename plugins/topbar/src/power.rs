@@ -14,7 +14,7 @@ pub(super) fn power_keys() -> Vec<i32> {
         return if opt(Opt::Keyboard) != 0 { vec![KEYB] } else { Vec::new() };
     }
     static HIB: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    pill_keys(opt(Opt::Keyboard) != 0, power_shown(), *HIB.get_or_init(winrust_common::power::can_hibernate), opt(Opt::PowerOrder))
+    pill_keys(opt(Opt::Keyboard) != 0, power_shown(), *HIB.get_or_init(yrust_common::power::can_hibernate), opt(Opt::PowerOrder))
 }
 
 /// The pill's keys: `keyboard` adds the touch keyboard, `shown` the power buttons, `hibernate` the Hibernate button,
@@ -103,14 +103,14 @@ pub(super) unsafe fn power_click(key: i32) {
         return;
     }
     if key == POW_H {
-        if winrust_common::power::can_hibernate() && ask_power(4) {
+        if yrust_common::power::can_hibernate() && ask_power(4) {
             let _ = Command::new("shutdown.exe").arg("/h").creation_flags(NO_WINDOW).spawn();
         }
         return;
     }
     let (p, action) = match key {
-        POW_R => (2, winrust_common::power::Action::Restart),
-        POW_S => (3, winrust_common::power::Action::ShutDown),
+        POW_R => (2, yrust_common::power::Action::Restart),
+        POW_S => (3, yrust_common::power::Action::ShutDown),
         _ => return,
     };
     if ask_power(p) {
@@ -141,7 +141,7 @@ pub(crate) unsafe fn restart_menu(x: i32) {
 
 /// Right-click on Start's Sleep button: Hibernate, when Windows has it switched on (#509; also in Win+X).
 pub(crate) unsafe fn sleep_menu(x: i32) {
-    if !winrust_common::power::can_hibernate() {
+    if !yrust_common::power::can_hibernate() {
         return;
     }
     let items = vec![fly::MItem::new(t!("Гибернация", "Hibernate", ja: "休止状態", pt: "Hibernar", zh: "休眠", es: "Hibernar", de: "Ruhezustand", fr: "Mettre en veille prolongée", tr: "Hazırda beklet", tw: "休眠", uk: "Гібернація"))];
@@ -237,7 +237,7 @@ fn wait_exit(pids: &[u32], max: std::time::Duration) {
 }
 
 fn stop_with_arg(exe: &str, arg: &'static str) -> Vec<SavedProc> {
-    use winrust_common::proc;
+    use yrust_common::proc;
     let pids: Vec<u32> = proc::pids(exe).into_iter().filter(|&p| proc::cmdline(p).is_some_and(|c| c.contains(arg))).collect();
     let mut saved: Vec<SavedProc> = Vec::new();
     for &p in &pids {
@@ -258,7 +258,7 @@ struct RealCloseEnv {
 
 impl CloseEnv for RealCloseEnv {
     fn explorer_ready(&mut self) -> bool {
-        winrust_common::settings::explorer_ready()
+        yrust_common::settings::explorer_ready()
     }
     fn stop_overlay(&mut self) -> Vec<SavedProc> {
         stop_with_arg("rs-shell.exe", "--overlay")
@@ -270,7 +270,7 @@ impl CloseEnv for RealCloseEnv {
         stop_with_arg("rust-explorer.exe", "--desktop")
     }
     fn start_explorer(&mut self) -> bool {
-        use winrust_common::{proc, settings};
+        use yrust_common::{proc, settings};
         let mut stale = proc::pids("ShellAppRuntime.exe");
         stale.extend(proc::shell_explorers());
         stale.iter().copied().for_each(proc::kill);
@@ -282,14 +282,14 @@ impl CloseEnv for RealCloseEnv {
         thread::sleep(std::time::Duration::from_millis(100));
     }
     fn cleanup_failed_explorer(&mut self) {
-        use winrust_common::proc;
+        use yrust_common::proc;
         let stale = proc::shell_explorers();
         stale.iter().copied().for_each(proc::kill);
         wait_exit(&stale, std::time::Duration::from_secs(2));
     }
     fn respawn(&mut self, procs: &[SavedProc]) {
         for p in procs {
-            let _ = winrust_common::launch::executable_args(&p.exe, &[p.arg]);
+            let _ = yrust_common::launch::executable_args(&p.exe, &[p.arg]);
         }
     }
     fn restore_host(&mut self) {
@@ -302,7 +302,7 @@ impl CloseEnv for RealCloseEnv {
 }
 
 /// "Close the bar" (#302): releases our tray host and desktop so Explorer can take over the shell,
-/// verifies Explorer is actually ready, and rolls back to WinRust if starting Explorer fails or times out.
+/// verifies Explorer is actually ready, and rolls back to YRust if starting Explorer fails or times out.
 pub(crate) fn close_bar() {
     if CLOSING.swap(true, std::sync::atomic::Ordering::AcqRel) {
         return;
@@ -385,7 +385,7 @@ unsafe fn navigation_font(cell: RECT, fallback: HFONT) -> HFONT {
     thread_local! {
         static NAV_FONTS: Cell<[(u64, HFONT); 3]> = const { Cell::new([(0, null_mut()); 3]) };
     }
-    let face = winrust_common::style::icon_face();
+    let face = yrust_common::style::icon_face();
     let key = key_of((px, face));
     let cache = NAV_FONTS.get();
     if let Some((_, font)) = cache.iter().find(|(k, _)| *k == key) { return *font; }
@@ -448,13 +448,13 @@ mod tests {
     fn taskbar_icon_sizes_reach_every_button_and_tray() {
         // Settings are cached process-wide. Exercise the real drawing path without
         // overwriting any user preference or racing other tests.
-        const CHILD: &str = "WINRUST_ICON_TEST_CHILD";
+        const CHILD: &str = "YRUST_ICON_TEST_CHILD";
         if std::env::var_os(CHILD).is_none() {
-            let profile = std::env::temp_dir().join(format!("winrust-icon-test-{}", std::process::id()));
+            let profile = std::env::temp_dir().join(format!("yrust-icon-test-{}", std::process::id()));
             let result = Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "power::tests::taskbar_icon_sizes_reach_every_button_and_tray", "--nocapture"])
                 .env(CHILD, "1").env("APPDATA", &profile).env("ProgramData", &profile)
-                .env("WINRUST_STYLE", "win11-light").output().unwrap();
+                .env("YRUST_STYLE", "win11-light").output().unwrap();
             assert!(result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
                 "{}\n{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
             return;

@@ -14,7 +14,7 @@ use windows::{
     Foundation::TypedEventHandler,
     core::HSTRING,
 };
-use winrust_common::radios::switch;
+use yrust_common::radios::switch;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dev {

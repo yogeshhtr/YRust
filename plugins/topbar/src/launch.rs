@@ -63,7 +63,7 @@ pub(crate) unsafe fn open_terminal() {
 /// Right-click menu of the Start button (Win+X): opens at screen x `cx`.
 pub(super) unsafe fn start_menu(cx: i32) {
     let (mut items, mut targets, mut letters) = (Vec::new(), Vec::new(), Vec::new());
-    let hibernate = winrust_common::power::can_hibernate();
+    let hibernate = yrust_common::power::can_hibernate();
     let update = crate::mac() && crate::mac::update_waits(); // a Windows update waits for the restart (the macOS style)
     for ((i, (ru, en, ja, pt, zh, to)), k) in WINX_TOOLS.iter().chain(WINX_POWER.iter()).enumerate().zip(WINX_KEYS) {
         if *to == "!hibernate" && !hibernate {
@@ -72,7 +72,7 @@ pub(super) unsafe fn start_menu(cx: i32) {
         let it = match *to {
             "!restart" if update => fly::MItem::new(t!("Обновить и перезагрузить", "Update and restart", tw: "更新並重新啟動", zh: "更新并重启", uk: "Оновити та перезавантажити")),
             "!shutdown" if update => fly::MItem::new(t!("Обновить и выключить", "Update and shut down", tw: "更新並關機", zh: "更新并关机", uk: "Оновити та завершити роботу")),
-            _ => fly::MItem::new(winrust_common::tables::extra(en, t!(*ru, *en, ja: *ja, pt: *pt, zh: *zh))),
+            _ => fly::MItem::new(yrust_common::tables::extra(en, t!(*ru, *en, ja: *ja, pt: *pt, zh: *zh))),
         };
         items.push(if i == WINX_TOOLS.len() { it.sep() } else { it });
         targets.push(*to);
@@ -85,13 +85,13 @@ pub(super) unsafe fn start_menu(cx: i32) {
         match to {
             "!term" => open_terminal(),
             "!run" => run_box(),
-            "!desktop" => winrust_common::desktop::toggle(),
+            "!desktop" => yrust_common::desktop::toggle(),
             "!taskview" => keys(&[VK_LWIN, VK_TAB]), // virtual desktops (#83)
             "!lock" => if ask_power(0) { quiet(Command::new("rundll32.exe").args(["user32.dll,LockWorkStation"])) },
             "!sleep" => if ask_power(1) { fly::sleep_now() },
             "!hibernate" => if ask_power(4) { quiet(Command::new("shutdown").arg("/h")) },
-            "!restart" => if ask_power(2) && !(update && crate::mac::power_with_update(true)) { quiet(Command::new("shutdown").args(winrust_common::power::Action::Restart.shutdown_args().unwrap_or(&["/r", "/t", "0"]))) },
-            "!shutdown" => if ask_power(3) && !(update && crate::mac::power_with_update(false)) { quiet(Command::new("shutdown").args(winrust_common::power::Action::ShutDown.shutdown_args().unwrap_or(&["/s", "/t", "0"]))) },
+            "!restart" => if ask_power(2) && !(update && crate::mac::power_with_update(true)) { quiet(Command::new("shutdown").args(yrust_common::power::Action::Restart.shutdown_args().unwrap_or(&["/r", "/t", "0"]))) },
+            "!shutdown" => if ask_power(3) && !(update && crate::mac::power_with_update(false)) { quiet(Command::new("shutdown").args(yrust_common::power::Action::ShutDown.shutdown_args().unwrap_or(&["/s", "/t", "0"]))) },
             _ => open(&wide(to)),
         }
     });
@@ -121,7 +121,7 @@ pub(super) unsafe fn handle_appcommand(hwnd: HWND, cmd: u32) -> bool {
         APPCOMMAND_MEDIA_PLAY => { quick::media(4); true }
         APPCOMMAND_MEDIA_PAUSE => { quick::media(5); true }
         APPCOMMAND_LAUNCH_APP2 => { open(&wide("calc.exe")); true }
-        APPCOMMAND_LAUNCH_APP1 => { open(&wide(winrust_common::THIS_PC)); true }
+        APPCOMMAND_LAUNCH_APP1 => { open(&wide(yrust_common::THIS_PC)); true }
         APPCOMMAND_LAUNCH_MAIL => { open(&wide("mailto:")); true }
         APPCOMMAND_BROWSER_SEARCH => open_launcher(),
         _ => false,

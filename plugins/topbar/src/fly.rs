@@ -852,7 +852,7 @@ pub fn close() {
         }
         repaint_bar(); // the search pill drops the typed text
         kill_ghost();
-        if winrust_common::motion::enabled() {
+        if yrust_common::motion::enabled() {
             GHOST.set((h, now_ms(), FIN.get()));
             KillTimer(h, 1);
             KillTimer(h, 2);
@@ -877,7 +877,7 @@ unsafe fn kill_ghost() {
 }
 
 fn opening_opacity(now: u64) -> f32 {
-    if !winrust_common::motion::enabled() {
+    if !yrust_common::motion::enabled() {
         return 1.0; // there at once with Windows' animation effects off
     }
     let t = (now.saturating_sub(T0.get()) as f32 / 220.0).min(1.0);
@@ -900,7 +900,7 @@ unsafe fn anim_step(hw: HWND) {
         }
         return;
     }
-    if !winrust_common::motion::enabled() {
+    if !yrust_common::motion::enabled() {
         // Windows' animation effects off: no fade or rise, a flyout is at its place opaque at once
         if hw == g {
             kill_ghost();
@@ -960,7 +960,7 @@ pub(crate) fn move_over_pill(x: i32) {
             let x = x.min(mon[2] - sc(size(Kind::Start).0) - sc(8)).max(mon[0] + sc(8));
             let y = FIN.get().1;
             FIN.set((x, y));
-            let rise = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { sc(14) };
+            let rise = if crate::mac() || !yrust_common::motion::enabled() { 0 } else { sc(14) };
             SetWindowPos(FH.get(), null_mut(), x, y + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         });
     }
@@ -1112,7 +1112,7 @@ unsafe fn resize_state_panel(hw: HWND, k: Kind) {
     let y = if FIN_TOP.get() { y } else { y + r.bottom - h };
     FIN.set((x, y));
     // the glass does not rise as it fades in, and cuts its own corners (liquid.rs)
-    let offset = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 };
+    let offset = if crate::mac() || !yrust_common::motion::enabled() { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 };
     SetWindowPos(hw, null_mut(), x, y + offset, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     if !crate::mac() {
         SetWindowRgn(hw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)), 1);
@@ -1163,7 +1163,7 @@ pub(crate) fn toggle_month(cx: i32, top: i32) {
             let x = (cx - w / 2).min(mon[2] - w - sc(8)).max(mon[0] + sc(8));
             FIN.set((x, top));
             FIN_TOP.set(true);
-            let rise = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { sc(14) };
+            let rise = if crate::mac() || !yrust_common::motion::enabled() { 0 } else { sc(14) };
             SetWindowPos(FH.get(), null_mut(), x, top + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         });
     }
@@ -1290,7 +1290,7 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
         // the macOS style: glass, so not layered (DWM blurs only behind plain windows), and no fade: it is there at once
         let glass = crate::mac();
         // with Windows' animation effects off the flyout is there opaque at its place at once
-        let animate = !glass && winrust_common::motion::enabled();
+        let animate = !glass && yrust_common::motion::enabled();
         // Compute geometry and create the flyout in PER_MONITOR_AWARE_V2 at the main bar monitor's live DPI:
         // topbar is system-DPI-aware, so after a live display-scale change barmon::rect() is virtualized while
         // the flyout window itself runs in physical pixels at the new DPI.
@@ -1612,7 +1612,7 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             let mut items = vec![MItem::new(t!("Выкл.", "Off", ja: "オフ", pt: "Desligado", zh: "关", es: "Desactivado", de: "Aus", fr: "Désactivé", tr: "Kapalı", tw: "關閉", uk: "Вимк.")).on(now == 0)];
             items.extend(crate::quick::NIGHT_STEPS.iter().map(|&k| MItem::new(night_step_label(k)).on(now == k)));
             items[1].sep = true;
-            // WinRust Settings takes a moment to switch it: not on the panel's thread
+            // YRust Settings takes a moment to switch it: not on the panel's thread
             menu(pt.x, None, items, |i| {
                 let k = i.checked_sub(1).and_then(|i| crate::quick::NIGHT_STEPS.get(i).copied()).unwrap_or(0);
                 std::thread::spawn(move || crate::quick::set_night_kelvin(k));
@@ -1829,14 +1829,14 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                 2 if update_at_power() && crate::mac::power_with_update(true) => {}
                 3 if update_at_power() && crate::mac::power_with_update(false) => {}
                 2 => {
-                    let args = winrust_common::power::Action::Restart.shutdown_args().unwrap_or(&["/r", "/t", "0"]);
+                    let args = yrust_common::power::Action::Restart.shutdown_args().unwrap_or(&["/r", "/t", "0"]);
                     let _ = Command::new("shutdown").args(args).creation_flags(NO_WINDOW).spawn();
                 }
                 4 => {
                     let _ = Command::new("shutdown").arg("/h").creation_flags(NO_WINDOW).spawn();
                 }
                 _ => {
-                    let args = winrust_common::power::Action::ShutDown.shutdown_args().unwrap_or(&["/s", "/t", "0"]);
+                    let args = yrust_common::power::Action::ShutDown.shutdown_args().unwrap_or(&["/s", "/t", "0"]);
                     let _ = Command::new("shutdown").args(args).creation_flags(NO_WINDOW).spawn();
                 }
             }
@@ -1844,7 +1844,7 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
     }
 }
 
-pub use winrust_common::power::sleep_now;
+pub use yrust_common::power::sleep_now;
 
 /// Start's restart and shut down buttons finish a waiting Windows update on the way (the macOS style).
 fn update_at_power() -> bool {
@@ -1909,8 +1909,8 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     }
     let (x, y) = ((lp & 0xffff) as i16 as i32, (lp >> 16 & 0xffff) as i16 as i32);
     match msg {
-        msg if msg == winrust_common::fg::WM_FORCE => {
-            winrust_common::fg::take_foreground(hw);
+        msg if msg == yrust_common::fg::WM_FORCE => {
+            yrust_common::fg::take_foreground(hw);
             return 0;
         }
         READS_READY => deliver_reads(hw, k),
@@ -2222,14 +2222,14 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 }
             }
         }
-        winrust_common::touch::WM_GESTURENOTIFY if k == Kind::Start => {
-            winrust_common::touch::allow_vertical_pan(hw);
+        yrust_common::touch::WM_GESTURENOTIFY if k == Kind::Start => {
+            yrust_common::touch::allow_vertical_pan(hw);
             return DefWindowProcW(hw, msg, wp, lp);
         }
-        winrust_common::touch::WM_GESTURE if k == Kind::Start => {
+        yrust_common::touch::WM_GESTURE if k == Kind::Start => {
             let step = crate::sc(28).max(1);
             if crate::mac() {
-                if let Some(steps) = winrust_common::touch::vertical_pan_steps(hw, lp, step) {
+                if let Some(steps) = yrust_common::touch::vertical_pan_steps(hw, lp, step) {
                     if steps != 0 {
                         let st = if grid() { GRID_COLS } else { 2 };
                         let cur = SCROLL.get();
@@ -2244,7 +2244,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     return 0;
                 }
             } else if style() == i18n::style::Style::Win7 && !(OPEN_PIN_GROUP.get().is_some() && QUERY.with_borrow(|q| q.is_empty())) {
-                if let Some(dy) = winrust_common::touch::vertical_pan_logical(hw, lp, crate::sc(96).max(96) as u32) {
+                if let Some(dy) = yrust_common::touch::vertical_pan_logical(hw, lp, crate::sc(96).max(96) as u32) {
                     if dy != 0 {
                         let max_y = win7_max_scroll();
                         SCROLL_Y.set(SCROLL_Y.get().saturating_add(dy).clamp(0, max_y));
@@ -2254,7 +2254,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     return 0;
                 }
             } else if OPEN_PIN_GROUP.get().is_some() {
-                if let Some(steps) = winrust_common::touch::vertical_pan_steps(hw, lp, step) {
+                if let Some(steps) = yrust_common::touch::vertical_pan_steps(hw, lp, step) {
                     let mut changed = false;
                     for _ in 0..steps.unsigned_abs().min(32) {
                         changed |= scroll_pin_group(steps < 0);
@@ -2262,7 +2262,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     if changed { InvalidateRect(hw, null(), 0); }
                     return 0;
                 }
-            } else if let Some(dy) = winrust_common::touch::vertical_pan_logical(hw, lp, crate::sc(96).max(96) as u32) {
+            } else if let Some(dy) = yrust_common::touch::vertical_pan_logical(hw, lp, crate::sc(96).max(96) as u32) {
                 if dy != 0 {
                     let max_y = max_scroll_y(start_layout(size(Kind::Start).0).content_h);
                     SCROLL_Y.set(SCROLL_Y.get().saturating_add(dy).clamp(0, max_y));
@@ -2535,7 +2535,7 @@ mod tests {
 
     #[test]
     fn outputs_mark_the_default_and_distinguish_identical_names() {
-        use winrust_common::audio::Dev;
+        use yrust_common::audio::Dev;
         let devices = ["LG", "USB", "LG"].map(|name| name.to_string());
         let devices: Vec<_> = devices.into_iter().enumerate().map(|(i, name)| Dev { name, id: i.to_string(), default: i == 2 }).collect();
         let items = super::output_items(&devices);
@@ -2712,7 +2712,7 @@ mod tests {
     }
 }
 
-/// A row of the night light tile's menu, named as on WinRust Settings' Display page.
+/// A row of the night light tile's menu, named as on YRust Settings' Display page.
 fn night_step_label(k: u32) -> String {
     match k {
         5500 => tf!("Слабый · {} K", "Low · {} K", ja: "弱 · {} K", pt: "Fraco · {} K", zh: "弱 · {} K", es: "Baja · {} K", de: "Schwach · {} K", fr: "Faible · {} K", tr: "Düşük · {} K", tw: "低 · {} K", uk: "Слабкий · {} K", k),

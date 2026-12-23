@@ -168,7 +168,7 @@ pub unsafe fn build_hd_hicon(idx: i32, px: i32) -> HICON {
 pub(crate) unsafe fn draw_rounded_rect(g: *mut GpGraphics, r: RECT, radius: f32, fill: u32, border: Option<(u32, f32)>) {
     let (w, h) = ((r.right - r.left) as f32, (r.bottom - r.top) as f32);
     if w <= 0.0 || h <= 0.0 { return; }
-    let rad = if winrust_common::style::style().square() { 0.0 } else { radius.min(w * 0.5).min(h * 0.5) };
+    let rad = if yrust_common::style::style().square() { 0.0 } else { radius.min(w * 0.5).min(h * 0.5) };
     let mut path: *mut GpPath = ptr::null_mut();
     GdipCreatePath(FillModeAlternate, &mut path);
     if path.is_null() { return; }

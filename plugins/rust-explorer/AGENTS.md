@@ -19,7 +19,7 @@ The file manager, Recycle Bin and desktop. `main.rs` holds types, shared state, 
 | `handlers.rs` | the big arms of the window procedure |
 | `jobs.rs` | Background file jobs, faster than the shell's: copying (several files at once on SSDs, unbuffered I/O for big |
 | `listing.rs` | reading a folder into rows, sorting and grouping them. |
-| `menu.rs` | WinRust menu drawing on top of native, keyboard-accessible popup menus. Desktop item menus reuse it without re |
+| `menu.rs` | YRust menu drawing on top of native, keyboard-accessible popup menus. Desktop item menus reuse it without re |
 | `menus.rs` | the context menus and "open terminal here". |
 | `navigate.rs` | going to folders, the address bar, tabs and drive names. |
 | `openwith.rs` | "Open with…" (#667): Windows' picker when Explorer is the shell, else our own list of the file type's programs (IAssocHandler) and "Choose another app…". |
@@ -27,6 +27,7 @@ The file manager, Recycle Bin and desktop. `main.rs` holds types, shared state, 
 | `places.rs` | wallpaper, the saved window place and where the desktop icons may go. |
 | `power.rs` | The shut-down box behind Alt+F4 on the desktop (#189). Explorer shows one there, so our desktop shows its own: |
 | `preview.rs` | A bigger picture next to the pointer while it rests on a picture or a video (#139), like QTTabBar. shortcut: a |
+| `quicklook.rs` | Space: the selected file in a window of its own (pictures, text, PDF and Office text, ZIP and folder contents); frees everything when it closes. |
 | `recycle.rs` | rust-explorer --bin: the Recycle Bin window. It reads the bin itself ($Recycle.Bin\<user SID>\$I* on every loc |
 | `rowicons.rs` | the icons of the file list: the general icon at once, a file's own read by a background thread. |
 | `shellwin.rs` | Makes the file manager findable as a shell window, so `SHOpenFolderAndSelectItems` ("Show in folder" in browse |

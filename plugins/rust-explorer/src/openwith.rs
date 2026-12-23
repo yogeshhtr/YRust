@@ -137,7 +137,7 @@ pub(super) unsafe fn run_handler(handler: &IAssocHandler, file: &Path) -> window
 /// rights shows the usual UAC prompt (ShellExecute), nothing here elevates by itself.
 pub(super) unsafe fn run_other(h: HWND, file: &Path) {
     let label = t!("Программы (*.exe)", "Programs (*.exe)", ja: "プログラム (*.exe)", pt: "Programas (*.exe)", zh: "程序 (*.exe)", es: "Programas (*.exe)", de: "Programme (*.exe)", fr: "Programmes (*.exe)", tr: "Programlar (*.exe)", tw: "程式 (*.exe)", uk: "Програми (*.exe)");
-    let Some(path) = winrust_picker::choose(h, &format!("{label}|*.exe|"), || native_program(h, label)) else { return };
+    let Some(path) = yrust_picker::choose(h, &format!("{label}|*.exe|"), || native_program(h, label)) else { return };
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
         run_exe(h, &path.to_string_lossy(), file);
     } else {

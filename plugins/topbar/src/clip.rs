@@ -32,7 +32,7 @@ use windows_sys::Win32::{
     System::LibraryLoader::GetModuleHandleW,
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
-use winrust_common::style::{icon_face, on_accent, pal, rgb, ui_face};
+use yrust_common::style::{icon_face, on_accent, pal, rgb, ui_face};
 
 /// The file of the last saved region ("": clipboard only), for the bar's notice (taken by `clip_notice`).
 pub static DONE: Mutex<Option<String>> = Mutex::new(None);
@@ -179,7 +179,7 @@ unsafe fn collect_windows(vx: i32, vy: i32, bounds: Rect) -> (Vec<Rect>, Vec<isi
         let mut class = [0u16; 32];
         let n = GetClassNameW(w, class.as_mut_ptr(), 32).max(0) as usize;
         let cls = String::from_utf16_lossy(&class[..n]);
-        if matches!(cls.as_str(), "Progman" | "WorkerW" | "WinRustClip" | "Shell_TrayWnd" | "WinRustRec" | "WinRustRecFrame") {
+        if matches!(cls.as_str(), "Progman" | "WorkerW" | "YRustClip" | "Shell_TrayWnd" | "YRustRec" | "YRustRecFrame") {
             return 1;
         }
         let mut r: RECT = zeroed();
@@ -291,7 +291,7 @@ pub(crate) unsafe fn run(video: bool) {
         f_dim,
     }));
 
-    let (cls, hi) = (super::wide("WinRustClip"), GetModuleHandleW(null()));
+    let (cls, hi) = (super::wide("YRustClip"), GetModuleHandleW(null()));
     let mut wc: WNDCLASSW = zeroed();
     wc.lpfnWndProc = Some(proc);
     wc.hInstance = hi;

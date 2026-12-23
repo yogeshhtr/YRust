@@ -108,7 +108,7 @@ mod tests {
 
     #[test]
     fn write_at_replaces_file_without_leaving_temp_file() {
-        let dir = std::env::temp_dir().join(format!("winrust-usage-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("yrust-usage-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("topbar-usage.txt");

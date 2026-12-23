@@ -79,7 +79,7 @@ pub(super) const GLYPHS: [Glyph; 14] = [
         detail: &[M(7.000, 10.500), L(8.500, 10.500), M(11.250, 10.500), L(12.750, 10.500), M(15.500, 10.500), L(17.000, 10.500), M(7.500, 14.000), L(16.500, 14.000)],
         cut: true,
     },
-    Glyph { // winrust updates (download arrow + tray)
+    Glyph { // yrust updates (download arrow + tray)
         body: &[],
         detail: &[M(12.000, 4.000), L(12.000, 15.000), M(7.500, 10.500), L(12.000, 15.000), L(16.500, 10.500), M(5.000, 18.000), L(5.000, 20.000), L(19.000, 20.000), L(19.000, 18.000)],
         cut: false,

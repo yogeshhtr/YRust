@@ -6,4 +6,5 @@ $root = Split-Path $PSScriptRoot
 & "$PSScriptRoot\build-plugins.ps1"
 Push-Location $root
 try { cargo build --release -p plugin-launcher; if ($LASTEXITCODE) { throw 'launcher build failed' } } finally { Pop-Location }
-Write-Host "done: $root\target\release\plugin-launcher.exe"
+Copy-Item "$root\target\release\plugin-launcher.exe" "$root\target\release\YRust.exe" -Force
+Write-Host "done: $root\target\release\YRust.exe"

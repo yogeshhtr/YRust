@@ -11,7 +11,7 @@ use windows_sys::Win32::{
     System::{RestartManager::*, Threading::{GetCurrentProcess, GetProcessId, GetProcessTimes, IsProcessCritical, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject}},
     UI::WindowsAndMessaging::*,
 };
-use winrust_common::window_list;
+use yrust_common::window_list;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Identity {

@@ -2,7 +2,7 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
-pub(super) use winrust_common::files::name_key;
+pub(super) use yrust_common::files::name_key;
 
 #[derive(Clone, Copy)]
 pub(super) struct BucketCtx { pub(super) today: i64, pub(super) off: i64, pub(super) week_start: i64, pub(super) last_week_start: i64, pub(super) month_start: i64, pub(super) prev_month_start: i64, pub(super) year_start: i64 }

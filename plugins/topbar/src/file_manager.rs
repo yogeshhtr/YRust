@@ -4,7 +4,7 @@ use super::*;
 use i18n::files::{Target, windows_explorer};
 
 pub(super) const NAME: &str = "Rust Explorer";
-pub(super) const UNPINNED: &str = "winrust:file-manager|";
+pub(super) const UNPINNED: &str = "yrust:file-manager|";
 const EXPLORER_AUMID: &str = "microsoft.windows.explorer";
 
 // Process-wide: the low-level keyboard hook runs on its own thread and decides there whether default Win+E is ours (#1084).
@@ -98,7 +98,7 @@ mod tests {
 
     #[test]
     fn original_and_rust_shortcuts_share_the_first_slot_only_when_replacing_explorer() {
-        let dir = std::env::temp_dir().join(format!("winrust-explorer-pins-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("yrust-explorer-pins-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
         unsafe {
             CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();

@@ -28,10 +28,10 @@ pub(crate) unsafe fn endpoint() -> Option<IAudioEndpointVolume> {
         OUTPUT_NAME.set(String::new());
         return None;
     };
-    let id = winrust_common::audio::dev_id(&dev)?;
+    let id = yrust_common::audio::dev_id(&dev)?;
     if EP_ID.with_borrow(|cur| *cur != id) || EP.with_borrow(Option::is_none) {
         EP.set(dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok());
-        OUTPUT_NAME.set(winrust_common::audio::dev_name(&dev));
+        OUTPUT_NAME.set(yrust_common::audio::dev_name(&dev));
         EP_ID.set(id);
     }
     EP.with_borrow(Clone::clone)
@@ -193,7 +193,7 @@ pub(crate) unsafe fn read_wifi() {
     let mut q = -1;
     if h.is_null() {
         let mut ver = 0u32;
-        if !winrust_common::wlan_api() || WlanOpenHandle(2, null(), &mut ver, &mut h) != 0 {
+        if !yrust_common::wlan_api() || WlanOpenHandle(2, null(), &mut ver, &mut h) != 0 {
             h = null_mut();
             HAS_WLAN.store(0, Relaxed);
         }

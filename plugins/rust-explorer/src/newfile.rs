@@ -6,7 +6,7 @@
 use super::*;
 use std::{cell::RefCell, sync::Mutex};
 use windows_sys::Win32::{Graphics::Gdi::*, UI::{Input::KeyboardAndMouse::{EnableWindow, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE, VK_RETURN, VK_TAB}, Shell::{DefSubclassProc, SetWindowSubclass}}};
-use winrust_common::reg;
+use yrust_common::reg;
 
 /// What making a new entry of a kind does.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -96,7 +96,7 @@ pub(super) unsafe fn icon_bitmap(kind: &Kind) -> HBITMAP {
 const NEW_ID: i32 = 5000; // New folder, the registry's ShellNew types and the text file fallback
 const NEW_TYPE_ID: i32 = 4999; // "New file type…" at the bottom of the New submenu
 
-fn menu_label_for(kind: &Kind, key: winrust_common::shortcuts::Shortcut) -> String {
+fn menu_label_for(kind: &Kind, key: yrust_common::shortcuts::Shortcut) -> String {
     if kind.is_folder() && !key.is_none() { format!("{}\t{}", kind.label, key.format()) } else { kind.label.clone() }
 }
 
@@ -108,7 +108,7 @@ pub(super) struct Choices {
 
 pub(super) unsafe fn populate(new: HMENU) -> Choices {
     let new_kinds = kinds();
-    let key = winrust_common::shortcuts::get(winrust_common::shortcuts::Action::ExplorerNewFolder);
+    let key = yrust_common::shortcuts::get(yrust_common::shortcuts::Action::ExplorerNewFolder);
     let mut new_icons = Vec::new();
     for (i, k) in new_kinds.iter().enumerate() {
         let label = menu_label_for(k, key);
@@ -333,7 +333,7 @@ pub(super) fn add_type(ext: &str, name: &str) -> bool {
         let _ = reg::set_text(&key, "FriendlyTypeName", name);
         let has_progid = reg::get_text(&format!("HKCR\\{ext}"), "").is_some_and(|s| !s.trim().is_empty());
         if !has_progid {
-            let pid = format!("WinRust.New{ext}");
+            let pid = format!("YRust.New{ext}");
             if reg::set_text(&format!(r"HKCU\Software\Classes\{pid}"), "", name) {
                 let _ = reg::set_text(&key, "", &pid);
             }
@@ -405,14 +405,14 @@ unsafe fn dlg_paint(hw: HWND) {
     let hot = DLG.with_borrow(|d| d.as_ref().map(|d| d.hot).unwrap_or(0));
     let draw = |r: RECT, label: &str, primary: bool, is_hot: bool| {
         let bg = if primary {
-            if is_hot { winrust_common::style::mix(p.accent, p.text, 0.15) } else { p.accent }
+            if is_hot { yrust_common::style::mix(p.accent, p.text, 0.15) } else { p.accent }
         } else if is_hot {
-            winrust_common::style::mix(p.bg, p.text, 0.14)
+            yrust_common::style::mix(p.bg, p.text, 0.14)
         } else {
-            winrust_common::style::mix(p.bg, p.text, 0.08)
+            yrust_common::style::mix(p.bg, p.text, 0.08)
         };
         ui::fill(dc, r, bg, ui::sc(16));
-        let fg = if primary { winrust_common::style::rgb(255, 255, 255) } else { p.text };
+        let fg = if primary { yrust_common::style::rgb(255, 255, 255) } else { p.text };
         ui::text(dc, label, r, fg, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
     };
     let cancel_lbl = t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", uk: "Скасувати");
@@ -646,7 +646,7 @@ mod tests {
 
     #[test]
     fn only_folder_shows_the_active_binding() {
-        use winrust_common::shortcuts::{Action::ExplorerNewFolder, NONE, Shortcut};
+        use yrust_common::shortcuts::{Action::ExplorerNewFolder, NONE, Shortcut};
         let mut k = Kind { label: "Folder".into(), ext: String::new(), base: String::new(), action: Action::Directory };
         assert_eq!(menu_label_for(&k, ExplorerNewFolder.default()), "Folder\tCtrl+Shift+N");
         let key = Shortcut::parse("Ctrl+Alt+J", false).unwrap();

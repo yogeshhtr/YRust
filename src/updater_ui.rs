@@ -1,5 +1,5 @@
-//! Standalone WinRust Updater GUI (`WinRust.exe --updater`): no tray icon, launched from Start search or Settings.
-//! Uses a single clean horizontal progress bar (matching WinRust Setup), friendly error messages (including GitHub
+//! Standalone YRust Updater GUI (`YRust.exe --updater`): no tray icon, launched from Start search or Settings.
+//! Uses a single clean horizontal progress bar (matching YRust Setup), friendly error messages (including GitHub
 //! rate limits), shared stale-process detection, and a post-update restart picker so users can choose which apps
 //! to restart (or restart all) to load the new binaries.
 //! Supports `--demo-update` (preview progress & restart without changing disk) and `--apply <ver>` (start right away).
@@ -41,7 +41,7 @@ struct State {
     checked: Option<u64>,
     auto_on: bool,
     notify_on: bool,
-    // Single clean progress bar (shown while updating or restarting, matching WinRust Setup).
+    // Single clean progress bar (shown while updating or restarting, matching YRust Setup).
     prog_active: bool,
     prog_label: String,
     prog_pct: u8,
@@ -211,7 +211,7 @@ unsafe fn round_box(g: *mut GpGraphics, b: Box4, rad: f32, fill: u32, line: u32)
 }
 
 unsafe fn draw_txt(dc: HDC, s: &str, b: Box4, size: f32, wt: i32, color: u32, flags: u32) {
-    let f = CreateFontW(-px(size), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::sans_face()).as_ptr());
+    let f = CreateFontW(-px(size), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, wide(yrust_common::style::sans_face()).as_ptr());
     let of = SelectObject(dc, f);
     SetTextColor(dc, color);
     SetBkMode(dc, TRANSPARENT as i32);
@@ -302,7 +302,7 @@ unsafe fn paint(hwnd: HWND) {
     let kx = if auto_on { tr[2] - 11.0 } else { tr[0] + 11.0 };
     round_fill(g, [kx - 6.0, tr[1] + 3.0, kx + 6.0, tr[1] + 15.0], 6.0, TEXT);
 
-    // Notify-only toggle row (parity with WinRust Settings)
+    // Notify-only toggle row (parity with YRust Settings)
     let notify_bg = if hover == Some(ID_NOTIFY) { lerp(PANEL, TEXT, 0.04) } else { PANEL };
     let nb = row_notify();
     round_box(g, nb, 6.0, notify_bg, BORDER);
@@ -313,7 +313,7 @@ unsafe fn paint(hwnd: HWND) {
     let nkx = if notify_on { ntr[2] - 11.0 } else { ntr[0] + 11.0 };
     round_fill(g, [nkx - 6.0, ntr[1] + 3.0, nkx + 6.0, ntr[1] + 15.0], 6.0, TEXT);
 
-    // Single clean progress bar matching WinRust Setup (label left, lime percentage right, 1 bar below)
+    // Single clean progress bar matching YRust Setup (label left, lime percentage right, 1 bar below)
     if prog_active {
         draw_txt(mem, &prog_label, [24.0, 226.0, UW_W - 84.0, 246.0], 12.0, 400, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         draw_txt(mem, &format!("{prog_pct}%"), [UW_W - 80.0, 226.0, UW_W - 24.0, 246.0], 12.0, 600, ACCENT, DT_RIGHT | DT_SINGLELINE | DT_VCENTER);
@@ -898,7 +898,7 @@ pub(crate) fn run(#[cfg_attr(not(debug_assertions), allow(unused_variables))] de
         input.GdiplusVersion = 1;
         GdiplusStartup(&mut token, &input, null_mut());
         let hi = GetModuleHandleW(null());
-        let cls = wide("WinRustUpdater");
+        let cls = wide("YRustUpdater");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: cls.as_ptr(), ..zeroed() });
         let s = ui::scale();
         SCALE.set(s);
@@ -906,7 +906,7 @@ pub(crate) fn run(#[cfg_attr(not(debug_assertions), allow(unused_variables))] de
         let mut r = RECT { left: 0, top: 0, right: (UW_W * s) as i32, bottom: (UW_H * s) as i32 };
         AdjustWindowRect(&mut r, style, 0);
         let hwnd = CreateWindowExW(0, cls.as_ptr(), wide("YRust Updater").as_ptr(), style | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, null_mut(), null_mut(), hi, null());
-        winrust_common::icons::apply(hwnd, 1);
+        yrust_common::icons::apply(hwnd, 1);
         DwmSetWindowAttribute(hwnd, 20, &1i32 as *const i32 as *const _, 4);
         DwmSetWindowAttribute(hwnd, 35, &rgb(24, 24, 24) as *const u32 as *const _, 4);
         #[cfg(debug_assertions)]

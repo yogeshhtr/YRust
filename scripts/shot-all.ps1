@@ -1,5 +1,5 @@
 # A PNG of the ordinary windows in the light and dark styles, for QA to look through (docs/agents/qa.md).
-# Uses WINRUST_STYLE, so neither Windows nor the saved WinRust style changes.
+# Uses YRUST_STYLE, so neither Windows nor the saved YRust style changes.
 # Not wiztree: it asks for admin rights (UAC).
 #   shot-all.ps1 [-Styles win11-light,win11-dark,oxid]
 param([string[]]$Styles = @('win11-light', 'win11-dark'))
@@ -23,11 +23,11 @@ function Test-Black($png) {
 $windows = @(
     @{ Name = 'rust-settings' }, @{ Name = 'rust-explorer' }, @{ Name = 'photoview' },
     @{ Name = 'wintools'; Tool = 'notepad' }, @{ Name = 'wintools'; Tool = 'calc' })
-$old = $env:WINRUST_STYLE
+$old = $env:YRUST_STYLE
 $failed = @()
 try {
     foreach ($style in $Styles) {
-        $env:WINRUST_STYLE = $style
+        $env:YRUST_STYLE = $style
         foreach ($w in $windows) {
             $label = (@($w.Name, $w.Tool) | Where-Object { $_ }) -join '-'
             $png = Join-Path $out "$label-$style.png"
@@ -37,6 +37,6 @@ try {
             if (-not (Test-Path $png) -or (Test-Black $png)) { $failed += "$label ($style)" }
         }
     }
-} finally { $env:WINRUST_STYLE = $old }
+} finally { $env:YRUST_STYLE = $old }
 if ($failed) { "NOT captured (missing or black): $($failed -join ', ')"; exit 1 }
 "all captured in $out"

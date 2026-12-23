@@ -1,28 +1,28 @@
 //! wiztree, photoview, rust-settings, debloat, purge: small stand-alone tools, one exe each in its own Program Files folder.
 use crate::*;
 use super::wintools_links::{self, WT_LINKS};
-use winrust_common::assoc::{PV_APP, PV_EXTS, PV_PROG, WT_REPLACES, WT_TYPES};
+use yrust_common::assoc::{PV_APP, PV_EXTS, PV_PROG, WT_REPLACES, WT_TYPES};
 
 // ---------- wiztree, photoview, debloat: small stand-alone tools, one exe each in its own Program Files folder ----------
 
-/// WinRust Disk's own folder. It used to be Program Files\wiztree, which on a case-blind file system is the folder of the
+/// YRust Disk's own folder. It used to be Program Files\wiztree, which on a case-blind file system is the folder of the
 /// real WizTree: installing overwrote its WizTree.exe, the updater kept doing so, and removing deleted the folder (#410).
 pub(crate) fn wz_dir() -> PathBuf {
-    program_files().join("winrust-disk")
+    program_files().join("yrust-disk")
 }
 
-/// Where v0.8.1 and older put WinRust Disk.
+/// Where v0.8.1 and older put YRust Disk.
 fn wz_old() -> PathBuf {
     program_files().join(r"wiztree\wiztree.exe")
 }
 
-/// Our wiztree.exe, not the real WizTree.exe that may share its path: ours carries the WinRust name in its texts.
+/// Our wiztree.exe, not the real WizTree.exe that may share its path: ours carries the YRust name in its texts.
 fn ours(exe: &Path) -> bool {
     fs::read(exe).is_ok_and(|b| has_mark(&b))
 }
 
 fn has_mark(b: &[u8]) -> bool {
-    b.windows(7).any(|w| w == b"WinRust")
+    b.windows(5).any(|w| w == b"YRust")
 }
 
 /// An install of v0.8.1 or older is still in Program Files\wiztree.
@@ -129,7 +129,7 @@ fn wt_redirect() -> Result<(), String> {
         }
         // Windows 11 filters notepad.exe to its Store app, which skips the Debugger above
         if reg_dword(&key, "UseFilter") == Some(1) {
-            run("reg", &["add", &key, "/v", "WinRustUseFilter", "/t", "REG_DWORD", "/d", "1", "/f"])?;
+            run("reg", &["add", &key, "/v", "YRustUseFilter", "/t", "REG_DWORD", "/d", "1", "/f"])?;
             run("reg", &["add", &key, "/v", "UseFilter", "/t", "REG_DWORD", "/d", "0", "/f"])?;
         }
         run("reg", &["add", &key, "/v", "Debugger", "/t", "REG_SZ", "/d", &exe, "/f"])?;
@@ -143,9 +143,9 @@ fn wt_restore() -> Result<(), String> {
         if wt_redirected(&key) {
             run("reg", &["delete", &key, "/v", "Debugger", "/f"])?;
         }
-        if reg_dword(&key, "WinRustUseFilter") == Some(1) {
+        if reg_dword(&key, "YRustUseFilter") == Some(1) {
             run("reg", &["add", &key, "/v", "UseFilter", "/t", "REG_DWORD", "/d", "1", "/f"])?;
-            run("reg", &["delete", &key, "/v", "WinRustUseFilter", "/f"])?;
+            run("reg", &["delete", &key, "/v", "YRustUseFilter", "/f"])?;
         }
     }
     Ok(())
@@ -186,7 +186,7 @@ fn wt_open_with() -> Result<(), String> {
         let what = i18n::tables::extra(what, what);
         add(&format!(r"HKLM\SOFTWARE\Classes\{prog}"), None, what)?;
         add(&format!(r"HKLM\SOFTWARE\Classes\{prog}\shell\open\command"), None, &format!("\"{exe}\" {tool} \"%1\""))?;
-        let caps = format!(r"SOFTWARE\WinRust\wintools\{tool}\Capabilities");
+        let caps = format!(r"SOFTWARE\YRust\wintools\{tool}\Capabilities");
         add(&format!(r"HKLM\{caps}"), Some("ApplicationName"), i18n::tables::extra(app, app))?;
         add(&format!(r"HKLM\{caps}"), Some("ApplicationDescription"), what)?;
         for e in exts {
@@ -206,7 +206,7 @@ fn wt_open_without() {
         let _ = run("reg", &["delete", r"HKLM\SOFTWARE\RegisteredApplications", "/v", app, "/f"]);
         let _ = run("reg", &["delete", &format!(r"HKLM\SOFTWARE\Classes\{prog}"), "/f"]);
     }
-    let _ = run("reg", &["delete", r"HKLM\SOFTWARE\WinRust\wintools", "/f"]);
+    let _ = run("reg", &["delete", r"HKLM\SOFTWARE\YRust\wintools", "/f"]);
 }
 
 pub(crate) fn wt_uninstall() -> Result<(), String> {
@@ -219,38 +219,38 @@ pub(crate) fn wt_uninstall() -> Result<(), String> {
 
 pub(crate) fn st_install() -> Result<(), String> {
     let r = tool_install("rust-settings.exe", &st_dir(), Some("YRust Settings")).and_then(|_| tool_install("rs-wallpaper.exe", &st_dir(), None))
-        .and_then(|_| tool_install("winrust-picker.exe", &st_dir(), None));
+        .and_then(|_| tool_install("yrust-picker.exe", &st_dir(), None));
     // the update ended a playing video wallpaper: start it again (it exits at once when none is chosen)
     let player = st_dir().join("rs-wallpaper.exe");
     if player.is_file() {
-        let _ = winrust_common::launch::executable_args(&player, &[]);
+        let _ = yrust_common::launch::executable_args(&player, &[]);
     }
     // likewise the file window for other apps' uploads, only while its switch in Settings is on
-    let picker = st_dir().join("winrust-picker.exe");
+    let picker = st_dir().join("yrust-picker.exe");
     if picker.is_file() && reg_str(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "YRustFilePicker").is_some() {
-        let _ = winrust_common::launch::executable_args(&picker, &[]);
+        let _ = yrust_common::launch::executable_args(&picker, &[]);
     }
     // replacing the exe ended the night-light helper (same exe), and the filter then went away for good at the next game or
     // sleep. Only while it is on: a helper started with the filter off puts neutral colours over a calibrated screen.
     let exe = st_dir().join("rust-settings.exe");
-    if exe.is_file() && reg_dword(r"HKCU\Software\WinRust\NightLight", "Kelvin").is_some_and(|k| k > 0) {
-        let _ = winrust_common::launch::executable_args(&exe, &["--nightlight"]);
+    if exe.is_file() && reg_dword(r"HKCU\Software\YRust\NightLight", "Kelvin").is_some_and(|k| k > 0) {
+        let _ = yrust_common::launch::executable_args(&exe, &["--nightlight"]);
     }
     r
 }
 
 pub(crate) fn st_uninstall() -> Result<(), String> {
     i18n::proc::kill_exe(&st_dir().join("rs-wallpaper.exe"));
-    i18n::proc::kill_exe(&st_dir().join("winrust-picker.exe"));
+    i18n::proc::kill_exe(&st_dir().join("yrust-picker.exe"));
     let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "YRustFilePicker", "/f"]);
-    let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "WinRustWallpaper", "/f"]);
+    let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "YRustWallpaper", "/f"]);
     tool_remove("rust-settings.exe", &st_dir(), Some("YRust Settings")); // also ends the night-light helper (same exe)
     // what the night-light switch left for the user: its autostart value and its setting
-    let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "WinRustNightLight", "/f"]);
-    let _ = run("reg", &["delete", r"HKCU\Software\WinRust\NightLight", "/f"]);
-    // right-click menu entries turned off in Settings (data "WinRust") come back; the user's own blocks stay
+    let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "YRustNightLight", "/f"]);
+    let _ = run("reg", &["delete", r"HKCU\Software\YRust\NightLight", "/f"]);
+    // right-click menu entries turned off in Settings (data "YRust") come back; the user's own blocks stay
     let blocked = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked";
-    if let Ok(list) = out("reg", &["query", blocked, "/f", "WinRust", "/d", "/e"]) {
+    if let Ok(list) = out("reg", &["query", blocked, "/f", "YRust", "/d", "/e"]) {
         for id in list.lines().filter_map(|l| l.split_whitespace().next()).filter(|id| id.starts_with('{')) {
             let _ = run("reg", &["delete", blocked, "/v", id, "/f"]);
         }
@@ -270,7 +270,7 @@ pub(crate) fn ks_uninstall() -> Result<(), String> {
 /// rust-explorer as a plain file manager next to the Windows taskbar (#196): nothing replaced, no topbar needed.
 /// The copy has its own name: installing or removing it must not end the rust-explorer that is the shell.
 pub(crate) fn files_dir() -> PathBuf {
-    program_files().join("winrust-files")
+    program_files().join("yrust-files")
 }
 
 pub(crate) const FILES_EXE: &str = "rs-files.exe";
@@ -310,12 +310,12 @@ pub(crate) fn pv_install() -> Result<(), String> {
     let exe = pv_dir().join("photoview.exe").display().to_string().replace('\\', r"\\");
     let mut reg = format!(
         "Windows Registry Editor Version 5.00\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\{PV_PROG}]\r\n@=\"Picture\"\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\{PV_PROG}\\shell\\open\\command]\r\n@=\"\\\"{exe}\\\" \\\"%1\\\"\"\r\n\r\n\
-         [HKEY_LOCAL_MACHINE\\SOFTWARE\\WinRust\\PhotoView\\Capabilities]\r\n\"ApplicationName\"=\"{PV_APP}\"\r\n\"ApplicationDescription\"=\"Fast picture viewer\"\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\WinRust\\PhotoView\\Capabilities\\FileAssociations]\r\n"
+         [HKEY_LOCAL_MACHINE\\SOFTWARE\\YRust\\PhotoView\\Capabilities]\r\n\"ApplicationName\"=\"{PV_APP}\"\r\n\"ApplicationDescription\"=\"Fast picture viewer\"\r\n\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\YRust\\PhotoView\\Capabilities\\FileAssociations]\r\n"
     );
     for e in PV_EXTS {
         reg += &format!("\".{e}\"=\"{PV_PROG}\"\r\n");
     }
-    reg += &format!("\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\RegisteredApplications]\r\n\"{PV_APP}\"=\"SOFTWARE\\\\WinRust\\\\PhotoView\\\\Capabilities\"\r\n");
+    reg += &format!("\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\RegisteredApplications]\r\n\"{PV_APP}\"=\"SOFTWARE\\\\YRust\\\\PhotoView\\\\Capabilities\"\r\n");
     for e in PV_EXTS {
         reg += &format!("\r\n[HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes\\.{e}\\OpenWithProgids]\r\n\"{PV_PROG}\"=hex(0):\r\n");
     }
@@ -333,7 +333,7 @@ pub(crate) fn pv_uninstall() -> Result<(), String> {
     }
     let _ = run("reg", &["delete", r"HKLM\SOFTWARE\RegisteredApplications", "/v", PV_APP, "/f"]);
     let _ = run("reg", &["delete", &format!(r"HKLM\SOFTWARE\Classes\{PV_PROG}"), "/f"]);
-    let _ = run("reg", &["delete", r"HKLM\SOFTWARE\WinRust\PhotoView", "/f"]);
+    let _ = run("reg", &["delete", r"HKLM\SOFTWARE\YRust\PhotoView", "/f"]);
     tool_remove("photoview.exe", &pv_dir(), Some("Photo viewer"));
     Ok(())
 }

@@ -10,7 +10,7 @@ use std::{
     },
     time::Instant,
 };
-use winrust_common::{t, tf};
+use yrust_common::{t, tf};
 use super::{in_use::{self, Choice, Conflicts}, undo::UndoAction};
 
 pub struct Progress {
@@ -425,7 +425,7 @@ pub fn clashes(from: &[PathBuf], to: &Path) -> bool {
 pub fn writable(dir: &Path) -> bool {
     use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE;
-    let t = dir.join(format!(".winrust-{}.tmp", std::process::id()));
+    let t = dir.join(format!(".yrust-{}.tmp", std::process::id()));
     fs::OpenOptions::new().write(true).create_new(true).share_mode(0).custom_flags(FILE_FLAG_DELETE_ON_CLOSE).open(t).is_ok()
 }
 
@@ -1189,7 +1189,7 @@ mod tests {
     fn writable_leaves_existing_files_alone() {
         let dir = std::env::temp_dir().join(format!("rx-jobs-writable-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
-        let file = dir.join(format!(".winrust-{}.tmp", std::process::id()));
+        let file = dir.join(format!(".yrust-{}.tmp", std::process::id()));
         assert!(writable(&dir));
         assert!(!file.exists());
         fs::write(&file, b"keep").unwrap();

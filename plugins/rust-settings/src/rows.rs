@@ -296,7 +296,7 @@ pub(super) fn menu_rows() -> Vec<Row> {
 }
 
 pub(super) fn shortcuts_rows() -> Vec<Row> {
-    use winrust_common::shortcuts::{self as sc, TOOLS};
+    use yrust_common::shortcuts::{self as sc, TOOLS};
     let installed = sc::tool_exe().is_some();
     let custom = sc::ALL.iter().filter(|&&a| sc::get(a) != a.default()).count();
     let status = if custom == 0 {
@@ -349,7 +349,7 @@ pub(super) fn dynamic(page: usize, apps: &mut Option<Vec<ext::App>>) -> Option<V
         MENU_PAGE => Some(menu_rows()),
         SECURITY_PAGE => Some(security::rows()),
         SHORTCUTS_PAGE => Some(shortcuts_rows()),
-        WINRUST_UPDATE_PAGE => Some(winrust_update_rows()),
+        YRUST_UPDATE_PAGE => Some(yrust_update_rows()),
         _ => None,
     }
 }
@@ -465,7 +465,7 @@ pub(super) fn pages() -> Vec<Page> {
                 toggle_row(t!("Тёмная тема для системы", "Dark theme for the system", ja: "システムのダーク テーマ", pt: "Tema escuro para o sistema", zh: "系统深色主题", es: "Tema oscuro para el sistema", de: "Dunkles Design für das System", fr: "Thème sombre pour le système", tr: "Sistem için koyu tema", tw: "系統深色主題", ko: "시스템에 어두운 테마 사용", uk: "Темна тема для системи"), PERSONALIZE, "SystemUsesLightTheme", 0, 1),
                 toggle_row(t!("Эффекты прозрачности", "Transparency effects", ja: "透明効果", pt: "Efeitos de transparência", zh: "透明效果", es: "Efectos de transparencia", de: "Transparenzeffekte", fr: "Effets de transparence", tr: "Saydamlık efektleri", tw: "透明效果", ko: "투명 효과", uk: "Ефекти прозорості"), PERSONALIZE, "EnableTransparency", 1, 1),
                 toggle_row(t!("Акцентный цвет на заголовках окон", "Accent color on title bars", ja: "タイトル バーにアクセント カラーを表示", pt: "Cor de destaque nas barras de título", zh: "标题栏上的强调色", es: "Color de énfasis en las barras de título", de: "Akzentfarbe auf Titelleisten", fr: "Couleur d’accentuation des barres de titre", tr: "Başlık çubuklarında vurgu rengi", tw: "標題列上的輔色", uk: "Колір акценту на заголовках вікон"), r"Software\Microsoft\Windows\DWM", "ColorPrevalence", 1, 0),
-                Row::Item(t!("Шрифт интерфейса…", "UI font…", ja: "UI フォント…", pt: "Fonte da interface…", zh: "界面字体…", es: "Fuente de la interfaz…", de: "UI-Schriftart …", fr: "Police de l’interface…", tr: "Arayüz yazı tipi…", tw: "介面字型…", ko: "UI 글꼴…", uk: "Шрифт інтерфейсу…").into(), winrust_common::style::ui_face().to_string(), Cmd::UiFont),
+                Row::Item(t!("Шрифт интерфейса…", "UI font…", ja: "UI フォント…", pt: "Fonte da interface…", zh: "界面字体…", es: "Fuente de la interfaz…", de: "UI-Schriftart …", fr: "Police de l’interface…", tr: "Arayüz yazı tipi…", tw: "介面字型…", ko: "UI 글꼴…", uk: "Шрифт інтерфейсу…").into(), yrust_common::style::ui_face().to_string(), Cmd::UiFont),
                 Row::Item(t!("Сбросить шрифт интерфейса", "Reset UI font", ja: "UI フォントをリセット", pt: "Redefinir fonte da interface", zh: "重置界面字体", es: "Restablecer fuente de la interfaz", de: "UI-Schriftart zurücksetzen", fr: "Réinitialiser la police de l’interface", tr: "Arayüz yazı tipini sıfırla", tw: "重設介面字型", ko: "UI 글꼴 재설정", uk: "Скинути шрифт інтерфейсу").into(), t!("По умолчанию", "Default", tw: "預設", uk: "За замовчуванням").into(), Cmd::ResetUiFont),
                 Row::Cycle(t!("Вид навигации", "Navigation layout", ja: "ナビゲーション レイアウト", pt: "Layout de navegação", zh: "导航布局", es: "Diseño de navegación", de: "Navigationslayout", fr: "Disposition de navigation", tr: "Gezinme düzeni", tw: "導覽版面", ko: "탐색 레이아웃", uk: "Вигляд навігації").into(), layout_text, Op::SettingsLayout),
                 ]);
@@ -476,7 +476,7 @@ pub(super) fn pages() -> Vec<Page> {
         Page { title: t!("Меню правой кнопки", "Right-click menu", ja: "右クリック メニュー", pt: "Menu do botão direito", zh: "右键菜单", es: "Menú contextual", de: "Kontextmenü", fr: "Menu contextuel", tr: "Sağ tık menüsü", tw: "右鍵選單", ko: "마우스 오른쪽 버튼 메뉴", uk: "Меню правої кнопки").into(), rows: menu_rows() },
         Page { title: t!("Безопасность", "Security", ja: "セキュリティ", pt: "Segurança", zh: "安全", es: "Seguridad", de: "Sicherheit", fr: "Sécurité", tr: "Güvenlik", tw: "安全性", ko: "보안", uk: "Безпека").into(), rows: security::rows() },
         Page { title: t!("Горячие клавиши", "Shortcuts", ja: "ショートカット", pt: "Atalhos", zh: "快捷键", tw: "快速鍵", uk: "Гарячі клавіші").into(), rows: shortcuts_rows() },
-        Page { title: t!("Обновления YRust", "YRust Updates", ja: "YRust 更新", pt: "Atualizações do YRust", zh: "YRust 更新", es: "Actualizaciones de YRust", de: "YRust-Updates", fr: "Mises à jour YRust", tr: "YRust Güncellemeleri", tw: "YRust 更新", ko: "YRust 업데이트", uk: "Оновлення YRust").into(), rows: winrust_update_rows() },
+        Page { title: t!("Обновления YRust", "YRust Updates", ja: "YRust 更新", pt: "Atualizações do YRust", zh: "YRust 更新", es: "Actualizaciones de YRust", de: "YRust-Updates", fr: "Mises à jour YRust", tr: "YRust Güncellemeleri", tw: "YRust 更新", ko: "YRust 업데이트", uk: "Оновлення YRust").into(), rows: yrust_update_rows() },
         Page {
             title: t!("О системе", "About", ja: "バージョン情報", pt: "Sobre", zh: "关于", es: "Acerca de", de: "Info", fr: "À propos", tr: "Hakkında", tw: "關於", ko: "정보", uk: "Про систему").into(),
             rows: {
@@ -493,8 +493,8 @@ pub(super) fn pages() -> Vec<Page> {
                     Row::Info(t!("Версия", "Version", ja: "バージョン", pt: "Versão", zh: "版本", es: "Versión", tr: "Versiyon", tw: "版本", uk: "Версія").into(), reg("DisplayVersion")),
                     Row::Info(t!("Сборка", "Build", ja: "ビルド", pt: "Compilação", zh: "内部版本", es: "Compilación", fr: "Numéro de build", tr: "Derleme", tw: "組建", uk: "Збірка").into(), reg("CurrentBuild")),
                     head("YRust"),
-                    Row::Info(t!("Версия", "Version", ja: "バージョン", pt: "Versão", zh: "版本", es: "Versión", tr: "Versiyon", tw: "版本", uk: "Версія").into(), winrust_version()),
-                    // About keeps installed version visible; update controls live on the WinRust Updates page.
+                    Row::Info(t!("Версия", "Version", ja: "バージョン", pt: "Versão", zh: "版本", es: "Versión", tr: "Versiyon", tw: "版本", uk: "Версія").into(), yrust_version()),
+                    // About keeps installed version visible; update controls live on the YRust Updates page.
                 ]);
                 rows
             },
@@ -535,10 +535,10 @@ fn current_wr_state() -> WrCheck {
     if let Some(c) = WR_CHECK.lock().unwrap().clone() {
         return c;
     }
-    let (_ts, raw_latest, raw_note) = winrust_common::install::read_update_state();
-    let cur = winrust_common::install::installed_version().and_then(|v| winrust_common::install::parse_ver(&v));
+    let (_ts, raw_latest, raw_note) = yrust_common::install::read_update_state();
+    let cur = yrust_common::install::installed_version().and_then(|v| yrust_common::install::parse_ver(&v));
     let latest = raw_latest.filter(|l| {
-        match (winrust_common::install::parse_ver(l), &cur) {
+        match (yrust_common::install::parse_ver(l), &cur) {
             (Some(lv), Some(cv)) => lv > *cv,
             _ => true,
         }
@@ -551,18 +551,18 @@ fn current_wr_state() -> WrCheck {
     WrCheck { latest, note, ..Default::default() }
 }
 
-/// Automatically checks once when entering the WinRust Updates page if no previous check has been recorded yet.
-pub(super) fn maybe_auto_check_winrust() {
+/// Automatically checks once when entering the YRust Updates page if no previous check has been recorded yet.
+pub(super) fn maybe_auto_check_yrust() {
     if WR_CHECK.lock().unwrap().is_some() {
         return;
     }
-    let (checked, latest, note) = winrust_common::install::read_update_state();
+    let (checked, latest, note) = yrust_common::install::read_update_state();
     if checked.is_none() && latest.is_none() && note.is_empty() {
-        check_winrust_unelevated();
+        check_yrust_unelevated();
     }
 }
 
-pub(super) fn check_winrust_unelevated() {
+pub(super) fn check_yrust_unelevated() {
     {
         let mut g = WR_CHECK.lock().unwrap();
         if g.as_ref().is_some_and(|c| c.busy) {
@@ -578,9 +578,9 @@ pub(super) fn check_winrust_unelevated() {
         });
     }
     ping();
-    let installed = winrust_version();
+    let installed = yrust_version();
     std::thread::spawn(move || {
-        let res = winrust_common::install::check_latest_unelevated(&installed);
+        let res = yrust_common::install::check_latest_unelevated(&installed);
         let next = match res {
             Ok(Some(v)) => WrCheck {
                 busy: false,
@@ -612,11 +612,11 @@ pub(super) fn check_winrust_unelevated() {
     });
 }
 
-pub(super) fn winrust_update_rows() -> Vec<Row> {
+pub(super) fn yrust_update_rows() -> Vec<Row> {
     let head = |s: &str| Row::Header(s.into());
     let st = current_wr_state();
-    let statuses = winrust_common::install::component_statuses(st.latest.as_deref());
-    let stale_count = statuses.iter().filter(|(_, _, cs)| *cs == winrust_common::install::CompState::RestartNeeded).count();
+    let statuses = yrust_common::install::component_statuses(st.latest.as_deref());
+    let stale_count = statuses.iter().filter(|(_, _, cs)| *cs == yrust_common::install::CompState::RestartNeeded).count();
 
     let status = if st.busy || st.is_error {
         st.note.clone()
@@ -636,7 +636,7 @@ pub(super) fn winrust_update_rows() -> Vec<Row> {
 
     let mut rows = vec![
         head("YRust"),
-        Row::Info(t!("Установленная версия", "Installed version", ja: "インストール済みバージョン", pt: "Versão instalada", zh: "已安装版本", es: "Versión instalada", de: "Installierte Version", fr: "Version installée", tr: "Kurulu sürüm", tw: "已安裝版本", ko: "설치된 버전", uk: "Встановлена версія").into(), winrust_version()),
+        Row::Info(t!("Установленная версия", "Installed version", ja: "インストール済みバージョン", pt: "Versão instalada", zh: "已安装版本", es: "Versión instalada", de: "Installierte Version", fr: "Version installée", tr: "Kurulu sürüm", tw: "已安裝版本", ko: "설치된 버전", uk: "Встановлена версія").into(), yrust_version()),
         Row::Info(t!("Состояние", "Status", ja: "状態", pt: "Status", zh: "状态", es: "Estado", de: "Status", fr: "État", tr: "Durum", tw: "狀態", ko: "상태", uk: "Стан").into(), status),
     ];
     if let Some(label) = &st.prog_label {
@@ -644,32 +644,32 @@ pub(super) fn winrust_update_rows() -> Vec<Row> {
     }
     rows.push(Row::Switch(
         t!("Автообновление (при запуске и раз в час при сети)", "Auto-update (at boot and hourly when online)", ja: "自動更新 (起動時とオンライン時に1時間ごと)", pt: "Atualização automática (ao iniciar e a cada hora online)", zh: "自动更新（启动时及联网后每小时）", es: "Actualización automática (al iniciar y cada hora con conexión)", de: "Auto-Update (beim Start und stündlich bei Verbindung)", fr: "Mise à jour auto (au démarrage et toutes les heures en ligne)", tr: "Otomatik güncelleme (açılışta ve çevrimiçiyken saatlik)", tw: "自動更新（開機時及連線後每小時）", ko: "자동 업데이트 (부팅 시 및 온라인 상태일 때 매시간)", uk: "Автооновлення (під час запуску та щогодини за наявності мережі)").into(),
-        winrust_autoupdate_on,
-        Op::WinRustAutoUpdate,
+        yrust_autoupdate_on,
+        Op::YRustAutoUpdate,
     ));
     rows.push(Row::Switch(
         t!("Только уведомлять (спрашивать перед установкой)", "Notify only (ask before installing)", ja: "通知のみ (インストール前に確認)", pt: "Apenas notificar (perguntar antes de instalar)", zh: "仅通知（安装前询问）", es: "Solo notificar (preguntar antes de instalar)", de: "Nur benachrichtigen (vor Installation fragen)", fr: "Notifier seulement (demander avant d’installer)", tr: "Yalnızca bildir (yüklemeden önce sor)", tw: "僅通知（安裝前詢問）", ko: "알림만 표시 (설치 전 확인)", uk: "Лише сповіщати (питати перед встановленням)").into(),
-        winrust_notify_only_on,
-        Op::WinRustNotifyOnly,
+        yrust_notify_only_on,
+        Op::YRustNotifyOnly,
     ));
     if !st.busy {
         rows.push(Row::Item(
             t!("Проверить обновления YRust", "Check for YRust updates", ja: "YRust の更新を確認", pt: "Procurar atualizações do YRust", zh: "检查 YRust 更新", es: "Buscar actualizaciones de YRust", de: "Nach YRust-Updates suchen", fr: "Rechercher des mises à jour de YRust", tr: "YRust güncellemelerini denetle", tw: "檢查 YRust 更新", ko: "YRust 업데이트 확인", uk: "Перевірити оновлення YRust").into(),
             String::new(),
-            Cmd::WinRustUpdate,
+            Cmd::YRustUpdate,
         ));
         if let Some(v) = &st.latest {
             rows.push(Row::Item(
                 tf!("Обновить сейчас ({v})", "Update now ({v})", ja: "今すぐ更新 ({v})", pt: "Atualizar agora ({v})", zh: "立即更新 ({v})", es: "Actualizar ahora ({v})", de: "Jetzt aktualisieren ({v})", fr: "Mettre à jour maintenant ({v})", tr: "Şimdi güncelle ({v})", tw: "立即更新 ({v})", ko: "지금 업데이트 ({v})", uk: "Оновити зараз ({v})"),
                 String::new(),
-                Cmd::WinRustApply(v.clone()),
+                Cmd::YRustApply(v.clone()),
             ));
         }
         if stale_count > 0 {
             rows.push(Row::Item(
                 t!("Перезапустить все обновлённые приложения", "Restart all updated apps", ja: "更新されたアプリをすべて再起動", pt: "Reiniciar todos os apps atualizados", zh: "重启所有已更新的应用", es: "Reiniciar todas las aplicaciones actualizadas", de: "Alle aktualisierten Apps neu starten", fr: "Redémarrer toutes les applications mises à jour", tr: "Güncellenen tüm uygulamaları yeniden başlat", tw: "重新啟動所有已更新的應用程式", ko: "업데이트된 모든 앱 다시 시작", uk: "Перезапустити всі оновлені програми").into(),
                 tf!("{stale_count}", "{stale_count}", tw: "{stale_count}", uk: "{stale_count}"),
-                Cmd::WinRustRestartAll,
+                Cmd::YRustRestartAll,
             ));
         }
     }
@@ -686,23 +686,23 @@ pub(super) fn winrust_update_rows() -> Vec<Row> {
     } else {
         for (id, label, cs) in statuses {
             match cs {
-                winrust_common::install::CompState::RestartNeeded if !st.busy => {
+                yrust_common::install::CompState::RestartNeeded if !st.busy => {
                     rows.push(Row::Item(
                         label.into(),
                         t!("Нужен перезапуск", "Restart needed", ja: "再起動が必要", pt: "Reinício necessário", zh: "需要重启", es: "Reinicio necesario", de: "Neustart erforderlich", fr: "Redémarrage requis", tr: "Yeniden başlatma gerekli", tw: "需要重新啟動", ko: "다시 시작 필요", uk: "Потрібен перезапуск").into(),
-                        Cmd::WinRustRestart(id),
+                        Cmd::YRustRestart(id),
                     ));
                 }
-                winrust_common::install::CompState::RestartNeeded => {
+                yrust_common::install::CompState::RestartNeeded => {
                     rows.push(Row::Info(label.into(), t!("Перезапуск…", "Restarting…", ja: "再起動中…", pt: "Reiniciando…", zh: "正在重启…", es: "Reiniciando…", de: "Wird neu gestartet…", fr: "Redémarrage…", tr: "Yeniden başlatılıyor…", tw: "正在重新啟動…", ko: "다시 시작 중…", uk: "Перезапуск…").into()));
                 }
-                winrust_common::install::CompState::UpdateAvailable => {
+                yrust_common::install::CompState::UpdateAvailable => {
                     rows.push(Row::Info(label.into(), t!("Есть обновление", "Update available", ja: "更新あり", pt: "Atualização disponível", zh: "有可用更新", es: "Actualización disponible", de: "Update verfügbar", fr: "Mise à jour disponible", tr: "Güncelleme mevcut", tw: "有可用更新", ko: "업데이트 가능", uk: "Є оновлення").into()));
                 }
-                winrust_common::install::CompState::UpToDate if !checked_any => {
+                yrust_common::install::CompState::UpToDate if !checked_any => {
                     rows.push(Row::Info(label.into(), t!("Установлено", "Installed", ja: "インストール済み", pt: "Instalado", zh: "已安装", es: "Instalado", de: "Installiert", fr: "Installé", tr: "Yüklü", tw: "已安裝", ko: "설치됨", uk: "Встановлено").into()));
                 }
-                winrust_common::install::CompState::UpToDate => {
+                yrust_common::install::CompState::UpToDate => {
                     rows.push(Row::Info(label.into(), t!("Актуально", "Up to date", ja: "最新です", pt: "Atualizado", zh: "已是最新", es: "Al día", de: "Aktuell", fr: "À jour", tr: "Güncel", tw: "已是最新", ko: "최신", uk: "Актуально").into()));
                 }
             }
@@ -711,24 +711,24 @@ pub(super) fn winrust_update_rows() -> Vec<Row> {
     rows
 }
 
-pub(super) fn winrust_version() -> String {
-    winrust_common::install::installed_version().unwrap_or_else(|| "-".into())
+pub(super) fn yrust_version() -> String {
+    yrust_common::install::installed_version().unwrap_or_else(|| "-".into())
 }
 
-pub(super) fn winrust_autoupdate_on() -> Option<bool> {
-    winrust_common::install::autoupdate_state()
+pub(super) fn yrust_autoupdate_on() -> Option<bool> {
+    yrust_common::install::autoupdate_state()
 }
 
-pub(super) fn set_winrust_autoupdate(on: bool) {
-    run_winrust(if on { "autoupdate on" } else { "autoupdate off" });
+pub(super) fn set_yrust_autoupdate(on: bool) {
+    run_yrust(if on { "autoupdate on" } else { "autoupdate off" });
 }
 
-pub(super) fn winrust_notify_only_on() -> Option<bool> {
-    winrust_common::install::self_exe().is_file().then(winrust_common::install::notify_only_enabled)
+pub(super) fn yrust_notify_only_on() -> Option<bool> {
+    yrust_common::install::self_exe().is_file().then(yrust_common::install::notify_only_enabled)
 }
 
-pub(super) fn set_winrust_notify_only(on: bool) {
-    run_winrust(if on { "autoupdate notify on" } else { "autoupdate notify off" });
+pub(super) fn set_yrust_notify_only(on: bool) {
+    run_yrust(if on { "autoupdate notify on" } else { "autoupdate notify off" });
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -777,8 +777,8 @@ fn run_elevated_hidden(exe: &std::path::Path, args_str: &str) -> Result<u32, Ele
     }
 }
 
-/// Applies a detected update silently in-place inside Settings (never opens `WinRust Updater.exe` GUI).
-pub(super) fn run_winrust_apply(version: String) {
+/// Applies a detected update silently in-place inside Settings (never opens `YRust Updater.exe` GUI).
+pub(super) fn run_yrust_apply(version: String) {
     {
         let mut g = WR_CHECK.lock().unwrap();
         if g.as_ref().is_some_and(|c| c.busy) {
@@ -819,13 +819,13 @@ pub(super) fn run_winrust_apply(version: String) {
 
     std::thread::spawn(move || {
         let started_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let self_exe = winrust_common::install::self_exe();
-        let upd_exe = winrust_common::install::updater_exe();
+        let self_exe = yrust_common::install::self_exe();
+        let upd_exe = yrust_common::install::updater_exe();
         let primary = if self_exe.is_file() { self_exe.clone() } else { upd_exe.clone() };
         let args = format!("autoupdate approved {version}");
         let mut code = run_elevated_hidden(&primary, &args);
         let mut used_legacy = false;
-        // Legacy v0.8.6/v0.8.7/v0.8.8 WinRust.exe exits with code 2 on `autoupdate approved`: fall back silently.
+        // Legacy v0.8.6/v0.8.7/v0.8.8 YRust.exe exits with code 2 on `autoupdate approved`: fall back silently.
         if code == Ok(2) {
             if upd_exe.is_file() && upd_exe != primary {
                 code = run_elevated_hidden(&upd_exe, &args);
@@ -839,21 +839,21 @@ pub(super) fn run_winrust_apply(version: String) {
         }
         done.store(true, std::sync::atomic::Ordering::Relaxed);
 
-        let now_ver = winrust_common::install::installed_version().unwrap_or_default();
-        let reached_target = winrust_common::install::parse_ver(&now_ver)
-            .zip(winrust_common::install::parse_ver(&version))
+        let now_ver = yrust_common::install::installed_version().unwrap_or_default();
+        let reached_target = yrust_common::install::parse_ver(&now_ver)
+            .zip(yrust_common::install::parse_ver(&version))
             .is_some_and(|(cur, tgt)| cur >= tgt);
-        let (disk_ts, _, disk_note) = winrust_common::install::read_update_state();
+        let (disk_ts, _, disk_note) = yrust_common::install::read_update_state();
         let fresh_disk_err = disk_ts.is_some_and(|ts| ts >= started_at)
             && !disk_note.is_empty()
             && disk_note != "Up to date"
             && !disk_note.starts_with("Update available:");
-        let log_note = winrust_common::install::read_last_install_log_autoupdate().unwrap_or_default();
+        let log_note = yrust_common::install::read_last_install_log_autoupdate().unwrap_or_default();
         let err_detail = if fresh_disk_err {
-            winrust_common::install::friendly_update_error(&disk_note)
+            yrust_common::install::friendly_update_error(&disk_note)
         } else if !log_note.is_empty() && !log_note.ends_with("up to date") {
-            winrust_common::install::friendly_update_error(&log_note)
-        } else if used_legacy && !winrust_common::install::autoupdate_enabled() {
+            yrust_common::install::friendly_update_error(&log_note)
+        } else if used_legacy && !yrust_common::install::autoupdate_enabled() {
             t!(
                 "Включите автообновление, чтобы обновиться с этой старой версии YRust.",
                 "Enable Auto-update to apply this update from the older installed YRust release.",
@@ -886,7 +886,7 @@ pub(super) fn run_winrust_apply(version: String) {
                 prog_label: None,
                 prog_pct: 0,
                 latest: Some(version),
-                note: t!("WinRust.exe не найден (возможно, удалён антивирусом).", "WinRust.exe not found (it may have been quarantined by antivirus).", ja: "WinRust.exe が見つかりません (ウイルス対策に隔離された可能性があります)。", pt: "WinRust.exe não encontrado (pode ter sido removido pelo antivírus).", zh: "未找到 WinRust.exe（可能已被杀毒软件隔离）。", es: "No se encontró WinRust.exe (puede haber sido bloqueado por el antivirus).", de: "WinRust.exe nicht gefunden (möglicherweise vom Antivirus entfernt).", fr: "WinRust.exe introuvable (peut-être mis en quarantaine par l’antivirus).", tr: "WinRust.exe bulunamadı (antivirüs tarafından karantinaya alınmış olabilir).", tw: "找不到 WinRust.exe（可能已被防毒軟體隔離）。", ko: "WinRust.exe를 찾을 수 없습니다 (백신에 의해 격리되었을 수 있습니다).", uk: "WinRust.exe не знайдено (можливо, видалений антивірусом).").into(),
+                note: t!("YRust.exe не найден (возможно, удалён антивирусом).", "YRust.exe not found (it may have been quarantined by antivirus).", ja: "YRust.exe が見つかりません (ウイルス対策に隔離された可能性があります)。", pt: "YRust.exe não encontrado (pode ter sido removido pelo antivírus).", zh: "未找到 YRust.exe（可能已被杀毒软件隔离）。", es: "No se encontró YRust.exe (puede haber sido bloqueado por el antivirus).", de: "YRust.exe nicht gefunden (möglicherweise vom Antivirus entfernt).", fr: "YRust.exe introuvable (peut-être mis en quarantaine par l’antivirus).", tr: "YRust.exe bulunamadı (antivirüs tarafından karantinaya alınmış olabilir).", tw: "找不到 YRust.exe（可能已被防毒軟體隔離）。", ko: "YRust.exe를 찾을 수 없습니다 (백신에 의해 격리되었을 수 있습니다).", uk: "YRust.exe не знайдено (можливо, видалений антивірусом).").into(),
             },
             Err(ElevatedErr::Blocked) => WrCheck {
                 busy: false,
@@ -919,7 +919,7 @@ pub(super) fn run_winrust_apply(version: String) {
 }
 
 /// Restarts one stale component (or all stale components when `id` is `None`) silently in-place from Settings.
-pub(super) fn run_winrust_restart(id: Option<&'static str>) {
+pub(super) fn run_yrust_restart(id: Option<&'static str>) {
     {
         let mut g = WR_CHECK.lock().unwrap();
         if g.as_ref().is_some_and(|c| c.busy) {
@@ -940,19 +940,19 @@ pub(super) fn run_winrust_restart(id: Option<&'static str>) {
     std::thread::spawn(move || {
         let target = id.unwrap_or("all");
         let arg = format!("autoupdate restart {target}");
-        let self_exe = winrust_common::install::self_exe();
-        let upd_exe = winrust_common::install::updater_exe();
+        let self_exe = yrust_common::install::self_exe();
+        let upd_exe = yrust_common::install::updater_exe();
         let primary = if self_exe.is_file() { self_exe.clone() } else { upd_exe.clone() };
         let mut code = run_elevated_hidden(&primary, &arg);
-        // Legacy v0.8.6/v0.8.7/v0.8.8 WinRust.exe does not have `autoupdate restart` (or may be missing): use our own elevated helper.
+        // Legacy v0.8.6/v0.8.7/v0.8.8 YRust.exe does not have `autoupdate restart` (or may be missing): use our own elevated helper.
         if matches!(code, Ok(2) | Err(ElevatedErr::Missing)) {
             if let Ok(me) = std::env::current_exe() {
                 code = run_elevated_hidden(&me, &format!("--restart-component {target}"));
             }
         }
         std::thread::sleep(std::time::Duration::from_millis(300));
-        let comps = winrust_common::install::installed_components();
-        let still_stale = winrust_common::install::stale_components(&comps);
+        let comps = yrust_common::install::installed_components();
+        let still_stale = yrust_common::install::stale_components(&comps);
         let target_still_stale = match id {
             Some(cid) => still_stale.contains(cid),
             None => !still_stale.is_empty(),
@@ -988,9 +988,9 @@ pub(super) fn run_winrust_restart(id: Option<&'static str>) {
     });
 }
 
-/// Runs `WinRust.exe` with `args` silently elevated (used by the Auto-update switch).
-pub(super) fn run_winrust(args: &'static str) {
-    let exe = winrust_common::install::self_exe();
+/// Runs `YRust.exe` with `args` silently elevated (used by the Auto-update switch).
+pub(super) fn run_yrust(args: &'static str) {
+    let exe = yrust_common::install::self_exe();
     if !exe.is_file() {
         return;
     }
@@ -1000,7 +1000,7 @@ pub(super) fn run_winrust(args: &'static str) {
         let notice = match code {
             Err(_) => Some(t!("Команда не запущена или отменена.", "The command was canceled or could not start.", tw: "已取消操作或無法啟動 YRust。", uk: "Команду не запущено або скасовано.")),
             Ok(0) => None,
-            Ok(_) if toggle => Some(t!("Не удалось изменить все параметры обновления. Проверьте задачу WinRust-update.", "The update preference or scheduled task could not be changed. Check WinRust-update.", tw: "更新設定或排程工作未能變更，請檢查 WinRust-update 排程。", uk: "Не вдалося змінити всі параметри оновлення. Перевірте завдання WinRust-update.")),
+            Ok(_) if toggle => Some(t!("Не удалось изменить все параметры обновления. Проверьте задачу YRust-update.", "The update preference or scheduled task could not be changed. Check YRust-update.", tw: "更新設定或排程工作未能變更，請檢查 YRust-update 排程。", uk: "Не вдалося змінити всі параметри оновлення. Перевірте завдання YRust-update.")),
             Ok(_) => None,
         };
         if let Some(msg) = notice {

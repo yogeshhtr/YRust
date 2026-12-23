@@ -81,7 +81,7 @@ fn klid_by_layout_id(layout_id: u16) -> Option<String> {
                 break None;
             }
             let sub = String::from_utf16_lossy(&name[..nl as usize]);
-            let lid = winrust_common::reg::get_text(&klid_path(&sub), "Layout Id").and_then(|s| u16::from_str_radix(s.trim(), 16).ok());
+            let lid = yrust_common::reg::get_text(&klid_path(&sub), "Layout Id").and_then(|s| u16::from_str_radix(s.trim(), 16).ok());
             if lid == Some(layout_id) {
                 break Some(sub.to_ascii_uppercase());
             }
@@ -102,7 +102,7 @@ fn klid_of(hkl: u32) -> Option<String> {
 /// Localized keyboard name: `Layout Display Name` via SHLoadIndirectString, else English `Layout Text`.
 fn layout_label(klid: &str) -> Option<String> {
     let path = klid_path(klid);
-    if let Some(indirect) = winrust_common::reg::get_text(&path, "Layout Display Name").filter(|s| !s.is_empty()) {
+    if let Some(indirect) = yrust_common::reg::get_text(&path, "Layout Display Name").filter(|s| !s.is_empty()) {
         let mut buf = [0u16; 256];
         let src = wide(&indirect);
         if unsafe { SHLoadIndirectString(src.as_ptr(), buf.as_mut_ptr(), buf.len() as u32, null()) } >= 0 {
@@ -113,7 +113,7 @@ fn layout_label(klid: &str) -> Option<String> {
             }
         }
     }
-    winrust_common::reg::get_text(&path, "Layout Text").filter(|s| !s.is_empty())
+    yrust_common::reg::get_text(&path, "Layout Text").filter(|s| !s.is_empty())
 }
 
 /// Short tag for the menu/bar: language abbrev for the default layout, else from the layout DLL
@@ -123,7 +123,7 @@ pub(crate) fn layout_short(klid: &str, lang_short: &str) -> String {
     if variant == 0 {
         return lang_short.to_string();
     }
-    let file = winrust_common::reg::get_text(&klid_path(klid), "Layout File").unwrap_or_default();
+    let file = yrust_common::reg::get_text(&klid_path(klid), "Layout File").unwrap_or_default();
     let stem = file.rsplit(['\\', '/']).next().unwrap_or(&file);
     let stem = stem.strip_suffix(".dll").or_else(|| stem.strip_suffix(".DLL")).unwrap_or(stem);
     let body = stem.strip_prefix("KBD").or_else(|| stem.strip_prefix("kbd")).unwrap_or(stem);
@@ -255,7 +255,7 @@ pub(crate) unsafe fn lang_menu(bar: HWND) {
     let head = (null_mut(), "\u{E775}", t!("Язык ввода", "Input language", ja: "入力言語", pt: "Idioma de entrada", zh: "输入语言", es: "Idioma de entrada", de: "Eingabesprache", fr: "Langue de saisie", tr: "Giriş dili", tw: "輸入語言", uk: "Мова вводу").to_string(), t!("Win+Пробел — следующий", "Win+Space — next one", ja: "Win+Space — 次の言語", pt: "Win+Espaço — o próximo", zh: "Win+Space — 下一个", es: "Win+Espacio — el siguiente", de: "Win+Leertaste — nächste", fr: "Win+Espace — suivante", tr: "Win+Space - sonraki dil", tw: "Win+Space — 下一個", uk: "Win+Пробіл — наступна").to_string());
     fly::menu(tip_cx(&bar_layout(bar), LANG), Some(head), items, move |i| match list.get(i) {
         Some(&k) => queue_menu_pick(bar, target, k),
-        None if winrust_common::settings::explorer_shell() => open(&wide("ms-settings:keyboard-advanced")),
+        None if yrust_common::settings::explorer_shell() => open(&wide("ms-settings:keyboard-advanced")),
         // without Explorer the page needs the shell borrowed and could open a file window instead (#328): the classic
         // input languages dialog needs no shell
         None => { let _ = Command::new("rundll32.exe").args(["shell32.dll,Control_RunDLL", "input.dll,,{C07337D3-DB2C-4D0B-9A93-B722A6C106E2}"]).spawn(); }

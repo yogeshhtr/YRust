@@ -26,7 +26,7 @@ fn hidden() -> String {
     let now = unsafe { now_ms() };
     HIDDEN.with_borrow_mut(|(at, list)| {
         if now.saturating_sub(*at) > 1000 {
-            (*at, *list) = (now, winrust_common::bar_displays::list());
+            (*at, *list) = (now, yrust_common::bar_displays::list());
         }
         list.clone()
     })
@@ -34,7 +34,7 @@ fn hidden() -> String {
 
 /// No taskbar on this display (`dev` is its GDI name, \\.\DISPLAY2). The main display is never asked.
 fn hidden_display(list: &str, dev: &[u16]) -> bool {
-    !list.is_empty() && winrust_common::bar_displays::monitor_key(dev).is_some_and(|k| winrust_common::bar_displays::listed(list, &k))
+    !list.is_empty() && yrust_common::bar_displays::monitor_key(dev).is_some_and(|k| yrust_common::bar_displays::listed(list, &k))
 }
 
 /// Explorer's taskbar `t` sits on the monitor that hosts the main bar: our bar replaces it there.
@@ -219,7 +219,7 @@ unsafe fn taskbar_monitors() -> Vec<[i32; 4]> {
     }).collect()
 }
 
-/// Monitors other than the bar's own that get no WinRust bar and no visible Explorer taskbar, with their current work
+/// Monitors other than the bar's own that get no YRust bar and no visible Explorer taskbar, with their current work
 /// area. Their work area must be the whole monitor: a stale smaller area would shrink their maximized windows.
 unsafe fn free_work_areas(barred: &[[i32; 4]]) -> Vec<([i32; 4], [i32; 4])> {
     let taskbars = taskbar_monitors();
@@ -307,7 +307,7 @@ pub(crate) unsafe fn sync() {
         set_work_area(rect(work(m, strip, at_top())));
         InvalidateRect(w, null(), 0);
     }
-    // Monitors without a WinRust bar and without a visible Explorer taskbar (the primary with the main bar on another
+    // Monitors without a YRust bar and without a visible Explorer taskbar (the primary with the main bar on another
     // monitor and "A bar on every monitor" off, or a display set to have no taskbar): give them their whole area back.
     for (m, _) in free_work_areas(&want) {
         set_work_area(rect(m));

@@ -1,7 +1,7 @@
 //! Issue tool: a small dialog that collects a report type, title and description, then opens a pre-filled
-//! GitHub issue (or the security advisory page) in the browser. Drawn in the WinRust style.
+//! GitHub issue (or the security advisory page) in the browser. Drawn in the YRust style.
 use super::*;
-use winrust_common::{t, tf};
+use yrust_common::{t, tf};
 use windows_sys::Win32::Graphics::Gdi::{DrawTextW, DT_LEFT, DT_SINGLELINE, DT_VCENTER};
 use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, ES_AUTOVSCROLL, ES_MULTILINE, ES_WANTRETURN, WS_BORDER, WS_CHILD, WS_VISIBLE, GetWindowTextW, GetWindowTextLengthW};
 
@@ -29,7 +29,7 @@ static EDIT_DESC: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsiz
 pub unsafe fn open(main: HWND) {
     let old = ss(|s| s.hwnd) as HWND;
     if !old.is_null() && IsWindow(old) != 0 {
-        ShowWindow(old, SW_RESTORE); winrust_common::fg::force(old); return;
+        ShowWindow(old, SW_RESTORE); yrust_common::fg::force(old); return;
     }
     static CLASS: std::sync::Once = std::sync::Once::new();
     let cls = wide("rs_issue");
@@ -66,7 +66,7 @@ pub unsafe fn open(main: HWND) {
         p(24), p(190), p(IW - 48), p(160), hw, null_mut(), GetModuleHandleW(null()), null());
     EDIT_DESC.store(ed as isize, std::sync::atomic::Ordering::Relaxed);
     ShowWindow(hw, SW_SHOW);
-    winrust_common::fg::force(hw);
+    yrust_common::fg::force(hw);
 }
 
 unsafe fn restyle(h: HWND) {
@@ -77,15 +77,15 @@ unsafe fn restyle(h: HWND) {
     DwmSetWindowAttribute(h, 33, &round as *const _ as _, 4);
     DwmSetWindowAttribute(h, 20, &dark as *const _ as _, 4);
     DwmSetWindowAttribute(h, 34, &border as *const _ as _, 4);
-    winrust_common::icons::apply(h, 1);
+    yrust_common::icons::apply(h, 1);
     let f = |px: i32, w: i32, face: &str| CreateFontW(-((px as f32 * scale).round() as i32), 0,0,0, w,0,0,0, DEFAULT_CHARSET as _,0,0,CLEARTYPE_QUALITY as _,0, wide(face).as_ptr()) as isize;
-    let (face, _) = (ui_face(), winrust_common::style::icon_face());
+    let (face, _) = (ui_face(), yrust_common::style::icon_face());
     let fonts = vec![f(14, 700, face), f(12, 400, face)];
     for old in ss(|s| std::mem::replace(&mut s.fonts, fonts)) { DeleteObject(old as _); }
 }
 
 unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    if m == winrust_common::style::msg() { restyle(h); InvalidateRect(h, null(), 0); return 0; }
+    if m == yrust_common::style::msg() { restyle(h); InvalidateRect(h, null(), 0); return 0; }
     let pos = || ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
     match m {
         WM_NCHITTEST => {
@@ -120,14 +120,14 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
             let title = get_edit(EDIT_TITLE.load(std::sync::atomic::Ordering::Relaxed) as HWND);
             let desc = get_edit(EDIT_DESC.load(std::sync::atomic::Ordering::Relaxed) as HWND);
             if typ == 3 {
-                let _ = winrust_common::store::open_in_browser(&winrust_common::store::advisory_url("yogeshhtr/YRust"));
+                let _ = yrust_common::store::open_in_browser(&yrust_common::store::advisory_url("yogeshhtr/YRust"));
                 let _ = DestroyWindow(h); return;
             }
-            let version = winrust_common::install::installed_version().unwrap_or_else(|| "unknown".to_string());
-            let body = winrust_common::store::issue_tool_body(kind, &desc, &version, winrust_common::windows_build(), None);
+            let version = yrust_common::install::installed_version().unwrap_or_else(|| "unknown".to_string());
+            let body = yrust_common::store::issue_tool_body(kind, &desc, &version, yrust_common::windows_build(), None);
             let t = if title.is_empty() { tf!("{kind}: сообщение из YRust", "{kind} from YRust", ja: "YRust からの {kind}", pt: "{kind} da YRust", zh: "来自 YRust 的{kind}", cs: "{kind} z YRust", es: "{kind} de YRust", de: "{kind} aus YRust", fr: "{kind} depuis YRust", tr: "YRust’tan {kind}", tw: "來自 YRust 的{kind}", ko: "YRust에서 보낸 {kind}", uk: "{kind} з YRust") } else { title };
-            let url = winrust_common::store::issue_url("yogeshhtr/YRust", &t, &body);
-            let _ = winrust_common::store::open_in_browser(&url);
+            let url = yrust_common::store::issue_url("yogeshhtr/YRust", &t, &body);
+            let _ = yrust_common::store::open_in_browser(&url);
             let _ = DestroyWindow(h);
         }
         _ => {}
@@ -186,7 +186,7 @@ unsafe fn paint(h: HWND) {
 }
 
 unsafe fn draw_text(dc: HDC, s: &str, x: i32, y: i32, fg: Rgb, size: i32, weight: i32, sc: f32) {
-    let f = CreateFontW(-((size as f32 * sc).round() as i32), 0,0,0, weight,0,0,0, DEFAULT_CHARSET as _,0,0,CLEARTYPE_QUALITY as _,0, wide(winrust_common::style::sans_face()).as_ptr());
+    let f = CreateFontW(-((size as f32 * sc).round() as i32), 0,0,0, weight,0,0,0, DEFAULT_CHARSET as _,0,0,CLEARTYPE_QUALITY as _,0, wide(yrust_common::style::sans_face()).as_ptr());
     let of = SelectObject(dc, f);
     SetTextColor(dc, rgb(fg));
     SetBkMode(dc, 1); // TRANSPARENT

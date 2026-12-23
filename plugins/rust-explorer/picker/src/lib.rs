@@ -1,4 +1,4 @@
-//! WinRust's file-only Open dialog. The caller keeps its original picker as a fallback.
+//! YRust's file-only Open dialog. The caller keeps its original picker as a fallback.
 #![allow(unsafe_op_in_unsafe_fn)]
 mod listing;
 mod paint;
@@ -9,7 +9,7 @@ use windows_sys::Win32::{
     System::LibraryLoader::GetModuleHandleW,
     UI::{Controls::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
-use winrust_common::{style::{pal, style, ui_face, icon_face}, t};
+use yrust_common::{style::{pal, style, ui_face, icon_face}, t};
 
 const READY: u32 = WM_APP+1;
 const ACTION: u32 = WM_APP+2;
@@ -23,7 +23,7 @@ const STATUS: i32 = 1006;
 const NATIVE: i32 = 1007;
 const BACK: i32 = 1008;
 const PLACE: i32 = 1010;
-const CLASS: &str = "WinRust.OpenPicker";
+const CLASS: &str = "YRust.OpenPicker";
 
 fn w(text: &str) -> Vec<u16> { text.encode_utf16().chain(Some(0)).collect() }
 
@@ -242,8 +242,8 @@ fn several(text: &str) -> Option<Vec<&str>> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum PickerKey { Up, Refresh, Address, Search }
 
-fn picker_shortcut(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32, on_list: bool) -> Option<PickerKey> {
-    use winrust_common::shortcuts::{Action, MOD_ALT, MOD_CONTROL, MOD_WIN};
+fn picker_shortcut(table: &yrust_common::shortcuts::Table, vk: u32, mods: u32, on_list: bool) -> Option<PickerKey> {
+    use yrust_common::shortcuts::{Action, MOD_ALT, MOD_CONTROL, MOD_WIN};
     let allow_in_edit = mods & (MOD_CONTROL | MOD_ALT | MOD_WIN) != 0 || matches!(vk, 0x70..=0x87);
     if on_list && table[Action::ExplorerParent as usize].matches(mods, vk) {
         return Some(PickerKey::Up);
@@ -326,12 +326,12 @@ unsafe fn run(h: HWND,v: &View,folder: PathBuf, filters:&[(&str,&str)], host:HWN
             Some(((m.wParam & 0xffff) as i32,(m.wParam>>16) as u32))
         } else if key && m.hwnd != control(TYPES) {
             let vk=m.wParam as u32;
-            let mods=winrust_common::shortcuts::current_mods();
+            let mods=yrust_common::shortcuts::current_mods();
             let on_list=m.hwnd==control(LIST);
             match m.wParam as u16 {
                 VK_ESCAPE=>Some((IDCANCEL,0)),
                 // Ctrl+A: every row (a single-choice list refuses it)
-                VK_A if on_list && mods==winrust_common::shortcuts::MOD_CONTROL=>{
+                VK_A if on_list && mods==yrust_common::shortcuts::MOD_CONTROL=>{
                     SendMessageW(m.hwnd,LB_SETSEL,1,-1);
                     Some((LIST,LBN_SELCHANGE))
                 }
@@ -341,7 +341,7 @@ unsafe fn run(h: HWND,v: &View,folder: PathBuf, filters:&[(&str,&str)], host:HWN
                 VK_RETURN if on_list=>Some((LIST,LBN_DBLCLK)),
                 VK_RETURN if matches!(GetDlgCtrlID(m.hwnd),BACK|UP|NATIVE|IDCANCEL|1010..=1014)=>Some((GetDlgCtrlID(m.hwnd),0)),
                 VK_RETURN=>Some((IDOK,0)),
-                _=>match picker_shortcut(&winrust_common::shortcuts::snapshot(), vk, mods, on_list) {
+                _=>match picker_shortcut(&yrust_common::shortcuts::snapshot(), vk, mods, on_list) {
                     Some(PickerKey::Up)=>Some((UP,0)),
                     Some(PickerKey::Refresh)=>Some((LOCATION,0)),
                     k @ Some(PickerKey::Address | PickerKey::Search)=>{
@@ -414,7 +414,7 @@ pub fn choose(owner: HWND, spec: &str, fallback: impl FnOnce() -> Option<PathBuf
         Choice::File(path)=>path,
         Choice::Files(mut paths)=>paths.pop()?, // never asked for here
         Choice::Windows=>{
-            let prop=windows_sys::core::w!("WinRust.DirectPicker");
+            let prop=windows_sys::core::w!("YRust.DirectPicker");
             let marked=!owner.is_null() && unsafe { SetPropW(owner,prop,owner) }!=0;
             let file=fallback();
             if marked { unsafe { RemovePropW(owner,prop); } }
@@ -492,7 +492,7 @@ mod tests {
 
     #[test]
     fn picker_shortcuts_follow_registry_and_protect_text_edits() {
-        use winrust_common::shortcuts::{defaults, Action, Shortcut, MOD_CONTROL, MOD_SHIFT};
+        use yrust_common::shortcuts::{defaults, Action, Shortcut, MOD_CONTROL, MOD_SHIFT};
         let t = defaults();
         assert_eq!(picker_shortcut(&t, 0x08, 0, true), Some(PickerKey::Up));
         assert_eq!(picker_shortcut(&t, 0x08, 0, false), None);

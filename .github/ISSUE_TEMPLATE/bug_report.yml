@@ -1,12 +1,12 @@
 name: Bug report
-description: Report a bug or crash in WinRust
+description: Report a bug or crash in YRust
 labels: [bug]
 body:
   - type: dropdown
     id: component
     attributes:
       label: Component
-      description: Which part of WinRust is affected?
+      description: Which part of YRust is affected?
       options:
         - topbar
         - rust-explorer
@@ -26,7 +26,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: WinRust version
+      label: YRust version
       placeholder: e.g. v0.8.7
     validations:
       required: true

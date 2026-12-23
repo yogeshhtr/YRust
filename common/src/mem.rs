@@ -88,6 +88,14 @@ pub fn total_ram() -> u64 {
     m.ullTotalPhys
 }
 
+/// (available, total) physical memory in bytes. Any program may ask.
+pub fn available() -> (u64, u64) {
+    let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+    unsafe { GlobalMemoryStatusEx(&mut m) };
+    (m.ullAvailPhys, m.ullTotalPhys)
+}
+
 /// When the auto purge acts: the free list below max(512 MB, 5% of RAM) while the standby list holds over 1 GB.
 pub fn should_purge(l: Lists, total: u64) -> bool {
     l.free < (512 << 20).max(total / 20) && l.standby > 1 << 30
@@ -95,7 +103,7 @@ pub fn should_purge(l: Lists, total: u64) -> bool {
 
 /// The switch file of the auto purge (rtaskmgr's Speed page writes it, topbar's thread acts on it).
 pub fn auto_file() -> Option<PathBuf> {
-    Some(PathBuf::from(crate::launch::program_data_dir()).join(r"WinRust\autopurge.txt"))
+    Some(PathBuf::from(crate::launch::program_data_dir()).join(r"YRust\autopurge.txt"))
 }
 
 pub fn auto_on() -> bool {

@@ -290,7 +290,7 @@ mod tests {
 
     #[test]
     fn grep_reads_newest_first_and_the_cache_skips_the_rest() {
-        let dir = std::env::temp_dir().join(format!("winrust-grep-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("yrust-grep-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let (a, b) = (dir.join("a.txt"), dir.join("b.txt"));
         fs::write(&a, "NEEDLE").unwrap();
@@ -314,7 +314,7 @@ mod tests {
 
     #[test]
     fn the_cache_does_not_hide_a_short_file_with_a_short_phrase() {
-        let dir = std::env::temp_dir().join(format!("winrust-short-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("yrust-short-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let s = dir.join("s.txt");
         fs::write(&s, "ab").unwrap();

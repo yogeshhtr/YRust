@@ -155,7 +155,7 @@ name = "debloat"
 version = "0.1.0"
 dependencies = [
  "embed-resource",
- "winrust-common",
+ "yrust-common",
 ]
 
 [[package]]
@@ -510,7 +510,7 @@ dependencies = [
  "embed-resource",
  "windows",
  "windows-sys",
- "winrust-common",
+ "yrust-common",
 ]
 
 [[package]]
@@ -539,7 +539,7 @@ dependencies = [
  "sha2",
  "windows",
  "windows-sys",
- "winrust-common",
+ "yrust-common",
 ]
 
 [[package]]
@@ -562,7 +562,7 @@ name = "purge"
 version = "0.1.0"
 dependencies = [
  "embed-resource",
- "winrust-common",
+ "yrust-common",
 ]
 
 [[package]]
@@ -601,7 +601,7 @@ version = "0.1.0"
 dependencies = [
  "embed-resource",
  "windows-sys",
- "winrust-common",
+ "yrust-common",
 ]
 
 [[package]]
@@ -610,7 +610,7 @@ version = "0.1.0"
 dependencies = [
  "embed-resource",
  "windows-sys",
- "winrust-common",
+ "yrust-common",
 ]
 
 [[package]]
@@ -619,7 +619,7 @@ version = "0.1.0"
 dependencies = [
  "embed-resource",
  "windows-sys",
- "winrust-common",
+ "yrust-common",
 ]
 
 [[package]]
@@ -629,7 +629,7 @@ dependencies = [
  "windows",
  "windows-core",
  "windows-sys",
- "winrust-common",
+ "yrust-common",
 ]
 
 [[package]]
@@ -641,8 +641,8 @@ dependencies = [
  "sysinfo",
  "winapi",
  "windows-sys",
- "winrust-common",
- "winrust-picker",
+ "yrust-common",
+ "yrust-picker",
 ]
 
 [[package]]
@@ -654,8 +654,8 @@ dependencies = [
  "windows",
  "windows-core",
  "windows-sys",
- "winrust-common",
- "winrust-picker",
+ "yrust-common",
+ "yrust-picker",
  "zip",
 ]
 
@@ -666,8 +666,8 @@ dependencies = [
  "embed-resource",
  "windows",
  "windows-sys",
- "winrust-common",
- "winrust-picker",
+ "yrust-common",
+ "yrust-picker",
 ]
 
 [[package]]
@@ -676,7 +676,7 @@ version = "0.1.0"
 dependencies = [
  "embed-resource",
  "windows-sys",
- "winrust-common",
+ "yrust-common",
 ]
 
 [[package]]
@@ -892,7 +892,7 @@ dependencies = [
  "windows",
  "windows-core",
  "windows-sys",
- "winrust-common",
+ "yrust-common",
 ]
 
 [[package]]
@@ -1156,7 +1156,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "winrust-common"
+name = "wintools"
+version = "0.1.0"
+dependencies = [
+ "embed-resource",
+ "windows",
+ "windows-sys",
+ "yrust-common",
+ "yrust-picker",
+]
+
+[[package]]
+name = "wiztree"
+version = "0.1.0"
+dependencies = [
+ "embed-resource",
+ "windows-sys",
+ "yrust-common",
+]
+
+[[package]]
+name = "yrust-common"
 version = "0.1.0"
 dependencies = [
  "miniz_oxide",
@@ -1168,39 +1188,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "winrust-picker"
+name = "yrust-picker"
 version = "0.1.0"
 dependencies = [
  "windows-sys",
- "winrust-common",
+ "yrust-common",
 ]
 
 [[package]]
-name = "winrust-sign"
+name = "yrust-sign"
 version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.2.17",
-]
-
-[[package]]
-name = "wintools"
-version = "0.1.0"
-dependencies = [
- "embed-resource",
- "windows",
- "windows-sys",
- "winrust-common",
- "winrust-picker",
-]
-
-[[package]]
-name = "wiztree"
-version = "0.1.0"
-dependencies = [
- "embed-resource",
- "windows-sys",
- "winrust-common",
 ]
 
 [[package]]

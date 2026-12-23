@@ -23,7 +23,7 @@ pub(crate) enum Item {
     BarSettings, // the bar's settings window
     WinSettings, // Windows Settings
     Personalization, // Windows' personalization page
-    DiskCleaner, // WinRust's disk cleaner
+    DiskCleaner, // YRust's disk cleaner
     Hardware, // the dialog for safely removing hardware
     Opacity, // the bar's opacity, stepped through without opening the settings
     Oxid, // the macOS style's own settings program
@@ -40,7 +40,7 @@ pub(crate) enum Entry {
 
 use Item::*;
 
-/// The catalog in its default order: the Windows 10 items first, then what WinRust adds. The menu's dividers
+/// The catalog in its default order: the Windows 10 items first, then what YRust adds. The menu's dividers
 /// are entries of the order now ([`default_order`]); what stands on screen comes from [`shown`].
 pub(crate) const CATALOG: [Item; 15] = [Cascade, Stacked, SideBySide, ShowDesktop, TaskMgr, Lock, BarSettings, WinSettings, Personalization, DiskCleaner, Hardware, Opacity, Oxid, Purge, CloseBar];
 

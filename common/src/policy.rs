@@ -1,7 +1,7 @@
-//! Group Policy (GPO) values that WinRust must honor.
+//! Group Policy (GPO) values that YRust must honor.
 //!
-//! WinRust replaces parts of the Windows shell (Explorer as folder handler / shell, the taskbar).
-//! When an administrator has set these through GPO, WinRust must not fight them: it leaves the
+//! YRust replaces parts of the Windows shell (Explorer as folder handler / shell, the taskbar).
+//! When an administrator has set these through GPO, YRust must not fight them: it leaves the
 //! GPO-managed value in place and tells the user.
 //!
 //! The registry paths follow the documented policy locations:
@@ -17,7 +17,7 @@ pub struct ShellPolicy {
     pub no_set_taskbar: bool,
 }
 
-/// Reads the policy values for the signed-in user (honors WINRUST_SID like the rest of winrust-common).
+/// Reads the policy values for the signed-in user (honors YRUST_SID like the rest of yrust-common).
 pub fn read_shell_policy() -> ShellPolicy {
     let custom_shell = crate::reg::get_text(
         r"HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\System",
@@ -37,7 +37,7 @@ pub fn read_shell_policy() -> ShellPolicy {
     }
 }
 
-/// True when a GPO pins the shell to a program other than Explorer: WinRust must not replace it.
+/// True when a GPO pins the shell to a program other than Explorer: YRust must not replace it.
 pub fn shell_is_gpo_managed(policy: &ShellPolicy) -> bool {
     match policy.custom_shell.as_deref() {
         None => false,

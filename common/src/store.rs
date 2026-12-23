@@ -1,7 +1,7 @@
-//! The WinRust Store: manifests, the approved-project index, the deny list and submission helpers.
+//! The YRust Store: manifests, the approved-project index, the deny list and submission helpers.
 //!
-//! WinRust keeps no project data. A project carries its own `winrust.toml`, media and downloads in its
-//! repository; WinRust keeps only an index of approved projects and their file hashes.
+//! YRust keeps no project data. A project carries its own `winrust.toml`, media and downloads in its
+//! repository; YRust keeps only an index of approved projects and their file hashes.
 use std::fmt::Write as _;
 
 /// Where the app store reads its index: the repository's `store/` folder on main.
@@ -366,7 +366,7 @@ pub fn url_encode(s: &str) -> String {
     out
 }
 
-/// True when `project` is safe to use as a folder name under `%LOCALAPPDATA%\WinRust\store`:
+/// True when `project` is safe to use as a folder name under `%LOCALAPPDATA%\YRust\store`:
 /// ASCII letters, digits, space, `.`, `_` and `-` only, not empty, not `.` or `..`.
 pub fn safe_project_name(project: &str) -> bool {
     let n = project.trim();
@@ -385,7 +385,7 @@ pub fn install_dir(project: &str) -> Option<std::path::PathBuf> {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from("."));
-    Some(base.join("WinRust").join("store").join(project.trim()))
+    Some(base.join("YRust").join("store").join(project.trim()))
 }
 
 /// True if a project is installed per user.

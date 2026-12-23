@@ -93,7 +93,7 @@
   const G_B = gearPath(8, 20.5, 15.8, 0.56);
   const G_C = gearPath(8, 25.5, 19.8, 0.52);
   const G_E = gearPath(8, 24.5, 18.8, 0.54);
-  const HG_WINRUST = halfGearPath(33.5, 32, 23.5, 18.5, 9.5);
+  const HG_YRUST = halfGearPath(33.5, 32, 23.5, 18.5, 9.5);
 
   function wrapA(u, inner) {
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
@@ -180,7 +180,7 @@
           return `
             <rect x="8" y="10" width="21" height="20" rx="5" fill="url(#a2_${u})"/>
             <rect x="8" y="34" width="21" height="20" rx="5" fill="url(#a2_${u})" opacity="0.82"/>
-            <path d="${HG_WINRUST}" fill="url(#a1_${u})" stroke="{{rim}}" stroke-width="1.2" stroke-linejoin="round"/>`;
+            <path d="${HG_YRUST}" fill="url(#a1_${u})" stroke="{{rim}}" stroke-width="1.2" stroke-linejoin="round"/>`;
         }
         return `
           <rect x="8" y="8" width="22.5" height="22.5" rx="4" fill="url(#a2u_${u})"/>
@@ -296,7 +296,7 @@
           return wrapC(u, `
             <polygon points="10,10 29,10 29,30 8,30 8,12" fill="url(#c1_${u})"/>
             <polygon points="8,34 29,34 29,54 10,54 8,52" fill="url(#c1_${u})" opacity="0.82"/>
-            <path d="${HG_WINRUST}" fill="{{paper}}" stroke="{{rim}}" stroke-width="1.2" stroke-linejoin="miter"/>`);
+            <path d="${HG_YRUST}" fill="{{paper}}" stroke="{{rim}}" stroke-width="1.2" stroke-linejoin="miter"/>`);
         }
         return wrapC(u, `
           <polygon points="11,8 30.5,8 30.5,30.5 8,30.5 8,11" fill="url(#c1u_${u})"/>
@@ -390,7 +390,7 @@
           return wrapE(u, `
             <rect x="8" y="10" width="20" height="19.5" rx="4.5" fill="url(#e1_${u})" stroke="{{ink}}" stroke-width="2.2"/>
             <rect x="8" y="34.5" width="20" height="19.5" rx="4.5" fill="url(#e1_${u})" fill-opacity="0.72" stroke="{{ink}}" stroke-width="2.2"/>
-            <path d="${HG_WINRUST}" fill="{{paper}}" fill-opacity="0.55" stroke="{{ink}}" stroke-width="2.3" stroke-linejoin="round"/>`);
+            <path d="${HG_YRUST}" fill="{{paper}}" fill-opacity="0.55" stroke="{{ink}}" stroke-width="2.3" stroke-linejoin="round"/>`);
         }
         return wrapE(u, `
           <rect x="8.5" y="8.5" width="21" height="21" rx="3.5" fill="url(#e1u_${u})" stroke="{{ink}}" stroke-width="2.2"/>

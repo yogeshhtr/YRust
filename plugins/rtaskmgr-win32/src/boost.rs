@@ -120,7 +120,7 @@ fn debloat_exe() -> Option<PathBuf> {
 }
 
 fn debloat_applied(group: &str) -> bool {
-    program_data().join("winrust-debloat").join(format!("undo-{group}.txt")).is_file()
+    program_data().join("yrust-debloat").join(format!("undo-{group}.txt")).is_file()
 }
 
 pub fn state(id: Id, is_admin: bool) -> State {
@@ -133,18 +133,18 @@ pub fn state(id: Id, is_admin: bool) -> State {
     let on = |b: bool| if b { State::On } else { State::Off };
     match id {
         Id::Game | Id::Work => on(active_profile() == Some(id)),
-        Id::MemNow => match winrust_common::mem::lists() {
+        Id::MemNow => match yrust_common::mem::lists() {
             Some(l) => State::Info(tf!("свободно {}, кэш {}", "free {}, cache {}", ja: "空き {}、キャッシュ {}", pt: "livre {}, cache {}", zh: "可用 {}，缓存 {}", es: "libre {}, caché {}", de: "frei {}, Cache {}", fr: "libre {}, cache {}", tr: "boş {}, önbellek {}", tw: "可用 {}，快取 {}", uk: "вільно {}, кеш {}", crate::ui::fmt_mem(l.free), crate::ui::fmt_mem(l.standby))),
             None => State::Unavailable(t!("нет права SeProfileSingleProcess", "no SeProfileSingleProcess right", ja: "SeProfileSingleProcess 権限がありません", pt: "sem o direito SeProfileSingleProcess", zh: "缺少 SeProfileSingleProcess 权限", es: "falta el privilegio SeProfileSingleProcess", de: "Recht SeProfileSingleProcess fehlt", fr: "droit SeProfileSingleProcess manquant", tr: "SeProfileSingleProcess yetkisi yok", tw: "缺少 SeProfileSingleProcess 權限", uk: "немає права SeProfileSingleProcess").into()),
         },
         Id::MemAuto if !topbar_installed() => State::Unavailable(t!("нужна панель topbar", "needs the topbar", ja: "topbar が必要です", pt: "requer a topbar", zh: "需要 topbar", es: "necesita la topbar", de: "erfordert topbar", fr: "nécessite la topbar", tr: "topbar gerekiyor", tw: "需要 topbar", uk: "потрібна панель topbar").into()),
-        Id::MemAuto => on(winrust_common::mem::auto_on()),
+        Id::MemAuto => on(yrust_common::mem::auto_on()),
         Id::Shell if !topbar_installed() => State::Unavailable(t!("нужна панель topbar (без неё не будет меню «Пуск»)", "needs the topbar (no Start menu without it)", ja: "topbar が必要です (なければスタート メニューがありません)", pt: "requer a topbar (sem ela não há menu Iniciar)", zh: "需要 topbar（没有它就没有开始菜单）", es: "necesita la topbar (sin ella no hay menú Inicio)", de: "erfordert topbar (ohne sie gibt es kein Startmenü)", fr: "nécessite la topbar (sans elle, le menu Démarrer est indisponible)", tr: "topbar gerekiyor (onsuz Başlat menüsü yok)", tw: "需要 topbar（否則將沒有開始功能表）", uk: "потрібна панель topbar (без неї не буде меню «Пуск»)").into()),
         Id::Shell => on(shell_blocked()),
         // still "on" while an undo file exists, so that it can be turned off
-        Id::Defender if !debloat_applied("defender") && !winrust_common::svc::exists("WinDefend") => State::Unavailable(t!("Microsoft Defender не установлен", "Microsoft Defender is not installed", ja: "Microsoft Defender がインストールされていません", pt: "o Microsoft Defender não está instalado", zh: "未安装 Microsoft Defender", es: "Microsoft Defender no está instalado", de: "Microsoft Defender ist nicht installiert", fr: "Microsoft Defender n’est pas installé", tr: "Microsoft Defender yüklü değil", tw: "未安裝 Microsoft Defender", uk: "Microsoft Defender не встановлено").into()),
+        Id::Defender if !debloat_applied("defender") && !yrust_common::svc::exists("WinDefend") => State::Unavailable(t!("Microsoft Defender не установлен", "Microsoft Defender is not installed", ja: "Microsoft Defender がインストールされていません", pt: "o Microsoft Defender não está instalado", zh: "未安装 Microsoft Defender", es: "Microsoft Defender no está instalado", de: "Microsoft Defender ist nicht installiert", fr: "Microsoft Defender n’est pas installé", tr: "Microsoft Defender yüklü değil", tw: "未安裝 Microsoft Defender", uk: "Microsoft Defender не встановлено").into()),
         _ => match (id.debloat_group(), debloat_exe()) {
-            (Some(g), Some(_)) if !debloat_applied(g) && winrust_common::tweaks::already_set(g) => State::AlreadySet,
+            (Some(g), Some(_)) if !debloat_applied(g) && yrust_common::tweaks::already_set(g) => State::AlreadySet,
             (Some(g), Some(_)) => on(debloat_applied(g)),
             _ => State::Unavailable(t!("нет debloat.exe (переустановите диспетчер задач)", "no debloat.exe (reinstall the task manager)", ja: "debloat.exe がありません (タスク マネージャーを再インストールしてください)", pt: "sem debloat.exe (reinstale o gerenciador de tarefas)", zh: "找不到 debloat.exe（请重新安装任务管理器）", es: "falta debloat.exe (reinstala el administrador de tareas)", de: "debloat.exe fehlt (Task-Manager neu installieren)", fr: "debloat.exe introuvable (réinstallez le Gestionnaire des tâches)", tr: "debloat.exe yok (Görev Yöneticisi'ni yeniden yükle)", tw: "找不到 debloat.exe（請重新安裝工作管理員）", uk: "немає debloat.exe (перевстановіть диспетчер завдань)").into()),
         },
@@ -180,16 +180,16 @@ fn run(id: Id, on: bool, donors: &[u32]) -> Result<String, String> {
         Id::Game | Id::Work if on => profile_on(id, donors),
         Id::Game | Id::Work => profile_off(donors),
         Id::MemNow => {
-            let before = winrust_common::mem::lists();
-            winrust_common::mem::purge_standby().map_err(|st| tf!("NTSTATUS 0x{:08X}", "NTSTATUS 0x{:08X}", ja: "NTSTATUS 0x{:08X}", pt: "NTSTATUS 0x{:08X}", zh: "NTSTATUS 0x{:08X}", fr: "NTSTATUS 0x{ :08X}", tw: "NTSTATUS 0x{:08X}", uk: "NTSTATUS 0x{:08X}", st as u32))?;
-            let freed = match (before, winrust_common::mem::lists()) {
+            let before = yrust_common::mem::lists();
+            yrust_common::mem::purge_standby().map_err(|st| tf!("NTSTATUS 0x{:08X}", "NTSTATUS 0x{:08X}", ja: "NTSTATUS 0x{:08X}", pt: "NTSTATUS 0x{:08X}", zh: "NTSTATUS 0x{:08X}", fr: "NTSTATUS 0x{ :08X}", tw: "NTSTATUS 0x{:08X}", uk: "NTSTATUS 0x{:08X}", st as u32))?;
+            let freed = match (before, yrust_common::mem::lists()) {
                 (Some(a), Some(b)) => b.free.saturating_sub(a.free),
                 _ => 0,
             };
             Ok(tf!("освобождено {}", "{} freed", ja: "{} 解放", pt: "{} liberados", zh: "已释放 {}", es: "{} liberados", de: "{} freigegeben", fr: "{} libérés", tr: "{} boşaltıldı", tw: "已釋放 {}", uk: "звільнено {}", crate::ui::fmt_mem(freed)))
         }
         Id::MemAuto => {
-            let f = winrust_common::mem::auto_file().ok_or("ProgramData?")?;
+            let f = yrust_common::mem::auto_file().ok_or("ProgramData?")?;
             if on {
                 fs::create_dir_all(f.parent().unwrap()).and_then(|_| fs::write(&f, "1")).map_err(|e| e.to_string())?;
                 Ok(t!("включено (работает, пока запущена панель)", "on (works while the bar runs)", ja: "オン (バーの実行中に動作)", pt: "ligado (funciona enquanto a barra estiver em execução)", zh: "开（仅在 topbar 运行时有效）", es: "activado (funciona mientras la barra esté en marcha)", de: "an (wirkt, solange die Leiste läuft)", fr: "activé (fonctionne tant que la barre est active)", tr: "açık (çubuk çalışırken etkili)", tw: "開啟（於 topbar 執行期間生效）", uk: "увімкнено (працює, поки запущена панель)").into())
@@ -220,7 +220,7 @@ pub fn undo_all() -> Vec<String> {
         let applied = match id {
             Id::Game => active_profile().is_some(),
             Id::Work | Id::MemNow => false, // один файл профиля на оба; очистка — разовое действие
-            Id::MemAuto => winrust_common::mem::auto_on(),
+            Id::MemAuto => yrust_common::mem::auto_on(),
             Id::Shell => SHELL_EXES.iter().any(|e| debugger(e).is_some_and(|d| ours(&d))),
             _ => id.debloat_group().is_some_and(debloat_applied),
         };
@@ -267,7 +267,7 @@ const WORK_PROCS: &[ProcSpec] = &[
 ];
 
 fn profile_file() -> PathBuf {
-    program_data().join(r"WinRust\profile.txt")
+    program_data().join(r"YRust\profile.txt")
 }
 
 /// Файл профиля: первая строка game/work, дальше `svc|<имя>` (остановлено нами) и `run|<команда>` (закрыто нами).
@@ -400,7 +400,7 @@ fn profile_off(donors: &[u32]) -> Result<String, String> {
             launched += 1;
         } else if let Some(exe) = r.strip_prefix('"').and_then(|x| x.split('"').next()) {
             // без донора: программа запускается с обычными правами, но без аргументов
-            launched += winrust_common::launch::program(exe) as usize;
+            launched += yrust_common::launch::program(exe) as usize;
         }
     }
     fs::remove_file(&f).map_err(|e| e.to_string())?;

@@ -1,5 +1,5 @@
 use std::{ffi::OsStr, os::windows::ffi::OsStrExt, path::PathBuf};
-use winrust_common::files::name_key;
+use yrust_common::files::name_key;
 
 pub(super) fn sorted(files: impl Iterator<Item = PathBuf>) -> Vec<PathBuf> {
     let mut keyed: Vec<_> = files.map(|p| (p.file_name().map(|n| name_key(&n.to_string_lossy())), p)).collect();

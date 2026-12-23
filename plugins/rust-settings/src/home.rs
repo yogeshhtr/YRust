@@ -58,7 +58,7 @@ impl Fx {
         self.dt = self.frame.map_or(0.008, |f| (now - f).as_secs_f32().min(0.033));
         self.frame = Some(now);
         self.moving = false;
-        self.still = !winrust_common::motion::enabled();
+        self.still = !yrust_common::motion::enabled();
         self.shown.get_or_insert(now);
         if std::mem::take(&mut self.morph_start) {
             if let Some(m) = self.morph.as_mut() {

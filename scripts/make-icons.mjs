@@ -76,7 +76,7 @@ ${art}
 })().catch(e => { document.getElementById("out").textContent = "FAIL " + e; });
 <\/script>`;
 
-const tmp = mkdtempSync(join(tmpdir(), "winrust-icons-"));
+const tmp = mkdtempSync(join(tmpdir(), "yrust-icons-"));
 writeFileSync(join(tmp, "page.html"), page);
 const edge = join(process.env["ProgramFiles(x86)"], "Microsoft/Edge/Application/msedge.exe");
 const dom = execFileSync(edge, ["--headless=new", "--disable-gpu", `--user-data-dir=${join(tmp, "profile")}`, "--virtual-time-budget=600000",

@@ -1,4 +1,4 @@
-//! The UI style shared by the WinRust programs: %ProgramData%\WinRust\style.txt holds its name (the topbar settings window writes it).
+//! The UI style shared by the YRust programs: %ProgramData%\YRust\style.txt holds its name (the topbar settings window writes it).
 //! Programs re-read it at most once a second and repaint at once on the broadcast `set_style` sends (`msg()`).
 use std::{
     io,
@@ -31,7 +31,7 @@ pub const ICON_SIZES: [u8; 6] = [50, 60, 70, 80, 90, 100];
 pub const SIDES: [Side; 4] = [Side::Bottom, Side::Top, Side::Left, Side::Right];
 pub const AUTOHIDES: [AutoHide; 3] = [AutoHide::Off, AutoHide::Smart, AutoHide::Always];
 
-/// Every shared file under %ProgramData%\WinRust that non-elevated settings apps may update.
+/// Every shared file under %ProgramData%\YRust that non-elevated settings apps may update.
 pub const SHARED_FILES: &[&str] = &[
     "style.txt", "colors.txt", "side.txt", "autohide.txt", "bar-size.txt", "icon-size.txt",
     "bar-opacity.txt", "align-left.txt", "start-left.txt", "floating.txt", "themes.txt",
@@ -39,12 +39,12 @@ pub const SHARED_FILES: &[&str] = &[
     "windows-looks.txt", "tray-all.txt", "alttab-monitor.txt", "ui-font.txt",
 ];
 
-/// %ProgramData%\WinRust, where shared look and bar settings live.
+/// %ProgramData%\YRust, where shared look and bar settings live.
 pub fn data_dir() -> Option<PathBuf> {
-    Some(PathBuf::from(crate::launch::program_data_dir()).join("WinRust"))
+    Some(PathBuf::from(crate::launch::program_data_dir()).join("YRust"))
 }
 
-/// %ProgramData%\WinRust\`name`.
+/// %ProgramData%\YRust\`name`.
 pub fn data_file(name: &str) -> Option<PathBuf> {
     data_dir().map(|d| d.join(name))
 }
@@ -136,13 +136,6 @@ pub(crate) fn write_atomic_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
     rename_or_cleanup(&tmp, path)
 }
 
-/// Writes `text` to `dir/name` via a unique sibling temp file and replaces it atomically with `rename`.
-pub(crate) fn write_atomic(dir: &Path, name: &str, text: &str) -> io::Result<()> {
-    std::fs::create_dir_all(dir)?;
-    let tmp = write_tmp(dir, std::ffi::OsStr::new(name), text.as_bytes())?;
-    rename_or_cleanup(&tmp, &dir.join(name))
-}
-
 fn write_file_in(dir: Option<&Path>, name: &str, text: &str) -> io::Result<()> {
     let dir = dir.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "ProgramData"))?;
     std::fs::create_dir_all(dir)?;
@@ -182,7 +175,7 @@ fn is_writable_in(dir: Option<&Path>, name: &str) -> bool {
     !path.exists() || std::fs::OpenOptions::new().append(true).open(&path).is_ok()
 }
 
-/// True when `name` under %ProgramData%\WinRust does not exist yet or can be opened for writing.
+/// True when `name` under %ProgramData%\YRust does not exist yet or can be opened for writing.
 pub fn is_writable(name: &str) -> bool {
     is_writable_in(data_dir().as_deref(), name)
 }
@@ -258,7 +251,7 @@ fn store(s: Style) {
     READ_AT.store(now_ms().max(1), Relaxed);
 }
 
-/// A 0/1 switch in %ProgramData%\WinRust\<file>, read again at most once a second. No file = the caller's default.
+/// A 0/1 switch in %ProgramData%\YRust\<file>, read again at most once a second. No file = the caller's default.
 struct Flag {
     file: &'static str,
     val: AtomicU8, // 0 off, 1 on, MAX not read yet
@@ -302,7 +295,7 @@ impl Flag {
     }
 }
 
-/// A small integer setting in %ProgramData%\WinRust\<file>, read again at most once a second.
+/// A small integer setting in %ProgramData%\YRust\<file>, read again at most once a second.
 struct CachedU8 {
     file: &'static str,
     val: AtomicU8,
@@ -337,7 +330,7 @@ impl CachedU8 {
     }
 }
 
-/// A structured setting in %ProgramData%\WinRust\<file>, read again at most once a second.
+/// A structured setting in %ProgramData%\YRust\<file>, read again at most once a second.
 struct Cached<T> {
     file: &'static str,
     val: std::sync::Mutex<T>,
@@ -391,8 +384,8 @@ pub fn reload() {
 }
 
 fn reload_manual_style() {
-    // WINRUST_STYLE overrides the file for this process only (to look at a style without switching every window)
-    let name = std::env::var("WINRUST_STYLE").ok().or_else(|| read_file("style.txt"));
+    // YRUST_STYLE overrides the file for this process only (to look at a style without switching every window)
+    let name = std::env::var("YRUST_STYLE").ok().or_else(|| read_file("style.txt"));
     store(Style::parse(&name.unwrap_or_default()));
 }
 
@@ -405,7 +398,7 @@ pub fn style() -> Style {
     ALL[CUR.load(Relaxed) as usize % ALL.len()]
 }
 
-/// Switches this process, writes the choice and tells the other WinRust windows to repaint in it.
+/// Switches this process, writes the choice and tells the other YRust windows to repaint in it.
 pub fn try_set_style(s: Style) -> io::Result<()> {
     write_file("style.txt", s.name())?;
     windows_looks::clear();
@@ -555,7 +548,7 @@ fn side_code(s: Side) -> u8 {
     }
 }
 
-/// The bar's edge (bottom unless %ProgramData%\WinRust\side.txt names another edge). Re-read once a second.
+/// The bar's edge (bottom unless %ProgramData%\YRust\side.txt names another edge). Re-read once a second.
 pub fn side() -> Side {
     match SIDE.get(|s| s.map_or(0, |s| side_code(Side::parse(&s)))) {
         1 => Side::Left,
@@ -578,7 +571,7 @@ pub fn msg() -> u32 {
     static M: AtomicU32 = AtomicU32::new(0);
     match M.load(Relaxed) {
         0 => {
-            let n: Vec<u16> = "WinRustStyleChanged\0".encode_utf16().collect();
+            let n: Vec<u16> = "YRustStyleChanged\0".encode_utf16().collect();
             let m = unsafe { RegisterWindowMessageW(n.as_ptr()) };
             M.store(m, Relaxed);
             m
@@ -666,7 +659,7 @@ fn custom_pal(base: &Pal, o: [u32; 7]) -> Pal {
 }
 
 /// Names of the colours the user can set, in the order of `Pal`'s fields (bg, line, hover, active, accent, text, dim).
-/// The macOS style's own settings, from %ProgramData%\WinRust\glass.txt (`name=value` lines, written by the Glass
+/// The macOS style's own settings, from %ProgramData%\YRust\glass.txt (`name=value` lines, written by the Glass
 /// settings app). Re-read once a second, like colors.txt.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct GlassCfg {
@@ -789,7 +782,7 @@ pub fn glass_file() -> Option<PathBuf> {
     data_file("glass.txt")
 }
 
-/// %ProgramData%\WinRust\oxid-welcome.txt: the welcome page of Oxid's settings has been shown.
+/// %ProgramData%\YRust\oxid-welcome.txt: the welcome page of Oxid's settings has been shown.
 pub fn welcome_file() -> Option<PathBuf> {
     data_file("oxid-welcome.txt")
 }
@@ -856,7 +849,7 @@ pub fn glass_text(c: &GlassCfg) -> String {
 
 static DOCK_APPS: Cached<Vec<String>> = Cached::new("dock-apps.txt", Vec::new());
 
-/// The apps (exe file names, lower case) that do the opposite of `GlassCfg::fill`: %ProgramData%\WinRust\dock-apps.txt,
+/// The apps (exe file names, lower case) that do the opposite of `GlassCfg::fill`: %ProgramData%\YRust\dock-apps.txt,
 /// one a line. Re-read once a second.
 pub fn dock_apps() -> Vec<String> {
     DOCK_APPS.get(|t| t.map(|t| t.lines().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect()).unwrap_or_default())
@@ -951,7 +944,7 @@ pub fn custom_colors() -> Option<[u32; 7]> {
     c.iter().any(|v| *v != u32::MAX).then_some(c)
 }
 
-/// Sets colour `i` (COLORREF; None = back to the style's own) and tells the other WinRust windows to repaint.
+/// Sets colour `i` (COLORREF; None = back to the style's own) and tells the other YRust windows to repaint.
 pub fn try_set_custom_color(i: usize, c: Option<u32>) -> io::Result<()> {
     let mut cur = read_colors();
     cur[i] = c.unwrap_or(u32::MAX);
@@ -1004,7 +997,7 @@ pub fn set_bar_opacity(v: u8) {
 }
 
 /// A saved look (a "template"): the style, the user's colours and the bar's opacity. One per line of
-/// %ProgramData%\WinRust\themes.txt: `name<TAB>style<TAB>opacity<TAB>bg=RRGGBB;text=RRGGBB;`.
+/// %ProgramData%\YRust\themes.txt: `name<TAB>style<TAB>opacity<TAB>bg=RRGGBB;text=RRGGBB;`.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Theme {
     pub name: String,
@@ -1029,7 +1022,7 @@ impl Theme {
         let colors = windows_looks::active().map_or_else(read_colors, |look| look.colors);
         Theme { name: name.into(), style: style(), colors, opacity: bar_opacity() }
     }
-    /// Switches every WinRust window to this look.
+    /// Switches every YRust window to this look.
     pub fn apply(&self) {
         set_bar_opacity(self.opacity);
         let _ = save_colors(self.colors);
@@ -1049,7 +1042,7 @@ impl Theme {
     }
 }
 
-const LOOK_CODE_PREFIX: &str = "WINRUST-LOOK-1:";
+const LOOK_CODE_PREFIX: &str = "YRUST-LOOK-1:";
 const B64URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 fn b64url_encode(data: &[u8]) -> String {
@@ -1261,7 +1254,7 @@ pub fn system_font_substitute() -> Option<&'static str> {
 
 static CUSTOM_FONT: Cached<Option<String>> = Cached::new("ui-font.txt", None);
 
-/// Custom UI font explicitly chosen in WinRust Settings (%ProgramData%\WinRust\ui-font.txt), re-read once a second.
+/// Custom UI font explicitly chosen in YRust Settings (%ProgramData%\YRust\ui-font.txt), re-read once a second.
 pub fn custom_ui_font() -> Option<String> {
     CUSTOM_FONT.get(|t| t.and_then(|s| parse_font_substitute(s).map(str::to_string)))
 }
@@ -1347,7 +1340,7 @@ fn windows_face() -> &'static str {
     face.get_or_insert_with(|| system_font_substitute().or_else(windows_message_face).unwrap_or("Segoe UI"))
 }
 
-/// Keep explicit WinRust and FontSubstitutes overrides. Use the Windows message font otherwise,
+/// Keep explicit YRust and FontSubstitutes overrides. Use the Windows message font otherwise,
 /// retaining the variable face on Windows 11 for the stock Segoe UI setting.
 pub fn sans_face() -> &'static str {
     if let Some(custom) = custom_ui_font() {
@@ -1358,7 +1351,7 @@ pub fn sans_face() -> &'static str {
     if face.eq_ignore_ascii_case("Segoe UI") && *VARIABLE.get_or_init(|| font_file("SegUIVar.ttf")) { "Segoe UI Variable Text" } else { face }
 }
 
-/// The macOS style's font: explicit WinRust Settings font when `font == 3` ("Other"), else Inter (the open-source
+/// The macOS style's font: explicit YRust Settings font when `font == 3` ("Other"), else Inter (the open-source
 /// face closest to Apple's San Francisco) when it is installed, else the Windows sans.
 pub fn mac_face() -> &'static str {
     if let Some(custom) = custom_ui_font() {
@@ -1592,10 +1585,10 @@ mod tests {
         c[6] = rgb(200, 100, 50);
         let t = Theme { name: "Ночь 🌙".into(), style: Style::Dock, colors: c, opacity: 70 };
         let code = t.share_code();
-        assert!(code.starts_with("WINRUST-LOOK-1:") && !code.contains(char::is_whitespace));
+        assert!(code.starts_with("YRUST-LOOK-1:") && !code.contains(char::is_whitespace));
         let back = Theme::from_share_code(&format!("```text\n{code}\n```\n")).unwrap();
         assert_eq!(back, t);
-        assert!(Theme::from_share_code("WINRUST-LOOK-1:not-base64!").is_none());
+        assert!(Theme::from_share_code("YRUST-LOOK-1:not-base64!").is_none());
         assert!(Theme::from_share_code("other").is_none());
         assert_eq!(b64url_encode(b"hello"), "aGVsbG8");
         assert_eq!(b64url_decode("aGVsbG8"), Some(b"hello".to_vec()));
@@ -1639,7 +1632,7 @@ mod tests {
 
     #[test]
     fn cached_flag_and_u8_round_trip_invalidate_and_propagate_errors() {
-        let dir = std::env::temp_dir().join(format!("winrust-style-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("yrust-style-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let flag = Flag::new("test-flag.txt");
         assert!(!flag.get_in(Some(&dir), || false));
@@ -1693,7 +1686,7 @@ mod tests {
 
     #[test]
     fn cached_and_custom_ui_font_sync_glass_and_leave_no_temp_files() {
-        let dir = std::env::temp_dir().join(format!("winrust-style-font-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("yrust-style-font-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let font_cache = Cached::new("ui-font.txt", None);
         let glass_cache = Cached::new("glass.txt", GLASS_DEFAULT);
@@ -1759,7 +1752,7 @@ mod tests {
             for bad in ["C:\\", "sub\\dir\\", "dir\\."] {
                 assert_eq!(write_atomic_bytes(Path::new(bad), b"x").unwrap_err().kind(), io::ErrorKind::InvalidInput, "bad={bad:?}");
             }
-            let dir = std::env::temp_dir().join(format!("winrust-atomic-nonutf8-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("yrust-atomic-nonutf8-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             let name = std::ffi::OsString::from_wide(&[b'a' as u16, 0xD800, b'.' as u16, b't' as u16, b'x' as u16, b't' as u16]);
             let target = dir.join(&name);

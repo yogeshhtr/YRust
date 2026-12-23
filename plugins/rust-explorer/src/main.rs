@@ -22,7 +22,7 @@
 //   drag-to-position / auto-arrange, items from the public desktop can't be renamed.
 #![windows_subsystem = "windows"]
 use std::{cell::RefCell, env, fs, os::windows::fs::MetadataExt, path::{Path, PathBuf}, ptr, sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed}};
-use winrust_common::{t, tf, THIS_PC, is_this_pc_address};
+use yrust_common::{t, tf, THIS_PC, is_this_pc_address};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::{ClientToScreen, GetStockObject, InvalidateRect, ScreenToClient}, System::LibraryLoader::GetModuleHandleW, UI::{Controls::*, HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::{GetCapture, GetFocus, GetKeyState, IsWindowEnabled, ReleaseCapture, SetCapture, SetFocus}, Shell::*, WindowsAndMessaging::*}};
 
 mod handlers;
@@ -35,6 +35,7 @@ mod shellwin; // registers the window as a shell window: "Show in folder" from o
 mod classic; // the desktop hands Explorer's own folder windows (explorer.exe /select) over to us (#342)
 mod menu; // the folder's own menu, painted in our colours
 mod preview; // the picture next to the pointer over pictures and videos
+mod quicklook; // Space: the selected file in a window of its own, without its program
 mod copy_conflicts;
 mod task_dialog;
 mod power; // the desktop's Alt+F4: shut down, restart, sleep, sign out
@@ -320,13 +321,13 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             if (wp & 0xffff) != WA_INACTIVE as usize { ui::nav_refresh_pins(); } else { ui::dismiss_tip(); }
         }
         // Explorer can run without topbar. Desktop labels have a separate Windows font.
-        let style_changed = m == winrust_common::style::msg()
+        let style_changed = m == yrust_common::style::msg()
             || (m == WM_SETTINGCHANGE && (wp == SPI_SETNONCLIENTMETRICS as usize || (desk() && wp == SPI_SETICONTITLELOGFONT as usize)));
         let windows_changed = (m == WM_THEMECHANGED || (m == WM_SETTINGCHANGE && wp == 0))
-            && winrust_common::style::refresh_windows_look();
+            && yrust_common::style::refresh_windows_look();
         if style_changed || windows_changed {
-            // the topbar switched the WinRust style or UI font: take it now (the desktop's list keeps its see-through colours)
-            if style_changed { winrust_common::style::reload(); }
+            // the topbar switched the YRust style or UI font: take it now (the desktop's list keeps its see-through colours)
+            if style_changed { yrust_common::style::reload(); }
             if desk() {
                 desk_alpha::clear_label_cache();
                 let list = ST.with_borrow(|st| st.list);
@@ -340,12 +341,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 InvalidateRect(h, ptr::null(), 1);
             } else {
                 ui::restyle(h);
-                winrust_common::icons::apply(h, 1);
+                yrust_common::icons::apply(h, 1);
             }
             return 0;
         }
-        if m == winrust_common::shortcuts::msg() {
-            winrust_common::shortcuts::reload();
+        if m == yrust_common::shortcuts::msg() {
+            yrust_common::shortcuts::reload();
             return 0;
         }
         match m {
@@ -382,7 +383,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 } else if wp == SPI_SETDESKWALLPAPER as usize {
                     follow_wallpaper(h);
                 } else if wp == SPI_SETWORKAREA as usize {
-                    winrust_common::style::reload();
+                    yrust_common::style::reload();
                     let list = ST.with_borrow(|st| st.list);
                     if !list.is_null() {
                         set_desktop_spacing(list);
@@ -454,7 +455,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 ui::clear_remote_tab_drag(h);
                 tab_insert(h, slot, dir, true);
                 if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); }
-                winrust_common::fg::force(h);
+                yrust_common::fg::force(h);
                 0
             }
             WM_TAB => {
@@ -464,7 +465,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                     load(h, dir);
                     if let Some(n) = name { select_row(&n); }
                     if IsIconic(h) != 0 { ShowWindow(h, SW_RESTORE); }
-                    winrust_common::fg::force(h); // a plain SetForegroundWindow is refused when the asking app is not in front (#272)
+                    yrust_common::fg::force(h); // a plain SetForegroundWindow is refused when the asking app is not in front (#272)
                 }
                 0
             }
@@ -639,12 +640,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 desk::context_menu(h, ST.with_borrow(|st| st.list), lp);
                 0
             }
-            winrust_common::touch::WM_GESTURENOTIFY if !desk() => {
-                winrust_common::touch::allow_vertical_pan(h);
+            yrust_common::touch::WM_GESTURENOTIFY if !desk() => {
+                yrust_common::touch::allow_vertical_pan(h);
                 DefWindowProcW(h, m, wp, lp)
             }
-            winrust_common::touch::WM_GESTURE if !desk() => {
-                if let Some(steps) = winrust_common::touch::vertical_pan_steps(h, lp, 24) {
+            yrust_common::touch::WM_GESTURE if !desk() => {
+                if let Some(steps) = yrust_common::touch::vertical_pan_steps(h, lp, 24) {
                     if steps != 0 {
                         let list = ST.with_borrow(|st| st.list);
                         if !list.is_null() {
@@ -770,8 +771,12 @@ unsafe fn toggle_fullscreen(h: HWND) { unsafe {
 }}
 
 fn main() {
+    // Windows' PDF and Office filters read a file for the quick look in a process of their own
+    if yrust_common::extract::serve_filter() {
+        return;
+    }
     if env::args().nth(1).as_deref() == Some("--settings") {
-        return winrust_common::settings::open_and_wait(&env::args().nth(2).unwrap_or_default());
+        return yrust_common::settings::open_and_wait(&env::args().nth(2).unwrap_or_default());
     }
     let bin = bin_wanted();
     if let Some(t) = namespace_target().filter(|t| !bin && !is_this_pc_address(t)) {
@@ -817,7 +822,7 @@ fn main() {
         let cls = w("RustExplorer");
         if desktop {
             // a Progman window of ours up before Explorer's kept a sign-in Explorer from becoming the shell (no Settings, no Win+I)
-            winrust_common::settings::wait_for_explorer(std::time::Duration::from_secs(45));
+            yrust_common::settings::wait_for_explorer(std::time::Duration::from_secs(45));
         }
         // desktop without a wallpaper file shows black, not window white
         // desktop: COLOR_BACKGROUND, the user's solid colour when there is no picture, never black (#108, #111)
@@ -841,9 +846,9 @@ fn main() {
             ptr::null_mut()
         } else {
             // where it was last closed, maximized again if it was (#71); a first start gets the default size
-            let p = winrust_common::place::centered(ui::sc(1000), ui::sc(660));
+            let p = yrust_common::place::centered(ui::sc(1000), ui::sc(660));
             let win = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, p.x, p.y, p.w, p.h, 0 as _, 0 as _, inst, ptr::null());
-            winrust_common::icons::apply(win, 1);
+            yrust_common::icons::apply(win, 1);
             match saved_place() {
                 // the same API that saved it: rcNormalPosition is in work-area coordinates, which CreateWindow does not use
                 Some((max, r)) => {
@@ -856,7 +861,7 @@ fn main() {
                 None => { ShowWindow(win, SW_SHOWNORMAL); }
             }
             // a folder opened from another app came up behind the window in front: Windows refused it the foreground (#272)
-            if IsIconic(win) == 0 && GetForegroundWindow() != win { winrust_common::fg::force(win); }
+            if IsIconic(win) == 0 && GetForegroundWindow() != win { yrust_common::fg::force(win); }
             win
         };
         let mut msg = std::mem::zeroed();
@@ -868,9 +873,9 @@ fn main() {
             if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN)
                 && !browser.is_null() && GetAncestor(msg.hwnd, GA_ROOT) == browser && IsWindowEnabled(browser) != 0
             {
-                let mods = winrust_common::shortcuts::current_mods();
+                let mods = yrust_common::shortcuts::current_mods();
                 if handlers::allow_close_tab_globally(msg.hwnd == list, mods)
-                    && winrust_common::shortcuts::get(winrust_common::shortcuts::Action::ExplorerCloseTab).matches(mods, msg.wParam as u32)
+                    && yrust_common::shortcuts::get(yrust_common::shortcuts::Action::ExplorerCloseTab).matches(mods, msg.wParam as u32)
                 {
                     if msg.lParam & (1 << 30) == 0 { tab_close(browser); }
                     continue;
@@ -880,9 +885,9 @@ fn main() {
             if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN)
                 && !browser.is_null() && GetAncestor(msg.hwnd, GA_ROOT) == browser
             {
-                let mods = winrust_common::shortcuts::current_mods();
+                let mods = yrust_common::shortcuts::current_mods();
                 let vk = msg.wParam as u32;
-                if winrust_common::shortcuts::get(winrust_common::shortcuts::Action::ExplorerFullscreen).matches(mods, vk)
+                if yrust_common::shortcuts::get(yrust_common::shortcuts::Action::ExplorerFullscreen).matches(mods, vk)
                     && handlers::allow_fullscreen_key(focus_is_text_input(browser), mods, vk)
                 {
                     if msg.lParam & (1 << 30) == 0 {
@@ -910,9 +915,9 @@ fn main() {
                 }
             }
             if msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN {
-                let mods = winrust_common::shortcuts::current_mods();
-                let is_undo = winrust_common::shortcuts::get(winrust_common::shortcuts::Action::ExplorerUndo).matches(mods, msg.wParam as u32);
-                let is_redo = winrust_common::shortcuts::get(winrust_common::shortcuts::Action::ExplorerRedo).matches(mods, msg.wParam as u32);
+                let mods = yrust_common::shortcuts::current_mods();
+                let is_undo = yrust_common::shortcuts::get(yrust_common::shortcuts::Action::ExplorerUndo).matches(mods, msg.wParam as u32);
+                let is_redo = yrust_common::shortcuts::get(yrust_common::shortcuts::Action::ExplorerRedo).matches(mods, msg.wParam as u32);
                 if is_undo || is_redo {
                     let root = GetAncestor(msg.hwnd, GA_ROOT);
                     let target = if !browser.is_null() { browser } else if desk() { FindWindowW(w("Progman").as_ptr(), w("rs-desktop").as_ptr()) } else { ptr::null_mut() };
@@ -930,24 +935,25 @@ fn main() {
             if !desk() && (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) && msg.wParam == 0x79 /* VK_F10 */
                 && msg.lParam & (1 << 30) == 0
             {
-                let mods = winrust_common::shortcuts::current_mods();
-                let shift_f10_free = !winrust_common::shortcuts::ALL.iter().any(|&a| {
-                    a.tool() == winrust_common::shortcuts::Tool::Explorer
-                        && winrust_common::shortcuts::get(a).matches(winrust_common::shortcuts::MOD_SHIFT, 0x79)
+                let mods = yrust_common::shortcuts::current_mods();
+                let shift_f10_free = !yrust_common::shortcuts::ALL.iter().any(|&a| {
+                    a.tool() == yrust_common::shortcuts::Tool::Explorer
+                        && yrust_common::shortcuts::get(a).matches(yrust_common::shortcuts::MOD_SHIFT, 0x79)
                 });
                 let root = GetAncestor(msg.hwnd, GA_ROOT);
-                if mods == winrust_common::shortcuts::MOD_SHIFT && shift_f10_free && (msg.hwnd == list || msg.hwnd == root) {
+                if mods == yrust_common::shortcuts::MOD_SHIFT && shift_f10_free && (msg.hwnd == list || msg.hwnd == root) {
                     keyboard_menu(root, list);
                     continue;
                 }
             }
             if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) && msg.hwnd == list {
-                let mods = winrust_common::shortcuts::current_mods();
+                let mods = yrust_common::shortcuts::current_mods();
+                quicklook::REPEAT.set(msg.lParam & (1 << 30) != 0);
                 if handlers::handle_list_key(GetAncestor(msg.hwnd, GA_ROOT), msg.wParam as u32, mods) {
                     continue;
                 }
                 if msg.message == WM_SYSKEYDOWN && !desk() && msg.wParam == 0x26 {
-                    use winrust_common::shortcuts::{ALL, get, Action, Tool, MOD_ALT};
+                    use yrust_common::shortcuts::{ALL, get, Action, Tool, MOD_ALT};
                     let alt_up_free = !ALL.iter().any(|&a| a.tool() == Tool::Explorer && get(a).matches(MOD_ALT, 0x26));
                     if !get(Action::ExplorerParent).is_none() && mods == MOD_ALT && alt_up_free {
                         PostMessageW(GetAncestor(msg.hwnd, GA_ROOT), WM_NAV, 4, 0);
@@ -956,7 +962,7 @@ fn main() {
                 }
             } else if msg.message == WM_SYSKEYDOWN && !desk() {
                 // Alt+Left / Right / Up / Enter / D arrive as WM_SYSKEYDOWN at the list, which never reports them: handle them here
-                use winrust_common::shortcuts::{ALL, current_mods, get, Action, Tool, MOD_ALT};
+                use yrust_common::shortcuts::{ALL, current_mods, get, Action, Tool, MOD_ALT};
                 let (vk, mods) = (msg.wParam as u32, current_mods());
                 let alt_d_free = !ALL.iter().any(|&a| a.tool() == Tool::Explorer && get(a).matches(MOD_ALT, 0x44));
                 let alt_up_free = !ALL.iter().any(|&a| a.tool() == Tool::Explorer && get(a).matches(MOD_ALT, 0x26));
@@ -1004,8 +1010,8 @@ mod tests {
             (PathBuf::from("D:\\Media"), Some("clip.mp4".into()))
         );
         assert_eq!(
-            parse(&["/e,/select,D:\\Projects\\WinRust\\"]),
-            (PathBuf::from("D:\\Projects"), Some("WinRust".into()))
+            parse(&["/e,/select,D:\\Projects\\YRust\\"]),
+            (PathBuf::from("D:\\Projects"), Some("YRust".into()))
         );
         assert_eq!(
             parse(&["--select=C:\\Program", "Files\\App\\app.exe"]),
@@ -1082,7 +1088,7 @@ mod tests {
 
     #[test]
     fn desktop_follows_the_bars_current_edge() {
-        use winrust_common::style::{Side, Style};
+        use yrust_common::style::{Side, Style};
         let top = super::RECT { left: 0, top: 0, right: 1920, bottom: 34 };
         let top_hidden = super::RECT { left: 0, top: -34, right: 1920, bottom: 0 };
         let bottom = super::RECT { left: 0, top: 1046, right: 1920, bottom: 1080 };
@@ -1214,10 +1220,10 @@ mod tests {
         assert_eq!(path_text(&[PathBuf::from(r"C:\Users\me\note.txt")]), r#""C:\Users\me\note.txt""#);
         assert_eq!(
             path_text(&[
-                PathBuf::from(r"C:\Program Files\WinRust\topbar.exe"),
+                PathBuf::from(r"C:\Program Files\YRust\topbar.exe"),
                 PathBuf::from(r"D:\日本語\doc 1.pdf"),
             ]),
-            "\"C:\\Program Files\\WinRust\\topbar.exe\"\r\n\"D:\\日本語\\doc 1.pdf\"",
+            "\"C:\\Program Files\\YRust\\topbar.exe\"\r\n\"D:\\日本語\\doc 1.pdf\"",
         );
     }
 
@@ -1377,7 +1383,7 @@ mod search_tests {
 mod folder_change_tests {
     #[test]
     fn a_new_file_moves_the_folders_time() {
-        let d = std::env::temp_dir().join(format!("winrust-changed-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("yrust-changed-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let before = super::changed_at(&d);
         std::thread::sleep(std::time::Duration::from_millis(50));

@@ -56,14 +56,14 @@ pub(super) unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> i32 {
     let n = GetClassNameW(h, cls.as_mut_ptr(), 32) as usize;
     let ours = String::from_utf16_lossy(&cls[..n]) == "topbar";
     let skipped = SKIP.with_borrow(|s| s.contains(&h));
-    if IsWindowVisible(h) != 0 && winrust_common::window_list::owner_allows(!GetWindow(h, GW_OWNER).is_null(), ex) && cloaked == 0 && !ours && winrust_common::window_list::listed(GetWindowTextLengthW(h) > 0, ex, GetWindowLongW(h, GWL_STYLE) as u32) && app_style(ex) && !skipped {
+    if IsWindowVisible(h) != 0 && yrust_common::window_list::owner_allows(!GetWindow(h, GW_OWNER).is_null(), ex) && cloaked == 0 && !ours && yrust_common::window_list::listed(GetWindowTextLengthW(h) > 0, ex, GetWindowLongW(h, GWL_STYLE) as u32) && app_style(ex) && !skipped {
         (*(lp as *mut Vec<HWND>)).push(h);
     }
     1
 }
 
-/// Shared with `winrust_common::desktop` (Win+D) so taskbar, Alt+Tab, and Show Desktop apply one rule.
-pub(super) use winrust_common::window_list::app_style;
+/// Shared with `yrust_common::desktop` (Win+D) so taskbar, Alt+Tab, and Show Desktop apply one rule.
+pub(super) use yrust_common::window_list::app_style;
 
 /// A hidden top-level window of `exe` that can stand for the app. `collect` only lists visible windows, so a pinned
 /// app hidden to the tray (or hidden by ShowWindow) looks "not running"; a click would launch a second instance,
@@ -80,7 +80,7 @@ pub(super) unsafe fn hidden_window_of(exe: &str) -> Option<HWND> {
         DwmGetWindowAttribute(h, 14, &mut cloaked as *mut _ as *mut _, 4);
         let skipped = SKIP.with_borrow(|s| s.contains(&h));
         if IsWindowVisible(h) == 0
-            && winrust_common::window_list::owner_allows(!GetWindow(h, GW_OWNER).is_null(), ex)
+            && yrust_common::window_list::owner_allows(!GetWindow(h, GW_OWNER).is_null(), ex)
             && cloaked == 0
             && !skipped
             && app_style(ex)
@@ -933,7 +933,7 @@ mod tests {
     #[test]
     fn shell_and_file_manager_roots_skip_descendant_sweep() {
         assert!(!may_sweep_descendants(r"c:\windows\explorer.exe", false));
-        assert!(!may_sweep_descendants(r"c:\program files\winrust\rust-explorer.exe", false));
+        assert!(!may_sweep_descendants(r"c:\program files\yrust\rust-explorer.exe", false));
         assert!(!may_sweep_descendants(r"c:\custom\shell.exe", true));
         assert!(may_sweep_descendants(r"c:\program files\google\chrome\application\chrome.exe", false));
         assert!(may_sweep_descendants(r"c:\windows\system32\notepad.exe", false));

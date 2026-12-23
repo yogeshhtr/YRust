@@ -1,6 +1,6 @@
 //! The right-click menu (#300): the COM extensions programs add to it, each of which Windows skips when its CLSID is listed
 //! under "Shell Extensions\Blocked". Only the HKCU list is written, so turning a row back on undoes it completely.
-//! Our entries carry the data "WinRust": uninstalling rust-settings removes exactly those (src/install/tools.rs).
+//! Our entries carry the data "YRust": uninstalling rust-settings removes exactly those (src/install/tools.rs).
 // shortcut: only COM handlers (7-Zip, antivirus, cloud drives...), not the plain "shell\verb" entries; add them if asked.
 
 use crate::sys::{self, wide};
@@ -50,7 +50,7 @@ pub fn set(clsid: &str, on: bool) {
         if on {
             RegDeleteKeyValueW(HKEY_CURRENT_USER, wide(BLOCKED).as_ptr(), wide(clsid).as_ptr());
         } else {
-            let data = wide("WinRust");
+            let data = wide("YRust");
             let rc = RegSetKeyValueW(HKEY_CURRENT_USER, wide(BLOCKED).as_ptr(), wide(clsid).as_ptr(), REG_SZ, data.as_ptr() as _, (data.len() * 2) as u32);
             debug_assert_eq!(rc, ERROR_SUCCESS);
         }

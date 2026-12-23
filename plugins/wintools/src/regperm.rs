@@ -3,7 +3,7 @@ use crate::gui::*;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Security::{Authorization::*, *};
 use windows_sys::Win32::System::Registry::{KEY_ALL_ACCESS, KEY_READ};
-use winrust_common::{t, tf};
+use yrust_common::{t, tf};
 
 /// The path as the security functions spell it.
 fn object(path: &str) -> Vec<u16> {

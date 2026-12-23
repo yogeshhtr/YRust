@@ -9,7 +9,7 @@ pub(crate) unsafe fn dismiss() {
 }
 
 pub(crate) unsafe fn show(bar: HWND, saved: bool) {
-    let name = crate::wide("WinRustShotHint");
+    let name = crate::wide("YRustShotHint");
     let hi = GetModuleHandleW(null());
     let mut hw = HINT.get();
     if hw.is_null() {

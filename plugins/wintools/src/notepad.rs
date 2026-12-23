@@ -16,7 +16,7 @@ use windows_sys::Win32::{
     System::LibraryLoader::LoadLibraryW,
     UI::{Controls::Dialogs::*, Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP}},
 };
-use winrust_common::{style::pal, t, tf};
+use yrust_common::{style::pal, t, tf};
 
 const MAX: u64 = 50 << 20;
 
@@ -997,7 +997,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_COMMAND => command(wp & 0xffff),
         WM_COPYDATA => return open_request(h, lp),
-        WM_SHOW_ME => winrust_common::fg::force_restore(h),
+        WM_SHOW_ME => yrust_common::fg::force_restore(h),
         WM_DROPFILES => {
             let mut b = vec![0u16; 32768];
             let drop = wp as HDROP;
