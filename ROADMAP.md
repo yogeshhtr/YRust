@@ -1,4 +1,6 @@
-# WinRust: Roadmap
+# Roadmap
+
+Everything below is the history and plan of WinRust, from before YRust was forked. What YRust changed is in [README.md](README.md).
 
 Each item says how far it was checked: **tests** (unit tests), **built** (compiles, never run), **ran** (run by hand on a live system), **e2e** (full install/uninstall on a live system).
 

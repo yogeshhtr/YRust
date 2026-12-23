@@ -1,5 +1,7 @@
 # Code signing policy
 
+This is the policy of WinRust, which YRust is a fork of. YRust builds are not signed.
+
 **Status:** WinRust releases are **not code-signed yet**, so Windows SmartScreen may warn about them. We intend to apply to the SignPath Foundation. If accepted, this applies to signed releases:
 
 > Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)

@@ -4,9 +4,8 @@ Security fixes are provided for the latest published release of YRust.
 Older releases are unsupported; please update to the latest release before reporting an issue.
 ## Reporting a vulnerability
 Please report security vulnerabilities privately using GitHub's **Report a vulnerability** feature:
-https://github.com/HuhDept/WinRust/security/advisories/new
-Do not report undisclosed vulnerabilities in public Issues, Discussions, pull requests, or Discord.
-If that page is unavailable, message Lemxy privately on Discord: https://discord.gg/5H4r7kBsxP
+https://github.com/yogeshhtr/YRust/security/advisories/new
+Do not report undisclosed vulnerabilities in public Issues, Discussions, or pull requests.
 Please include, when possible:
 - The affected YRust version or commit and Windows version.
 - The security impact and conditions required to reproduce it.
