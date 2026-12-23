@@ -66,7 +66,7 @@ Save any existing Windows values before changing them so they can be restored wh
 
 ## Translations
 
-User-facing translations use the `t!` and `tf!` macros in `common/`. A new language needs to be added to the language definitions and supplied for every text; languages without a translation fall back to English.
+YRust is shown in English only. New texts go through the `t!` and `tf!` macros in `common/` with Russian, which the unit tests read, and English.
 
 ## Pull requests
 
