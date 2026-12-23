@@ -89,7 +89,7 @@ fn plugin_files(plugin: &str) -> Vec<(&'static str, PathBuf)> {
 
 fn embedded_hashes() -> &'static std::collections::HashMap<&'static str, String> {
     static CACHE: std::sync::OnceLock<std::collections::HashMap<&'static str, String>> = std::sync::OnceLock::new();
-    CACHE.get_or_init(|| PAYLOAD.iter().map(|(n, bytes)| (*n, sha256_hex(bytes))).collect())
+    CACHE.get_or_init(|| PAYLOAD.iter().map(|(n, sha, ..)| (*n, sha.to_string())).collect())
 }
 
 /// Per-refresh staleness checker: reads `version.txt` and `disk_payload()` once, caches embedded payload digests
@@ -179,7 +179,7 @@ impl ReleaseTransport for CurlTransport {
 
 /// Leftovers of earlier swaps whose program has exited since.
 fn sweep() {
-    let names = PAYLOAD.iter().map(|(n, _)| *n).chain(["WinRust.exe"]);
+    let names = PAYLOAD.iter().map(|(n, ..)| *n).chain(["WinRust.exe"]);
     let dirs: Vec<PathBuf> = names.flat_map(targets).filter_map(|t| t.parent().map(Path::to_path_buf)).collect();
     for d in dirs {
         for e in fs::read_dir(&d).into_iter().flatten().flatten() {
@@ -322,12 +322,12 @@ fn from_self(work: &Path) -> Result<String, String> {
         return Ok(String::new());
     }
     let (mut done, mut errs) = (vec![], vec![]);
-    for (name, bytes) in PAYLOAD.iter() {
-        let sha = sha256_hex(bytes);
+    for packed in PAYLOAD.iter() {
+        let (name, sha, ..) = packed;
         let mut stale = vec![];
         let mut read_err = false;
         for t in targets(name) {
-            match needs_update(name, &t, &sha) {
+            match needs_update(name, &t, sha) {
                 Ok(true) => stale.push(t),
                 Ok(false) => {}
                 Err(e) => {
@@ -340,7 +340,7 @@ fn from_self(work: &Path) -> Result<String, String> {
             continue;
         }
         let tmp = work.join(name);
-        match fs::write(&tmp, bytes).map_err(|e| format!("{name}: {e}")).and_then(|_| apply_targets(&tmp, &stale, &put)) {
+        match unpacked(packed).and_then(|bytes| fs::write(&tmp, bytes)).map_err(|e| format!("{name}: {e}")).and_then(|_| apply_targets(&tmp, &stale, &put)) {
             Ok(()) => done.push(*name),
             Err(e) => errs.push(e),
         }

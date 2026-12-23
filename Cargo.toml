@@ -48,11 +48,14 @@ path = "src/install/explorer/folder_backup.rs"
 winrust-common = { path = "common" }
 ed25519-dalek = "2.1.1" # signed update manifests (src/update)
 sha2 = "0.10.8"
+miniz_oxide = "0.9" # the embedded exes are deflated (build.rs, src/install/mod.rs)
 windows = { version = "0.62", features = ["Data_Xml_Dom", "UI_Notifications", "Win32_Foundation", "Win32_Networking_NetworkListManager", "Win32_System_Com", "Win32_System_Ole", "Win32_System_TaskScheduler", "Win32_System_Variant", "Win32_System_WinRT"] } # src/task.rs + src/update + src/notify_ui: scheduled tasks, connectivity check, native Windows toast without PowerShell
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Graphics_GdiPlus", "Win32_Security", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Services", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
 embed-resource = "3"
+miniz_oxide = "0.9"
+sha2 = "0.10.8"
 
 # One workspace: one Cargo.lock, one target\ (every exe lands in target\release), shared dependencies are built once.
 [workspace]
@@ -86,6 +89,16 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# build.rs packs ~35 MB of exes with these; without optimization that takes minutes (dev: clippy and tests run it too)
+[profile.release.package."miniz_oxide@0.9"]
+opt-level = 3
+[profile.release.package.sha2]
+opt-level = 3
+[profile.dev.package."miniz_oxide@0.9"]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
 
 [profile.release.package.rs-du]
 opt-level = 3 # MFT parsing: speed over size, as before the workspace

@@ -83,6 +83,17 @@ pub(crate) fn reg_str(key: &str, name: &str) -> Option<String> {
     i18n::reg::value(&out("reg", &["query", key, "/v", name]).ok()?).map(|(_, d)| d.to_string())
 }
 
+/// An embedded exe: its name, the SHA-256 and the length of the original, and its deflated bytes.
+pub(crate) type Packed = (&'static str, &'static str, usize, &'static [u8]);
+
+/// The original exe.
+pub(crate) fn unpacked((name, _, len, packed): &Packed) -> std::io::Result<Vec<u8>> {
+    miniz_oxide::inflate::decompress_to_vec_with_limit(packed, len + 1)
+        .ok()
+        .filter(|b| b.len() == *len)
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{name}: damaged installer")))
+}
+
 include!(concat!(env!("OUT_DIR"), "/payload.rs")); // PAYLOAD: the exes listed in payload.txt, embedded by build.rs
 
 /// Update without rebuilding the launcher: from a cargo `target\release` build an exe in the repository's `payload\`
@@ -102,13 +113,13 @@ pub(crate) fn with_payload<T>(need: &[&str], f: impl FnOnce(&Path) -> Result<T, 
     fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
     let disk = disk_payload();
     let unpack = |n: &&str| -> Result<(), String> {
-        let bytes = PAYLOAD.iter().find(|(m, _)| m == n).ok_or(tf!("нет {n} в сборке", "{n} is missing from the build", ja: "{n} がビルドに含まれていません", pt: "{n} não está na compilação", zh: "构建中缺少 {n}", es: "falta {n} en la compilación", de: "{n} fehlt im Build", fr: "{n} est absent de la compilation", tr: "Derlemede {n} eksik", tw: "組建中缺少 {n}", uk: "{n} відсутній у збірці"))?.1;
+        let packed = PAYLOAD.iter().find(|(m, ..)| m == n).ok_or(tf!("нет {n} в сборке", "{n} is missing from the build", ja: "{n} がビルドに含まれていません", pt: "{n} não está na compilação", zh: "构建中缺少 {n}", es: "falta {n} en la compilación", de: "{n} fehlt im Build", fr: "{n} est absent de la compilation", tr: "Derlemede {n} eksik", tw: "組建中缺少 {n}", uk: "{n} відсутній у збірці"))?.1;
         match disk.as_ref().map(|p| p.join(n)).filter(|p| p.is_file()) {
             Some(src) => {
                 log(&tf!("{n}: из {}", "{n}: from {}", ja: "{n}: {} から", pt: "{n}: de {}", zh: "{n}：来自 {}", es: "{n}: desde {}", de: "{n}: aus {}", fr: "{n} : depuis {}", tr: "{n}: buradan {}", tw: "{n}：來自 {}", uk: "{n}: з {}", src.display()));
                 fs::copy(src, d.join(n)).map(|_| ())
             }
-            None => fs::write(d.join(n), bytes),
+            None => unpacked(packed).and_then(|bytes| fs::write(d.join(n), bytes)),
         }
         .map_err(|e| tf!("распаковка {n}: {e}", "unpacking {n}: {e}", ja: "{n} を展開中: {e}", pt: "descompactando {n}: {e}", zh: "正在解压 {n}：{e}", es: "desempaquetando {n}: {e}", de: "{n} wird entpackt: {e}", fr: "décompression de {n} : {e}", tr: "çıkarılıyor {n}: {e}", tw: "正在解壓縮 {n}：{e}", uk: "розпакування {n}: {e}"))
     };
