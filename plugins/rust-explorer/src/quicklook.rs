@@ -106,7 +106,7 @@ thread_local! {
     static EDIT: Cell<isize> = const { Cell::new(0) };
     static BRUSH: Cell<isize> = const { Cell::new(0) };
     static FONTS: Cell<(isize, isize)> = const { Cell::new((0, 0)) }; // code, text
-    static PATH: RefCell<PathBuf> = RefCell::new(PathBuf::new());
+    static PATH: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     static SHOWN: RefCell<Option<Shown>> = const { RefCell::new(None) }; // a picture or a note; text lives in the edit control
     /// The key press being handled is an auto-repeat (set by the message loop): a held Space must not flicker the window.
     pub(super) static REPEAT: Cell<bool> = const { Cell::new(false) };
@@ -165,7 +165,7 @@ unsafe fn ask(path: PathBuf) {
     GetClientRect(h, &mut r);
     let px = r.right.max(r.bottom).clamp(256, PIC_MAX);
     let n = ASKED.fetch_add(1, Relaxed).wrapping_add(1);
-    PATH.replace(path.clone());
+    PATH.replace(Some(path.clone()));
     let to = h as usize; // HWND is not Send
     std::thread::spawn(move || {
         let shown = read(&path, px);
@@ -245,7 +245,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
         WM_TIMER if wp == FOLLOW => {
             KillTimer(h, FOLLOW);
             let next = super::listing::selected().2.into_iter().next();
-            if let Some(p) = next.filter(|p| PATH.with_borrow(|now| now != p) && p.exists()) {
+            if let Some(p) = next.filter(|p| PATH.with_borrow(|now| now.as_ref() != Some(p)) && p.exists()) {
                 ask(p);
             }
             return 0;

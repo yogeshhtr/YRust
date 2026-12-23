@@ -71,6 +71,6 @@ The taskbar replacement. `main.rs` holds types, shared state, the window procedu
 | `tray.rs` | the tray host and its icons |
 | `tray_icon.rs` | The rule for a tray icon update (NIF_ICON), kept free of Windows types so it can be tested on any host. |
 | `widgets.rs` | the built-in processor, memory, graphics and network widgets (#205) |
-| `tools.rs` | always on top, paste as plain text, keep awake |
+| `tools.rs` | always on top, paste as plain text, keep awake, scratchpad, next window of the same program, Win + drag, low-memory warning |
 | `wmi.rs` | WMI over COM: what used to be a PowerShell `Get-CimInstance` (~0.5 s and a new process per call). / Connects t |
 | `workarea.rs` | The strip the bar reserves on a monitor: pure geometry, kept apart from the Win32 code so it also compiles and |
