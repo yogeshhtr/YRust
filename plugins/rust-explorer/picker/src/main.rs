@@ -218,6 +218,8 @@ fn main() {
         if let Some(token)=args.next().and_then(|s|s.parse().ok()).filter(|&t|t!=0) { recover(token); }
         return;
     }
+    // started at sign-in by the entry of an older version, in an account the update did not reach
+    if command.is_none() && yrust_picker::forget_old_switch() { return; }
     unsafe {
         // A second invocation with --stop signals this desktop companion. No
         // changes to application registrations, DLL loading or shell settings.

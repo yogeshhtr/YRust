@@ -225,9 +225,11 @@ pub(crate) fn st_install() -> Result<(), String> {
     if player.is_file() {
         let _ = yrust_common::launch::executable_args(&player, &[]);
     }
+    // up to build 18 the file window's entry had another name: dropping it gives everybody the Windows window again
+    let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "YRustFilePicker", "/f"]);
     // likewise the file window for other apps' uploads, only while its switch in Settings is on
     let picker = st_dir().join("yrust-picker.exe");
-    if picker.is_file() && reg_str(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "YRustFilePicker").is_some() {
+    if picker.is_file() && reg_str(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "YRustFileWindow").is_some() {
         let _ = yrust_common::launch::executable_args(&picker, &[]);
     }
     // replacing the exe ended the night-light helper (same exe), and the filter then went away for good at the next game or
@@ -243,6 +245,7 @@ pub(crate) fn st_uninstall() -> Result<(), String> {
     i18n::proc::kill_exe(&st_dir().join("rs-wallpaper.exe"));
     i18n::proc::kill_exe(&st_dir().join("yrust-picker.exe"));
     let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "YRustFilePicker", "/f"]);
+    let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "YRustFileWindow", "/f"]);
     let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "YRustWallpaper", "/f"]);
     tool_remove("rust-settings.exe", &st_dir(), Some("YRust Settings")); // also ends the night-light helper (same exe)
     // what the night-light switch left for the user: its autostart value and its setting

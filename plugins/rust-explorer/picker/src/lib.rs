@@ -404,9 +404,20 @@ unsafe fn run(h: HWND,v: &View,folder: PathBuf, filters:&[(&str,&str)], host:HWN
     Choice::Windows
 }
 
-/// The switch on Settings' Default apps page (off at first). Off: our own programs use the Windows dialog too.
-fn switched_on() -> bool {
-    yrust_common::reg::get_text(&format!(r"HKCU\{}", yrust_common::startup::RUN_KEY), "YRustFilePicker").is_some()
+/// The sign-in entry of the companion: there while the switch on Settings' Default apps page is on (off at first).
+pub const RUN_NAME: &str = "YRustFileWindow";
+/// Its name up to build 18. The window was then on for people who did not want it, so this one no longer counts.
+const OLD_RUN_NAME: &str = "YRustFilePicker";
+
+/// Off: our own programs use the Windows dialog too.
+pub fn switched_on() -> bool {
+    yrust_common::reg::get_text(&format!(r"HKCU\{}", yrust_common::startup::RUN_KEY), RUN_NAME).is_some()
+}
+
+/// Removes this account's entry of the old name. True: there was one, and the switch is off now.
+pub fn forget_old_switch() -> bool {
+    let key = format!(r"HKCU\{}", yrust_common::startup::RUN_KEY);
+    yrust_common::reg::get_text(&key, OLD_RUN_NAME).is_some() && yrust_common::reg::delete_value(&key, OLD_RUN_NAME) && !switched_on()
 }
 
 /// Our window when its switch is on, else `fallback`, the Windows dialog.

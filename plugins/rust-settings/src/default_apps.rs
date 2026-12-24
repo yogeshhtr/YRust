@@ -79,7 +79,7 @@ fn picker_exe() -> Option<std::path::PathBuf> {
     std::env::current_exe().ok().map(|p| p.with_file_name("yrust-picker.exe")).filter(|p| p.is_file())
 }
 
-const PICKER_RUN: &str = "YRustFilePicker"; // src/install/tools.rs removes it with Settings
+const PICKER_RUN: &str = yrust_picker::RUN_NAME; // src/install/tools.rs removes it with Settings
 
 /// None: not installed, the switch is drawn disabled.
 fn picker_on() -> Option<bool> {
@@ -89,6 +89,7 @@ fn picker_on() -> Option<bool> {
 /// Starts it now and at every sign-in, or ends it.
 pub(super) fn toggle_picker() {
     let (Some(exe), Some(on)) = (picker_exe(), picker_on()) else { return };
+    yrust_picker::forget_old_switch(); // else the program would take this start for the old entry's
     let run = if on { String::new() } else { format!("\"{}\"", exe.display()) };
     if sys::set_hkcu_string(yrust_common::startup::RUN_KEY, PICKER_RUN, &run) {
         yrust_common::launch::executable_args(&exe, if on { &["--stop"] } else { &[] });
