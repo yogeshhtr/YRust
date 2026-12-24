@@ -218,14 +218,18 @@ fn records(b: &[u8], mut f: impl FnMut(u64, u64, u32, String)) {
     while off + 60 <= b.len() {
         let r = &b[off..];
         let len = u32::from_le_bytes(r[0..4].try_into().unwrap()) as usize;
-        if len == 0 || u16::from_le_bytes(r[4..6].try_into().unwrap()) != 2 {
-            break; // only V2 (NTFS)
+        if len < 60 || len > r.len() || u16::from_le_bytes(r[4..6].try_into().unwrap()) != 2 {
+            break; // only valid V2 (NTFS) records within buffer bounds
         }
         let frn = u64::from_le_bytes(r[8..16].try_into().unwrap());
         let parent = u64::from_le_bytes(r[16..24].try_into().unwrap());
         let reason = u32::from_le_bytes(r[40..44].try_into().unwrap());
         let nlen = u16::from_le_bytes(r[56..58].try_into().unwrap()) as usize;
         let noff = u16::from_le_bytes(r[58..60].try_into().unwrap()) as usize;
+        if noff.saturating_add(nlen) > len {
+            off += len;
+            continue;
+        }
         let name: Vec<u16> = r[noff..noff + nlen].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         f(frn, parent, reason, String::from_utf16_lossy(&name));
         off += len;
@@ -294,7 +298,7 @@ struct Shared {
     idx: Index,
     jid: u64,
     usn: i64,
-    dirty: bool, // changed since the last snapshot
+    pub(crate) saved: Option<i64>, // the journal position of the last snapshot; None: none that fits, write one
 }
 
 /// Applies journal changes to the shared index. Returns only when the journal can no longer be followed.
@@ -331,7 +335,6 @@ fn tail(drive: char, sh: &Mutex<Shared>) {
                     g.idx.insert(frn, parent, &name);
                 }
             });
-            g.dirty = true;
         }
         g.usn = usn;
     }
@@ -358,7 +361,7 @@ fn maintain(drive: char, sh: Arc<Mutex<Shared>>) {
                 r
             }) {
                 Ok((idx, j)) => {
-                    *sh.lock().unwrap() = Shared { idx, jid: j.UsnJournalID, usn: j.NextUsn, dirty: true };
+                    *sh.lock().unwrap() = Shared { idx, jid: j.UsnJournalID, usn: j.NextUsn, saved: None };
                     eprintln!("{}", yrust_common::t!("index rebuilt", "index rebuilt", tw: "已重建索引", uk: "індекс перебудовано"));
                     break;
                 }
@@ -384,21 +387,21 @@ fn load_saved(drive: char, j: &USN_JOURNAL_DATA_V0) -> Option<(Index, i64)> {
     (jid == j.UsnJournalID && usn >= j.FirstUsn && usn <= j.NextUsn).then_some((idx, usn))
 }
 
-/// Only the periodic writer calls this. Consume the dirty flag while the journal position and
-/// names are consistent. A newer journal event sets it again, even if the older save succeeds.
+/// Only the periodic writer calls this. The position is noted while it and the names are consistent, so journal events
+/// that come during the write count towards the next snapshot. A failed write leaves `saved` at None: tried again.
 fn save_with(sh: &Mutex<Shared>, persist: impl FnOnce(&[u8]) -> io::Result<()>) -> io::Result<()> {
     let mut bytes = Vec::new();
     {
         let mut g = sh.lock().unwrap();
-        if !g.dirty {
+        if g.saved.is_some_and(|at| g.usn - at < SAVE_STEP) {
             return Ok(());
         }
-        // Reserve exactly one snapshot, transiently. A failed allocation leaves the index dirty.
+        // Reserve exactly one snapshot, transiently. A failed allocation leaves `saved` as it was.
         bytes.try_reserve_exact(48 + 12 * g.idx.ents.len() + g.idx.arena.len()).map_err(io::Error::other)?;
         g.idx.write_to(&mut bytes, g.jid, g.usn)?;
-        g.dirty = false;
+        g.saved = Some(g.usn);
     }
-    persist(&bytes).inspect_err(|_| sh.lock().unwrap().dirty = true)
+    persist(&bytes).inspect_err(|_| sh.lock().unwrap().saved = None)
 }
 
 /// Queries and journal updates can run while the filesystem writes and renames the snapshot.
@@ -415,7 +418,11 @@ fn save(drive: char, sh: &Mutex<Shared>) {
     }
 }
 
-const SAVE_EVERY: Duration = Duration::from_secs(600);
+pub(crate) const SAVE_EVERY: Duration = Duration::from_secs(600); // how often the writer looks whether a snapshot is due
+/// How far the journal (its positions are bytes) runs on before the whole index, some 80 MB, is written again: a start
+/// replays that much in a moment. Half of Windows' default journal of 32 MB: further back, the snapshot's position could
+/// already be overwritten, and the start would have to scan the drive.
+pub(crate) const SAVE_STEP: i64 = 16 << 20;
 
 fn full_path(idx: &Index, drive: char, mut rec: u32) -> String {
     let mut parts = Vec::new();
@@ -596,7 +603,7 @@ fn serve(drive: char, allow: Option<String>) -> Result<(), String> {
     };
     unsafe { CloseHandle(h) };
     eprintln!("{how} {} entries in {:?}, serving {}", idx.len(), t.elapsed(), pipe_name(drive));
-    let idx = Arc::new(Mutex::new(Shared { idx, jid: j.UsnJournalID, usn, dirty: how == "scanned" }));
+    let idx = Arc::new(Mutex::new(Shared { idx, jid: j.UsnJournalID, usn, saved: (how == "loaded").then_some(usn) }));
 
     let sh = idx.clone();
     thread::spawn(move || maintain(drive, sh));
@@ -665,7 +672,10 @@ fn bench(drive: char, args: &[String]) -> Result<(), String> {
     if terms.is_empty() {
         return Err(yrust_common::t!("usage: rs --bench <term>", "usage: rs --bench <term>", tw: "用法：rs --bench <關鍵字>", uk: "використання: rs --bench <term>").into());
     }
-    let idx = scan(open_volume(drive)?)?;
+    let h = open_volume(drive)?;
+    let idx = scan(h);
+    unsafe { CloseHandle(h) };
+    let idx = idx?;
     for _ in 0..5 {
         let t = Instant::now();
         let (_, total) = query(&idx, drive, &terms, &[]);
@@ -852,7 +862,13 @@ fn main() {
     // No service anywhere: scan the volume(s) ourselves (needs an admin shell).
     for d in explicit.map_or_else(fixed_ntfs_drives, |d| vec![d]).into_iter().filter(|&d| !rules.iter().any(|r| r.hides_drive(d))) {
         let t = Instant::now();
-        let idx = open_volume(d).and_then(scan).unwrap_or_else(|e| {
+        let idx = open_volume(d)
+            .and_then(|h| {
+                let r = scan(h);
+                unsafe { CloseHandle(h) };
+                r
+            })
+            .unwrap_or_else(|e| {
             eprintln!("{e}");
             std::process::exit(1);
         });
@@ -892,23 +908,23 @@ mod tests {
 
     #[test]
     fn saving_does_not_hold_index_lock_or_lose_journal_changes() {
-        let sh = Mutex::new(Shared { idx: sample(), jid: 42, usn: 100, dirty: true });
+        let sh = Mutex::new(Shared { idx: sample(), jid: 42, usn: 100, saved: None });
         save_with(&sh, |bytes| {
             let (_, jid, usn) = Index::read_from(bytes).unwrap();
             assert_eq!((jid, usn), (42, 100));
             let mut g = sh.try_lock().expect("queries must run during disk I/O");
-            g.usn += 1;
-            g.dirty = true;
+            g.usn += SAVE_STEP;
             Ok(())
         }).unwrap();
-        assert!(sh.lock().unwrap().dirty);
+        assert_eq!(sh.lock().unwrap().saved, Some(100));
         assert!(save_with(&sh, |_| Err(io::Error::other("disk full"))).is_err());
-        assert!(sh.lock().unwrap().dirty);
+        assert_eq!(sh.lock().unwrap().saved, None);
         save_with(&sh, |bytes| {
-            assert_eq!(Index::read_from(bytes).unwrap().2, 101);
+            assert_eq!(Index::read_from(bytes).unwrap().2, 100 + SAVE_STEP);
             Ok(())
         }).unwrap();
-        save_with(&sh, |_| panic!("clean index was written twice")).unwrap();
+        sh.lock().unwrap().usn += SAVE_STEP - 1;
+        save_with(&sh, |_| panic!("written again before the journal moved far enough")).unwrap();
     }
 
     #[test]

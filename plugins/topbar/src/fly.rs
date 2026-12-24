@@ -144,6 +144,8 @@ const GRID_COLS: usize = 6;
 const GRID_H: i32 = 82;
 
 thread_local! {
+    pub(super) static READING: Cell<Option<u32>> = const { Cell::new(None) };
+    pub(super) static NOTE_SCROLL: Cell<i32> = const { Cell::new(0) };
     // real px a panel next to a bar of another monitor can take (`move_to_bar`); 0 = next to the main bar (`pop_room`)
     pub(super) static BAR_ROOM: Cell<i32> = const { Cell::new(0) };
     static FLY: Cell<Option<Kind>> = const { Cell::new(None) };
@@ -541,9 +543,8 @@ fn rects(k: Kind) -> Vec<(RECT, Act)> {
             v.extend((0..crate::rem::on_day(pick_day()).len().min(REM_ROWS)).map(|i| (rem_del(w, i as i32), Act::RemDel(i))));
             if let Some(list) = crate::notif::LIST.lock().unwrap().as_ref().filter(|l| !l.is_empty()) {
                 v.push((r(w - 110, NOTE_Y + 6, w - 16, NOTE_Y + 34), Act::NoteClear));
-                v.extend(list.iter().take(crate::notif::ROWS).enumerate().flat_map(|(i, n)| {
-                    let top = NOTE_Y + 40 + 56 * i as i32;
-                    [(r(14, top, w - 14, top + 50), Act::NoteOpen(n.id)), (note_x(w, i as i32), Act::Note(n.id))]
+                v.extend(note_cards(list, w).flat_map(|(n, rect, x)| {
+                    [(rect, Act::NoteOpen(n.id)), (x, Act::Note(n.id))]
                 }));
             }
             v
@@ -1264,7 +1265,10 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
                 crate::quick::take_radio_denied();
                 crate::quick::refresh();
             }
-            Kind::Cal => crate::notif::refresh(),
+            Kind::Cal => {
+                READING.set(None);
+                crate::notif::refresh();
+            }
             Kind::Start => {
                 pinned_load(); // the search card (rs-launcher) can add to this list from another process
                 close_pin_group(null_mut(), false);
@@ -1438,7 +1442,7 @@ fn enter_target(hw: HWND) -> Act {
 }
 
 /// Resolve the live pointer against Start, not the last WM_MOUSEMOVE (the window may not have received one).
-unsafe fn pointer_target(hw: HWND) -> (bool, Option<Act>) {
+pub(super) unsafe fn pointer_target(hw: HWND) -> (bool, Option<Act>) {
     let mut pt: POINT = zeroed();
     if GetCursorPos(&mut pt) == 0 || WindowFromPoint(pt) != hw {
         return (false, None);
@@ -1592,10 +1596,7 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                     quick_changed();
                 }
             }
-            8 => {
-                close();
-                let _ = std::process::Command::new("DisplaySwitch.exe").spawn(); // Win+P's own panel; it needs no Explorer
-            }
+            8 => project(),
             9 => {
                 if !crate::quick::toggle_vpn() {
                     NOTE.set(t!("VPN не настроен, открываю параметры", "No VPN set up, opening Settings", ja: "VPN が設定されていません。設定を開きます", pt: "Nenhuma VPN configurada, abrindo Configurações", zh: "未设置 VPN，正在打开设置", es: "No hay ninguna VPN configurada, abriendo Configuración", de: "Kein VPN eingerichtet, Einstellungen werden geöffnet", fr: "Aucun VPN configuré, ouverture des Paramètres", tr: "VPN ayarlanmamış, Ayarlar açılıyor", tw: "未設定 VPN，正在開啟設定", uk: "VPN не налаштовано, відкриваю параметри").into());
@@ -1678,7 +1679,17 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             CAL.set((y, m));
         }
         Act::Note(id) => crate::notif::dismiss(id),
-        Act::NoteOpen(id) => crate::notif::open(id),
+        Act::NoteOpen(id) => {
+            if READING.get() == Some(id) {
+                READING.set(None);
+            } else if crate::notif::activate(id) {
+                crate::notif::dismiss(id);
+                close();
+            } else {
+                NOTE_SCROLL.set(0);
+                READING.set(Some(id));
+            }
+        }
         Act::NoteClear => crate::notif::clear(),
         Act::CalToday => {
             let t = display_now();
@@ -2202,7 +2213,11 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
         }
         WM_MOUSEWHEEL => {
-            if k == Kind::Start {
+            if k == Kind::Cal && READING.get().is_some() {
+                let delta = (wp >> 16) as i16 as i32;
+                NOTE_SCROLL.set((NOTE_SCROLL.get() - sc(36) * delta / 120).max(0));
+                InvalidateRect(hw, null(), 0);
+            } else if k == Kind::Start {
                 let up = (wp >> 16) as i16 > 0;
                 if crate::mac() {
                     let st = if grid() { GRID_COLS } else { 2 };
@@ -2885,4 +2900,10 @@ mod disconnect_tests {
         assert_eq!(disconnect_target(&nets, 1).map(|g| g.data1), Some(0x2222_2222));
         assert_eq!(disconnect_target(&nets, 2).map(|g| g.data1), None);
     }
+}
+
+/// Shared by the projection tile and Win+P.
+pub(super) unsafe fn project() {
+    close();
+    let _ = std::process::Command::new("DisplaySwitch.exe").spawn(); // Win+P's own panel; it needs no Explorer
 }

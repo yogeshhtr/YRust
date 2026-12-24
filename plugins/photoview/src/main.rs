@@ -35,6 +35,7 @@ const FULL_SCALE_MAX_PIXELS: i64 = 4_000_000; // <= 16 MB caches full downscaled
 const BG: [u8; 3] = [24, 22, 22]; // BGR of rgb(22, 22, 24), the shared graphite
 
 static GEN: AtomicU32 = AtomicU32::new(0); // newest load; older decodes that finish late are dropped
+pub(crate) static DECODING: AtomicU32 = AtomicU32::new(0);
 static SCALE_GEN: AtomicU32 = AtomicU32::new(0); // newest HQ scale; older results are dropped
 
 #[derive(Default)]
@@ -78,7 +79,7 @@ fn open(hwnd: HWND, path: &Path) {
 
 fn load(hwnd: HWND) {
     cancel_hq(hwnd);
-    let Some(path) = APP.with_borrow_mut(|a| {
+    let Some(_) = APP.with_borrow_mut(|a| {
         (a.zoom, a.off) = (None, (0.0, 0.0));
         a.small.clear();
         a.immediate_hq = true;
@@ -87,15 +88,26 @@ fn load(hwnd: HWND) {
     }) else {
         return;
     };
-    let g = GEN.fetch_add(1, Relaxed) + 1;
+    GEN.fetch_add(1, Relaxed);
+    start_decode(hwnd);
+    unsafe { InvalidateRect(hwnd, null(), 0) };
+    title(hwnd);
+}
+
+/// Decodes the current picture. At most two at once, so holding an arrow key cannot pile up gigabytes.
+pub(crate) fn start_decode(hwnd: HWND) {
+    if DECODING.load(Relaxed) >= 2 {
+        return; // the one that finishes next starts the newest
+    }
+    let Some(path) = APP.with_borrow(|a| a.files.get(a.idx).cloned()) else { return };
+    DECODING.fetch_add(1, Relaxed);
+    let g = GEN.load(Relaxed);
     let h = hwnd as isize;
     std::thread::spawn(move || {
         decode::com_init();
         let r = decode::decode(&path.to_string_lossy(), BG).map_err(|e| e.message());
         unsafe { PostMessageW(h as HWND, WM_IMG, 0, Box::into_raw(Box::new((g, r))) as isize) };
     });
-    unsafe { InvalidateRect(hwnd, null(), 0) };
-    title(hwnd);
 }
 
 fn go(hwnd: HWND, to: impl FnOnce(usize, usize) -> usize) {
@@ -357,7 +369,8 @@ unsafe fn paint(hwnd: HWND) {
 
 /// Moves the current file to the Recycle Bin (Explorer asks first) and shows the next picture.
 fn delete_current(hwnd: HWND) {
-    let Some(p) = APP.with_borrow(|a| a.files.get(a.idx).cloned()) else { return };
+    // the previous picture stays on screen while the next one decodes: never delete what was not shown yet
+    let Some(p) = APP.with_borrow(|a| a.files.get(a.idx).filter(|_| a.note != "...").cloned()) else { return };
     let mut from = wide(&p.to_string_lossy());
     from.push(0); // the list ends with a double NUL
     let mut op: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
@@ -417,7 +430,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             WM_IMG => {
                 let (g, r) = *Box::from_raw(lp as *mut (u32, Result<decode::Img, String>));
-                if g == GEN.load(Relaxed) {
+                DECODING.fetch_sub(1, Relaxed);
+                if g != GEN.load(Relaxed) {
+                    start_decode(hwnd); // skipped while the decoders were busy
+                } else {
                     cancel_hq(hwnd);
                     APP.with_borrow_mut(|a| match r {
                         Ok(i) => {
@@ -594,7 +610,7 @@ fn main() {
             open(hwnd, Path::new(&p));
         }
         let mut m: MSG = std::mem::zeroed();
-        while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+        while yrust_common::msg::next(&mut m) {
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }

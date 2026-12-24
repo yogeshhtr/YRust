@@ -48,11 +48,54 @@ fn saved() -> HashMap<String, (i32, i32)> {
 
 fn names() -> Vec<String> { ST.with_borrow(|st| st.rows.iter().map(|r| r.name.clone()).collect()) }
 
+// Directory entries give the actual spelling on Windows, including case-only renames.
+fn rename_names(from: &Path, new: &str) -> Option<(bool, bool)> {
+    let old = from.file_name()?;
+    let mut found = (false, false);
+    for entry in fs::read_dir(from.parent()?).ok()? {
+        let name = entry.ok()?.file_name();
+        found.0 |= name.as_os_str() == old;
+        found.1 |= name.as_os_str() == std::ffi::OsStr::new(new);
+    }
+    Some(found)
+}
+
+// Keep the source handle open through the Shell rename, without blocking rename or following links.
+pub(super) fn rename_entry(path: &Path) -> Option<(fs::File, (u64, [u8; 16]))> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::*;
+    let file = fs::OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).open(path).ok()?;
+    let mut info = FILE_ID_INFO::default();
+    if unsafe { GetFileInformationByHandleEx(file.as_raw_handle() as _, FileIdInfo, (&raw mut info).cast(), size_of::<FILE_ID_INFO>() as u32) } == 0
+        || info.FileId.Identifier == [0; 16] { return None; }
+    Some((file, (info.VolumeSerialNumber, info.FileId.Identifier)))
+}
+
+pub(super) fn rename_file(h: HWND, from: &PathBuf, new: &str) -> sh::Outcome {
+    if !desk() { return sh::rename(h as _, from, new); }
+    let was_renaming = RENAMING.swap(true, Relaxed);
+    let old = ST.with_borrow(|st| st.rows.iter().find(|r| st.dir.join(&r.name) == *from).map(|r| r.name.clone()))
+        .filter(|_| rename_names(from, new) == Some((true, false)));
+    let before = old.as_ref().and_then(|_| rename_entry(from));
+    let outcome = sh::rename(h as _, from, new);
+    let to = from.with_file_name(new);
+    if let Some(old) = old.filter(|_| matches!(&outcome, sh::Outcome::Done)
+        && rename_names(from, new) == Some((false, true))
+        && before.as_ref().is_some_and(|(_, id)| rename_entry(&to).is_some_and(|(_, actual)| actual == *id))) {
+        let stored = if Path::new(&old).is_absolute() { to.to_string_lossy().into_owned() } else { new.to_string() };
+        layouts::rename_position(h, &old, &stored);
+    }
+    RENAMING.store(was_renaming, Relaxed);
+    outcome
+}
+
 /// Where the primary monitor's icon area starts in list pixels. Positions are relative to it, so a monitor plugged in on
 /// the left or a bar on top does not shift the saved icons.
 fn origin() -> (i32, i32) {
     let (vx, vy, ..) = virt();
-    (-vx + desk_sides().0, -vy + desk_top())
+    (-vx + desk_sides().0 - list_offset().0, -vy + desk_top() - list_offset().1)
 }
 
 /// How far right of its cell an icon-view item's position lies: the list view puts the item's icon, not its cell, where
@@ -91,6 +134,7 @@ pub fn snapshot(list: HWND) -> (String, Vec<String>) {
 }
 
 pub fn save(list: HWND) {
+    if RENAMING.load(Relaxed) { return; }
     let (text, _) = snapshot(list);
     if !text.is_empty() { layouts::persist(list, &text); }
 }
@@ -128,7 +172,7 @@ impl Grid {
         let mut areas = vec![(0, 0, sw - l - r, sh - desk_top() - desk_bottom())];
         areas.extend(super::wall::monitors(vx, vy).iter().filter(|m| (m.left, m.top) != (-vx, -vy)).map(|m| {
             let w = work_area(*m, (vx, vy));
-            (w.left - o.0, w.top - o.1, w.right - o.0, w.bottom - o.1)
+            (w.left - o.0 - list_offset().0, w.top - o.1 - list_offset().1, w.right - o.0 - list_offset().0, w.bottom - o.1 - list_offset().1)
         }));
         Grid::new(cx, cy, &areas)
     }
@@ -181,11 +225,13 @@ pub fn fill(list: HWND, n: usize) {
         it.iImage = -1; // I_IMAGECALLBACK
         put(list, LVM_INSERTITEMW, 0, &it as *const _ as isize);
     }
-    relayout(list);
+    layout_grid(list, true);
     unsafe { desk_alpha::request_render(list) };
 }
 
-pub fn relayout(list: HWND) {
+pub fn relayout(list: HWND) { layout_grid(list, false); }
+
+fn layout_grid(list: HWND, persist_new: bool) {
     let names = names();
     // not filled yet: saving now would wipe the saved positions
     if names.is_empty() || put(list, LVM_GETITEMCOUNT, 0, 0) as usize != names.len() { return; }
@@ -205,7 +251,7 @@ pub fn relayout(list: HWND) {
         taken.insert(c);
         set_pos(list, i, g.at(c));
     }
-    if only_new { save(list); }
+    if persist_new && only_new { save(list); }
     unsafe { desk_alpha::request_render(list) };
 }
 
@@ -318,7 +364,7 @@ pub fn drag_icon(h: HWND, list: HWND) {
         SetCapture(h as _);
         let mut m: MSG = std::mem::zeroed();
         let mut dropped = false;
-        while std::ptr::eq(GetCapture(), h) && GetMessageW(&mut m, 0 as _, 0, 0) > 0 {
+        while std::ptr::eq(GetCapture(), h) && yrust_common::msg::next(&mut m) {
             if m.message == WM_LBUTTONUP { dropped = true; break; }
             // Esc or a right click calls the drag off, as in OLE's own drags
             if m.message == WM_RBUTTONDOWN || (m.message == WM_KEYDOWN && m.wParam == 0x1B) { break; }
@@ -509,6 +555,8 @@ pub unsafe fn check_live(h: HWND, list: HWND) {
         }
     }
     wallpaper_input(h, list, &screens, &cutouts);
+    let (dx, dy) = list_offset();
+    for r in &mut cutouts { r.left -= dx; r.right -= dx; r.top -= dy; r.bottom -= dy; }
     desk_alpha::set_live(h, list, live, cutouts);
 }
 
@@ -593,6 +641,74 @@ pub unsafe extern "system" fn workerw_proc(h: HWND, m: u32, wp: WPARAM, lp: LPAR
         return 1;
     }
     DefWindowProcW(h, m, wp, lp)
+}
+
+thread_local! {
+    static LIST_OFFSET: Cell<(i32, i32)> = const { Cell::new((0, 0)) };
+    static CHECK_WORK_AREA: Cell<bool> = const { Cell::new(true) };
+}
+
+pub fn list_offset() -> (i32, i32) { LIST_OFFSET.get() }
+
+fn work_bounds(areas: &[RECT], width: i32, height: i32) -> RECT {
+    let mut b = RECT { left: width, top: height, right: 0, bottom: 0 };
+    for a in areas {
+        b.left = b.left.min(a.left);
+        b.top = b.top.min(a.top);
+        b.right = b.right.max(a.right);
+        b.bottom = b.bottom.max(a.bottom);
+    }
+    if b.left >= b.right || b.top >= b.bottom {
+        return RECT { left: 0, top: 0, right: width, bottom: height };
+    }
+    b
+}
+
+// Keep the bounding window and the native ListView's individual placement areas in sync.
+// A shared top inset alone cannot represent a left bar next to a bottom bar.
+pub fn place_list(list: HWND) {
+    let (vx, vy, width, height) = virt();
+    let mut monitors = super::wall::monitors(vx, vy);
+    monitors.sort_by_key(|m| (m.left, m.top) != (-vx, -vy));
+    let mut areas: Vec<_> = monitors.iter().map(|m| work_area(*m, (vx, vy))).collect();
+    let b = work_bounds(&areas, width, height);
+    LIST_OFFSET.set((b.left, b.top));
+    unsafe { MoveWindow(list, b.left, b.top, b.right - b.left, b.bottom - b.top, 1) };
+    for a in &mut areas {
+        a.left -= b.left;
+        a.right -= b.left;
+        a.top -= b.top;
+        a.bottom -= b.top;
+    }
+    if !areas.is_empty() && areas.len() <= 16 {
+        put(list, LVM_SETWORKAREAS, areas.len(), areas.as_ptr() as isize);
+    }
+}
+
+pub fn work_area_changed() { CHECK_WORK_AREA.set(true); }
+
+pub fn check_work_area(list: HWND) {
+    if !CHECK_WORK_AREA.get() || list.is_null() || DRAG_FROM.get().is_some() { return; }
+    CHECK_WORK_AREA.set(false);
+    super::place_desk_list(list);
+}
+
+#[test]
+fn reserve_each_monitor_edge_before_native_placement() {
+    let r = |left, top, right, bottom| RECT { left, top, right, bottom };
+    let bounds = |v: &[RECT]| {
+        let b = work_bounds(v, 4480, 1440);
+        (b.left, b.top, b.right, b.bottom)
+    };
+    for edges in [(0,48,4480,1440), (0,0,4480,1392), (48,0,4480,1440), (0,0,4432,1440)] {
+        let (l,t,x,y) = edges;
+        assert_eq!(bounds(&[r(l,t,x,y)]), edges);
+    }
+    assert_eq!(bounds(&[r(0,48,1920,1080), r(1920,48,4480,1440)]), (0,48,4480,1440));
+    assert_eq!(bounds(&[r(60,0,1920,1080), r(1920,72,4480,1440)]), (60,0,4480,1440));
+    assert_eq!(bounds(&[r(0,0,1920,1080), r(1920,48,4480,1440)]), (0,0,4480,1440));
+    assert_eq!(bounds(&[]), (0,0,4480,1440));
+    assert_eq!(bounds(&[r(0,0,1920,1080)]), (0,0,1920,1080));
 }
 
 #[cfg(test)]

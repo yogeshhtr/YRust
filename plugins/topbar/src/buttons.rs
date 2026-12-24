@@ -247,7 +247,7 @@ pub(super) fn primary_n() -> usize {
     PRIMARY_N.get().min(BTNS.with_borrow(|b| b.len()))
 }
 
-pub(super) unsafe fn win_meta(w: HWND) -> (String, HICON) {
+pub(crate) unsafe fn win_meta(w: HWND) -> (String, HICON) {
     let mut pid = 0u32;
     GetWindowThreadProcessId(w, &mut pid);
     let now = now_ms();

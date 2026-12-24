@@ -40,6 +40,19 @@ fn validate(text: &str) -> io::Result<((i32, i32), Points)> {
     Ok((grid, points))
 }
 
+/// The layout key follows a completed rename; every other saved cell (including disconnected screens) stays intact.
+fn renamed_position_text(text: &str, old: &str, new: &str) -> io::Result<Option<String>> {
+    let (_, points) = validate(text)?;
+    if !points.contains_key(old) || points.contains_key(new) { return Ok(None); }
+    Ok(Some(text.lines().map(|line| {
+        let mut fields = line.splitn(3, '\t');
+        match (fields.next(), fields.next(), fields.next()) {
+            (Some(x), Some(y), Some(name)) if x != "#cell" && name == old => format!("{x}\t{y}\t{new}\n"),
+            _ => format!("{line}\n"),
+        }
+    }).collect()))
+}
+
 fn unique() -> String {
     static SERIAL: AtomicUsize = AtomicUsize::new(0);
     format!("{}-{}-{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos(),
@@ -176,6 +189,12 @@ impl Store {
         self.remember(text)
     }
 
+    pub(super) fn rename_position(&self, old: &str, new: &str) -> io::Result<()> {
+        let Some(text) = self.current()? else { return Ok(()) };
+        if let Some(renamed) = renamed_position_text(&text, old, new)? { self.persist(&renamed)?; }
+        Ok(())
+    }
+
     fn arrange(&self) -> io::Result<()> {
         if let Some(data) = self.current()? { self.remember(&data)?; }
         match fs::remove_file(&self.live) {
@@ -241,6 +260,10 @@ pub fn apply_snapshot(text: &str) -> Result<(), String> {
         .map_err(|e| format!("{}\n{e}", t!("Не удалось сохранить или восстановить расположение значков.", "Could not save or restore the icon layout.", tw: "無法儲存或還原圖示配置。", zh: "无法保存或恢复图标布局。", uk: "Не вдалося зберегти або відновити розташування значків.")))?;
     if !list.is_null() { desk::relayout(list); }
     Ok(())
+}
+
+pub(super) fn rename_position(h: HWND, old: &str, new: &str) {
+    if let Err(e) = Store::local().and_then(|s| s.rename_position(old, new)) { report(h, e); }
 }
 
 pub fn before_arrange(h: HWND) -> bool {
@@ -329,6 +352,32 @@ mod tests {
         let store = Store { live: dir.join("roaming").join("desktop-icons.txt"), root: dir.join("local") };
         test(&store);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_renamed_icon_keeps_its_saved_cell() {
+        isolated(|s| {
+            let (from, to) = (s.root.with_file_name("Name.txt"), s.root.with_file_name("name.txt"));
+            let (old, new) = (from.to_str().unwrap(), to.to_str().unwrap());
+            let before = format!("#cell\t100\t100\n-200\t300\t{old}\n0\t100\tother\n");
+            let after = before.replace(old, new);
+            s.persist(&before).unwrap();
+            fs::write(&from, b"original").unwrap();
+            let (_held, id) = desk::rename_entry(&from).unwrap();
+            fs::rename(&from, &to).unwrap();
+            assert!(desk::rename_entry(&to).is_some_and(|(_, candidate)| candidate == id));
+            s.rename_position(old, new).unwrap();
+            assert_eq!(s.current().unwrap().as_deref(), Some(after.as_str()));
+            s.rename_position(new, "other").unwrap();
+            assert_eq!(s.current().unwrap().as_deref(), Some(after.as_str()));
+            fs::rename(&to, &from).unwrap();
+            assert!(desk::rename_entry(&from).is_some_and(|(_, candidate)| candidate == id));
+            s.rename_position(new, old).unwrap(); // undo moves the same cell back
+            assert_eq!(s.current().unwrap().as_deref(), Some(before.as_str()));
+            fs::rename(&from, from.with_file_name("moved.txt")).unwrap();
+            fs::write(&to, b"replacement").unwrap();
+            assert!(desk::rename_entry(&to).is_some_and(|(_, candidate)| candidate != id));
+        });
     }
 
     #[test]

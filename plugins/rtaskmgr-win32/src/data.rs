@@ -6,6 +6,7 @@ use std::{
     time::Instant,
 };
 use store::{Rule, RuleAct};
+mod warm;
 use sysinfo::{Networks, Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 pub const CAP: usize = 60; // точек на графиках (≈ минута)
@@ -130,6 +131,8 @@ pub struct Data {
     pub net: HashMap<u32, f64>,
     pub etw: Option<net::Session>,
     pub perf: Option<perf::Perf>,
+    /// Готовится в фоновом потоке при запуске (#1790): адаптеры и счётчики PDH.
+    warm: Option<std::sync::mpsc::Receiver<warm::WarmInit>>,
     pub sample: perf::Sample,
     pub sysinfo: perf::SysInfo,
     pub meminfo: perf::MemInfo,
@@ -193,10 +196,9 @@ impl Data {
     pub fn new(cfg: store::Settings) -> Data {
         let is_admin = sys::is_admin();
         let mut d = Data::new_inner(cfg, is_admin);
-        d.gpus = gpu::adapters()
-            .into_iter()
-            .map(|a| GpuState { reg: hw::gpu_registry(&a.name), adapter: a, util: 0.0, ded_used: 0, shr_used: 0, temp: None, series: GpuSeries::default() })
-            .collect();
+        // адаптеры (DXGI/D3D12) и счётчики PDH — в фоне: на UI-потоке это 0.4–0.8 с до первого кадра здесь
+        // (замер на этом ПК: адаптеры 402–489 мс, холодный PDH 299 мс), #1790
+        d.warm = Some(warm::start());
         d
     }
 
@@ -219,7 +221,8 @@ impl Data {
             sig: suspect::SigCache::new(),
             susp_info: HashMap::new(),
             net: HashMap::new(),
-            perf: perf::Perf::new(),
+            perf: None,
+            warm: None,
             sample: perf::Sample::default(),
             sysinfo: perf::static_info(),
             meminfo: perf::MemInfo::default(),
@@ -268,8 +271,23 @@ impl Data {
         self.ticks == 1 || self.prev_secs / period != self.secs / period
     }
 
+    /// Забирает готовое из фоновой подготовки запуска (#1790): адаптеры и счётчики PDH. Не блокирует:
+    /// пока поток не кончил, `gpus` пуст и `perf` нет — первый такт это переживает.
+    fn take_warm(&mut self) {
+        let Some(rx) = self.warm.take() else { return };
+        match warm::poll(&rx) {
+            warm::Ready::Pending => self.warm = Some(rx),
+            warm::Ready::Done((g, p)) => {
+                self.gpus = g;
+                self.perf = p;
+            }
+            warm::Ready::Failed => {}
+        }
+    }
+
     /// Один такт обновления. Возвращает сообщения от правил (их показывает интерфейс).
     pub fn refresh(&mut self) -> Vec<String> {
+        self.take_warm();
         let dt = self.prev.elapsed().as_secs_f64().clamp(0.3, 5.0);
         self.prev = Instant::now();
         // whole seconds this tick stands for (rules and history count seconds, not ticks); the remainder carries over, so
@@ -354,8 +372,8 @@ impl Data {
         let titles = if self.every(2) { Some(sys::window_titles()) } else { None };
 
         // ---- подозрительность ----
-        let windir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
-        let windir_lc = windir.to_lowercase();
+        static WINDIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let windir = WINDIR.get_or_init(|| std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into()));
         let mut reasons: HashMap<u32, Vec<suspect::Reason>> = HashMap::new();
         for p in self.sys.processes().values() {
             let pid = p.pid().as_u32();
@@ -370,7 +388,7 @@ impl Data {
             }
             let exists = entry.0 < 2;
             let sig = match exe.as_deref() {
-                Some(e) if !e.to_lowercase().starts_with(&windir_lc) => self.sig.get(e),
+                Some(e) if !(e.len() >= windir.len() && e.as_bytes()[..windir.len()].eq_ignore_ascii_case(windir.as_bytes())) => self.sig.get(e),
                 _ => suspect::Sig::Unknown,
             };
             let name = p.name().to_string_lossy().into_owned();

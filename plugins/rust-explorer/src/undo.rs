@@ -239,7 +239,7 @@ fn recycle_paths(h: HWND, paths: &[PathBuf]) -> (bool, Option<HistoryEvent>) {
 /// Delete to the Recycle Bin on a background thread with the progress dialog: pause, resume and cancel reach the
 /// shell through the operation's progress sink; WM_JOB records the undo and reloads.
 pub(super) fn delete_in_background(h: HWND, paths: &[PathBuf]) {
-    let _ = jobs::recycle_delete(h as isize, paths.to_vec());
+    if !jobs::recycle_delete(h as isize, paths.to_vec()) { warn_busy(h); }
 }
 
 /// The last window closed while files are still being deleted: the process stays until they are done.
@@ -297,15 +297,6 @@ fn recreate_created(path: &Path, dir: bool) -> Result<(), String> {
     r.map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Same-volume undo/redo move without MOVEFILE_REPLACE_EXISTING: a file that appeared at the destination must never be overwritten.
-pub(super) fn move_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
-    let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
-    let ok = unsafe { MoveFileExW(wide(from).as_ptr(), wide(to).as_ptr(), 0) };
-    if ok != 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
-}
-
 enum Step {
     Done,
     Cancelled,
@@ -318,7 +309,7 @@ fn move_back_one(h: HWND, orig: &Path, cur: &Path) -> Step {
     let Some(parent) = orig.parent() else { return Step::Failed(orig.display().to_string()); };
     if let Err(e) = fs::create_dir_all(parent) { return Step::Failed(format!("{}: {e}", parent.display())); }
     if jobs::same_volume(cur, orig) {
-        match move_no_replace(cur, orig) {
+        match recycle::move_no_replace(cur, orig) {
             Ok(()) => Step::Done,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Step::Failed(already_exists_text(orig)),
             Err(e) => Step::Failed(format!("{}: {e}", orig.display())),
@@ -339,7 +330,7 @@ fn move_forward_one(h: HWND, orig: &Path, cur: &Path) -> Step {
     let Some(parent) = cur.parent() else { return Step::Failed(cur.display().to_string()); };
     if fs::symlink_metadata(parent).is_err() { return Step::Failed(not_found_text(parent)); }
     if jobs::same_volume(orig, cur) {
-        match move_no_replace(orig, cur) {
+        match recycle::move_no_replace(orig, cur) {
             Ok(()) => Step::Done,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Step::Failed(already_exists_text(cur)),
             Err(e) => Step::Failed(format!("{}: {e}", cur.display())),
@@ -459,7 +450,7 @@ fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
                 None => return failed(action.clone(), from.display().to_string()),
             };
             if fs::symlink_metadata(to).is_err() { return failed(action.clone(), not_found_text(to)); }
-            match sh::rename(h, to, &name) {
+            match desk::rename_file(h, to, &name) {
                 sh::Outcome::Done => done(action.clone()),
                 sh::Outcome::Cancelled => cancelled(action.clone()),
                 sh::Outcome::Failed(e) => failed(action.clone(), e),
@@ -470,11 +461,17 @@ fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
             let mut remaining = Vec::new();
             let mut failed_text = Vec::new();
             for it in items {
-                if let Err(e) = recycle::restore(it) {
-                    failed_text.push(format!("{}: {e}", it.orig.display()));
-                    remaining.push(it.clone());
-                } else {
-                    completed.push(it.clone());
+                match recycle::restore(it) {
+                    Err(e) => {
+                        failed_text.push(format!("{}: {e}", it.orig.display()));
+                        remaining.push(it.clone());
+                    }
+                    // the old name may be taken: redo must recycle what came back, not the newer file there
+                    Ok(to) => {
+                        let mut back = it.clone();
+                        back.orig = to;
+                        completed.push(back);
+                    }
                 }
             }
             UndoOutcome {
@@ -517,7 +514,7 @@ fn perform_redo(h: HWND, action: &UndoAction) -> UndoOutcome {
                 None => return failed(action.clone(), to.display().to_string()),
             };
             if fs::symlink_metadata(from).is_err() { return failed(action.clone(), not_found_text(from)); }
-            match sh::rename(h, from, &name) {
+            match desk::rename_file(h, from, &name) {
                 sh::Outcome::Done => done(action.clone()),
                 sh::Outcome::Cancelled => cancelled(action.clone()),
                 sh::Outcome::Failed(e) => failed(action.clone(), e),
@@ -557,6 +554,9 @@ fn unsupported_text() -> &'static str {
 fn wait_text() -> &'static str {
     t!("Дождитесь окончания текущей операции", "Wait for the current file operation to finish", ja: "現在のファイル操作が終わるまでお待ちください", pt: "Aguarde o término da operação de arquivo atual", zh: "请等待当前文件操作完成", es: "Espere a que termine la operación de archivo actual", de: "Warten Sie, bis der aktuelle Dateivorgang beendet ist", fr: "Attendez la fin de l’opération de fichier en cours", tr: "Mevcut dosya işleminin bitmesini bekleyin", tw: "請等待目前的檔案操作完成", ko: "현재 파일 작업이 끝날 때까지 기다리세요", uk: "Дочекайтеся завершення поточної операції")
 }
+
+/// A delete cannot be queued behind the running job: say so instead of doing nothing.
+pub(crate) fn warn_busy(h: HWND) { warn(h, wait_text()); }
 
 /// Ctrl+Z: undo the last operation recorded by this window.
 pub(super) fn undo_last(h: HWND) {

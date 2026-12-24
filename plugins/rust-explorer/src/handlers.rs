@@ -483,7 +483,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                             let old_file = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                             if new != old_file {
                                 RENAMING.store(true, Relaxed);
-                                let done = matches!(sh::rename(h as _, &from, &new), sh::Outcome::Done);
+                                let done = matches!(desk::rename_file(h, &from, &new), sh::Outcome::Done);
                                 RENAMING.store(false, Relaxed);
                                 if done {
                                     record_rename(&from, &new);
@@ -674,7 +674,7 @@ pub(super) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
         };
         if MessageBoxW(h, w(&prompt).as_ptr(), w(title).as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES {
             if paths.iter().all(|p| p.has_root() && fs::symlink_metadata(p).is_ok()) {
-                jobs::delete(h as isize, paths.clone());
+                if !jobs::delete(h as isize, paths.clone()) { crate::undo::warn_busy(h); }
             } else if matches!(sh::fileop(h, sh::Op::Erase, &paths, &dir), sh::Outcome::Done) {
                 record_unsupported();
             }

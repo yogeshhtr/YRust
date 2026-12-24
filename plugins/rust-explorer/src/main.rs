@@ -381,6 +381,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             }
             // the bar came, went or changed size (it sets the work area), or the screen changed: the icon list follows
             WM_SETTINGCHANGE | WM_DISPLAYCHANGE if desk() => {
+                desk::work_area_changed();
                 if m == WM_DISPLAYCHANGE {
                     reload_wall(); // monitors came, went or changed resolution: each one gets its picture again
                     let (vx, vy, vw, vh) = virt();
@@ -582,7 +583,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                         if !desk() && !ui::searching() {
                             ui::folder_size_fits(main, n);
                             // sorted by Size: sort again once the burst of sizes settles, with the same items selected
-                            if SORT_COL.load(Relaxed) == 3 { SetTimer(h, 12, 120, None); }
+                            if SORT_COL.load(Relaxed) == 3 { SetTimer(h, RESORT_TIMER, 120, None); }
                         }
                         details::refresh();
                     }
@@ -688,15 +689,15 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             wm::WM_CLIPCUE => { clipcue::refresh(); 0 }
             WM_TIMER if wp == MOVE_TIMER => { finish_move(h); 0 }
             WM_TIMER if !desk() && wp == 11 => { refresh_if_changed(h); 0 }
-            WM_TIMER if !desk() && wp == 12 => {
-                KillTimer(h, 12);
+            WM_TIMER if !desk() && wp == RESORT_TIMER => {
+                KillTimer(h, RESORT_TIMER);
                 // a name box was open: try again shortly
-                if SORT_COL.load(Relaxed) == 3 && !resort_by_size(ST.with_borrow(|st| st.list)) { SetTimer(h, 12, 300, None); }
+                if SORT_COL.load(Relaxed) == 3 && !resort_by_size(ST.with_borrow(|st| st.list)) { SetTimer(h, RESORT_TIMER, 300, None); }
                 0
             }
             // waits out a drag or an open name box
             WM_TIMER if desk() && wp == 8 => {
-                if !desk::dragging() && put(ST.with_borrow(|st| st.list), LVM_GETEDITCONTROL, 0, 0) == 0 {
+                if !RENAMING.load(Relaxed) && !desk::dragging() && put(ST.with_borrow(|st| st.list), LVM_GETEDITCONTROL, 0, 0) == 0 {
                     KillTimer(h, 8);
                     if listing::desk_rows_changed() { reload(h); }
                 }
@@ -714,6 +715,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 follow_wallpaper(h);
                 let list = ST.with_borrow(|st| st.list);
                 if set_desktop_spacing(list) { reload(h); }
+                desk::check_work_area(list);
                 desk::check_live(h, list);
                 follow_bin(list);
                 0
@@ -872,7 +874,7 @@ fn main() {
             win
         };
         let mut msg = std::mem::zeroed();
-        while GetMessageW(&mut msg, 0 as _, 0, 0) > 0 {
+        while yrust_common::msg::next(&mut msg) {
             let list = ST.with_borrow(|st| st.list);
             // Before translating or dispatching to the focused child: the list, address/search
             // edit and navigation all share the close-tab shortcut, but owned dialogs have their own root

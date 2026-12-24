@@ -454,7 +454,7 @@ fn external_choice(owner: HWND, name: &str) -> Choice {
         ShowWindow(h, SW_SHOW);
         SetFocus(reload);
         let mut m: MSG = std::mem::zeroed();
-        while ASK.get() == 0 && GetMessageW(&mut m, std::ptr::null_mut(), 0, 0) > 0 {
+        while ASK.get() == 0 && yrust_common::msg::next(&mut m) {
             if IsDialogMessageW(h, &m) == 0 {
                 TranslateMessage(&m);
                 DispatchMessageW(&m);
@@ -705,6 +705,10 @@ const WM_SHOW_ME: u32 = WM_APP + 21; // posted to ourselves: come to the front a
 fn open_request(h: HWND, lp: LPARAM) -> LRESULT {
     let c = unsafe { &*(lp as *const windows_sys::Win32::System::DataExchange::COPYDATASTRUCT) };
     if c.dwData != OPEN_MAGIC || c.lpData.is_null() {
+        return 0;
+    }
+    // a modal box ("Save changes?") is up: switching tabs under it would make its answer act on another tab
+    if unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(h) } == 0 {
         return 0;
     }
     let bytes = unsafe { std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize) };

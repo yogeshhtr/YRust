@@ -2,6 +2,9 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
+mod winfilter;
+pub(crate) use winfilter::{hidden_pin_action, PinAction};
+use winfilter::{hidden_app_score, too_small, visible_listable, WinFacts};
 
 const MAX_AUMID_RETRIES: u8 = 3;
 
@@ -48,53 +51,115 @@ pub(super) unsafe fn exe_raw(h: HWND) -> String {
     if ok == 0 { String::new() } else { String::from_utf16_lossy(&b[..n as usize]) }
 }
 
+/// A window's class name. 128 UTF-16 units: the old 32-char buffer cut longer classes (Qt, Chromium, helpers) short.
+unsafe fn window_class(h: HWND) -> String {
+    let mut buf = [0u16; 128];
+    let n = GetClassNameW(h, buf.as_mut_ptr(), buf.len() as i32).max(0) as usize;
+    String::from_utf16_lossy(&buf[..n.min(buf.len())])
+}
+
+/// A window's title, long enough to match helper titles such as "DWM Notification Window" or Qt tray sinks.
+unsafe fn window_title(h: HWND) -> String {
+    let mut buf = [0u16; 128];
+    let n = GetWindowTextW(h, buf.as_mut_ptr(), buf.len() as i32).max(0) as usize;
+    String::from_utf16_lossy(&buf[..n.min(buf.len())])
+}
+
 pub(super) unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> i32 {
+    if IsWindowVisible(h) == 0 {
+        return 1;
+    }
     let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
     let mut cloaked = 0u32; // UWP windows that are suspended / on another desktop are visible but cloaked
     DwmGetWindowAttribute(h, 14, &mut cloaked as *mut _ as *mut _, 4);
-    let mut cls = [0u16; 32];
-    let n = GetClassNameW(h, cls.as_mut_ptr(), 32) as usize;
-    let ours = String::from_utf16_lossy(&cls[..n]) == "topbar";
-    let skipped = SKIP.with_borrow(|s| s.contains(&h));
-    if IsWindowVisible(h) != 0 && yrust_common::window_list::owner_allows(!GetWindow(h, GW_OWNER).is_null(), ex) && cloaked == 0 && !ours && yrust_common::window_list::listed(GetWindowTextLengthW(h) > 0, ex, GetWindowLongW(h, GWL_STYLE) as u32) && app_style(ex) && !skipped {
-        (*(lp as *mut Vec<HWND>)).push(h);
+    let class = window_class(h);
+    let title_len = GetWindowTextLengthW(h);
+    let title = if title_len > 0 { window_title(h) } else { String::new() };
+    let facts = WinFacts {
+        class: &class,
+        title: &title,
+        has_title: title_len > 0,
+        ex,
+        style: GetWindowLongW(h, GWL_STYLE) as u32,
+        owned: !GetWindow(h, GW_OWNER).is_null(),
+        cloaked: cloaked != 0,
+        skipped: SKIP.with_borrow(|s| s.contains(&h)),
+        iconic: IsIconic(h) != 0,
+        width: 0,
+        height: 0,
+        hung: false,
+    };
+    if !visible_listable(&facts) {
+        return 1;
     }
+    let mut r: RECT = std::mem::zeroed();
+    if GetWindowRect(h, &mut r) != 0 && too_small(&WinFacts { width: r.right - r.left, height: r.bottom - r.top, ..facts }) {
+        return 1;
+    }
+    (*(lp as *mut Vec<HWND>)).push(h);
     1
 }
 
 /// Shared with `yrust_common::desktop` (Win+D) so taskbar, Alt+Tab, and Show Desktop apply one rule.
+#[cfg(test)]
 pub(super) use yrust_common::window_list::app_style;
 
-/// A hidden top-level window of `exe` that can stand for the app. `collect` only lists visible windows, so a pinned
-/// app hidden to the tray (or hidden by ShowWindow) looks "not running"; a click would launch a second instance,
-/// which a single-instance app forwards to the hidden one and exits, and nothing appears.
+/// Whether `exe` or the process `pid` has a tray icon registered with the bar. Such an app restores its own window
+/// from the tray when its shortcut is launched; we must not force-show its hidden helper or Chromium/CEF window.
+pub(crate) unsafe fn app_has_tray_icon(exe: &str, pid: u32) -> bool {
+    let name = exe.rsplit('\\').next().unwrap_or(exe);
+    TAPPS.with_borrow(|t| t.iter().any(|x| !x.hwnd.is_null() && (x.pid == pid || x.key.eq_ignore_ascii_case(name))))
+}
+
+/// A hidden top-level main window of `exe` that can stand for the app. `collect` only lists visible windows, so a
+/// pinned app hidden by ShowWindow looks "not running"; a click would launch a second instance, which a
+/// single-instance app forwards to the hidden one and exits, and nothing appears (#1193). Message sinks, tray helper
+/// windows, overlays and tiny placeholders are skipped and the best real app frame wins; tray apps are launched by the
+/// caller instead (see `hidden_pin_action`).
 pub(super) unsafe fn hidden_window_of(exe: &str) -> Option<HWND> {
-    struct Find { exe: String, found: Option<HWND> }
+    struct Find { exe: String, best: Option<(u64, HWND)> }
     unsafe extern "system" fn find(h: HWND, lp: LPARAM) -> i32 {
         let f = &mut *(lp as *mut Find);
-        if f.found.is_some() {
-            return 0;
+        if IsWindowVisible(h) != 0 || exe_of(h) != f.exe {
+            return 1;
         }
         let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
         let mut cloaked = 0u32;
         DwmGetWindowAttribute(h, 14, &mut cloaked as *mut _ as *mut _, 4);
-        let skipped = SKIP.with_borrow(|s| s.contains(&h));
-        if IsWindowVisible(h) == 0
-            && yrust_common::window_list::owner_allows(!GetWindow(h, GW_OWNER).is_null(), ex)
-            && cloaked == 0
-            && !skipped
-            && app_style(ex)
-            && (GetWindowTextLengthW(h) > 0 || ex & WS_EX_APPWINDOW != 0)
-            && exe_of(h) == f.exe
-        {
-            f.found = Some(h);
-            return 0;
+        let class = window_class(h);
+        let title_len = GetWindowTextLengthW(h);
+        let title = if title_len > 0 { window_title(h) } else { String::new() };
+        let mut wp: WINDOWPLACEMENT = std::mem::zeroed();
+        wp.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+        let placed = GetWindowPlacement(h, &mut wp) != 0;
+        let (width, height) = if placed {
+            (wp.rcNormalPosition.right - wp.rcNormalPosition.left, wp.rcNormalPosition.bottom - wp.rcNormalPosition.top)
+        } else {
+            (0, 0)
+        };
+        let facts = WinFacts {
+            class: &class,
+            title: &title,
+            has_title: title_len > 0,
+            ex,
+            style: GetWindowLongW(h, GWL_STYLE) as u32,
+            owned: !GetWindow(h, GW_OWNER).is_null(),
+            cloaked: cloaked != 0,
+            skipped: SKIP.with_borrow(|s| s.contains(&h)),
+            iconic: IsIconic(h) != 0,
+            width,
+            height,
+            hung: IsHungAppWindow(h) != 0,
+        };
+        let Some(score) = hidden_app_score(&facts) else { return 1; };
+        if f.best.is_none_or(|(best, _)| score > best) {
+            f.best = Some((score, h));
         }
         1
     }
-    let mut f = Find { exe: exe.to_string(), found: None };
+    let mut f = Find { exe: exe.to_string(), best: None };
     EnumWindows(Some(find), &mut f as *mut _ as LPARAM);
-    f.found
+    f.best.map(|(_, h)| h)
 }
 
 /// "%windir%\explorer.exe" -> "C:\Windows\explorer.exe" (unknown variables stay as they are).
@@ -253,21 +318,30 @@ fn is_apps_folder(path: &str) -> bool {
     path.get(..17).is_some_and(|p| p.eq_ignore_ascii_case(r"shell:appsfolder\"))
 }
 
+fn load_icon_at_size<T>(px: i32, mut load: impl FnMut(i32) -> Option<T>) -> Option<T> {
+    load(px).or_else(|| if px > 48 { load(48) } else { None })
+}
+
 /// Icon of a file, shortcut (its target's icon, no arrow) or shell item ("shell:AppsFolder\<app id>") rendered by the
-/// shell at exactly `px` pixels, the way Explorer gets its icons. Null if the shell has none.
+/// shell at the requested size, retrying at 48 pixels if a larger icon is unavailable. Null if the shell has none.
 pub(super) unsafe fn item_icon(path: &str, px: i32) -> HICON {
-    use windows::Win32::{
-        Foundation::SIZE,
-        UI::Shell::{IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT},
-    };
+    use windows::Win32::UI::Shell::{IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName};
     if px <= 0 {
         return null_mut();
     }
     let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide(path).as_ptr()), None) else { return null_mut() };
     let Ok(f) = item.cast::<IShellItemImageFactory>() else { return null_mut() };
+    load_icon_at_size(px, |size| {
+        let icon = item_icon_at(&f, size, is_apps_folder(path));
+        (!icon.is_null()).then_some(icon)
+    }).unwrap_or(null_mut())
+}
+
+unsafe fn item_icon_at(f: &windows::Win32::UI::Shell::IShellItemImageFactory, px: i32, apps_folder: bool) -> HICON {
+    use windows::Win32::{Foundation::SIZE, UI::Shell::{SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT}};
     let size = SIZE { cx: px, cy: px };
     let img = f.GetImage(size, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK).or_else(|e| {
-        if is_apps_folder(path) { f.GetImage(size, SIIGBF_RESIZETOFIT) } else { Err(e) }
+        if apps_folder { f.GetImage(size, SIIGBF_RESIZETOFIT) } else { Err(e) }
     });
     let Ok(bmp) = img else { return null_mut() };
     let color = bmp.0 as HBITMAP;
@@ -315,12 +389,23 @@ pub(super) unsafe fn item_icon(path: &str, px: i32) -> HICON {
 
 /// Recreate cached app icons after the size changes so they remain crisp.
 pub(super) unsafe fn reload_icons() {
+    // Shell icon resolution can pump COM messages. Keep the old icons alive until all calls have returned.
+    let keys: Vec<_> = PINS.with_borrow(|pins| pins.iter().map(|p| (p.lnk.clone(), p.target.clone())).collect());
+    let loaded: Vec<_> = keys.into_iter().map(|(lnk, target)| {
+        let icon = lnk_icon(&lnk, &target);
+        (lnk, target, icon)
+    }).collect();
     mac::forget_icons();
+    icon_contrast::clear_cache();
     PINS.with_borrow_mut(|pins| {
-        for pin in pins.iter_mut() {
-            let icon = lnk_icon(&pin.lnk, &pin.target);
-            if !pin.icon.is_null() { DestroyIcon(pin.icon); }
-            pin.icon = icon;
+        for (lnk, target, icon) in loaded {
+            if icon.is_null() { continue; }
+            if let Some(pin) = pins.iter_mut().find(|p| p.lnk == lnk && p.target == target) {
+                if !pin.icon.is_null() { DestroyIcon(pin.icon); }
+                pin.icon = icon;
+            } else {
+                DestroyIcon(icon);
+            }
         }
     });
     EXE_ICONS.with_borrow_mut(|icons| {
@@ -334,6 +419,26 @@ pub(super) unsafe fn reload_icons() {
     fly::clear_icons();
     second::clear_icons();
     refresh_buttons();
+}
+
+#[cfg(test)]
+mod icon_size_tests {
+    use super::*;
+
+    #[test]
+    fn an_unavailable_large_icon_retries_at_48_only_once() {
+        for (requested, available, expected, sizes) in [
+            (96, 48, Some(48), &[96, 48][..]),
+            (96, 96, Some(96), &[96][..]),
+            (48, 32, None, &[48][..]),
+            (96, 32, None, &[96, 48][..]),
+        ] {
+            let mut asked = Vec::new();
+            let icon = load_icon_at_size(requested, |size| { asked.push(size); (size <= available).then_some(size) });
+            assert_eq!(icon, expected);
+            assert_eq!(asked, sizes);
+        }
+    }
 }
 
 /// Icon of a running window for its bar button: its exe's icon at the exact size (cached), else what the window reports.

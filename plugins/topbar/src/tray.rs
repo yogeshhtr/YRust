@@ -500,7 +500,7 @@ unsafe fn drawn_icon_bounds(index: usize) -> Option<RECT> {
     let main = client_bounds(bar).and_then(|client| {
         let axis = if vert() { client.bottom } else { client.right };
         let tray_start = layout(axis).apps.0;
-        let along = tray_start + sc(24) * slot.map_or(0, |i| i as i32 + 1);
+        let along = tray_start + sc(24) * slot.map_or(0, |i| tray_slot(i, chevron_shown()) as i32);
         screen_bounds(bar, main_icon_bounds(client, along))
     });
     let fly = TRAYFLY.get();
@@ -530,7 +530,7 @@ unsafe fn icon_rect(d: &[u8]) -> Option<LRESULT> {
     } else {
         x.hwnd as isize == h && x.uid == uid
     }))?;
-    let rect = drawn_icon_bounds(index)?;
+    let rect = hover::icon_rect(index).or_else(|| drawn_icon_bounds(index))?;
     let (a, b) = match op {
         1 => (rect.left, rect.top),
         2 => (rect.right - rect.left, rect.bottom - rect.top),
@@ -573,8 +573,8 @@ pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
         let c = &*(lp as *const Cds);
         if c.dw == 1 && c.cb as usize >= TRAY_DATA && !c.p.is_null() {
             let (ok, changed) = tray_msg(std::slice::from_raw_parts(c.p, c.cb as usize));
-            second::invalidate(); // the icons kept on the other monitors' bars
             if changed {
+                second::invalidate(); // the icons kept on the other monitors' bars
                 crate::icon_contrast::clear_cache(); // replaced or removed icons may free handles the next icon reuses
                 let bar = BAR.load(Relaxed) as HWND;
                 if IsWindowVisible(TRAYFLY.get()) != 0 {
@@ -613,11 +613,19 @@ thread_local! {
 
 pub(super) mod hover;
 
+pub(super) fn packed_position(pt: POINT) -> usize {
+    ((pt.x as u32 & 0xffff) | (pt.y as u32) << 16) as usize
+}
+
 unsafe fn post_icon(hwnd: HWND, uid: u32, cb: u32, ver: u32, ev: u32) {
+    let mut pt = POINT::default();
+    if ver >= 4 { GetCursorPos(&mut pt); }
+    post_icon_at(hwnd, uid, cb, ver, ev, pt);
+}
+
+pub(super) unsafe fn post_icon_at(hwnd: HWND, uid: u32, cb: u32, ver: u32, ev: u32, pt: POINT) {
     if ver >= 4 {
-        let mut pt: POINT = zeroed();
-        GetCursorPos(&mut pt);
-        PostMessageW(hwnd, cb, ((pt.x as u32 & 0xffff) | (pt.y as u32) << 16) as usize, (ev | (uid & 0xffff) << 16) as isize);
+        PostMessageW(hwnd, cb, packed_position(pt), (ev | (uid & 0xffff) << 16) as isize);
     } else {
         PostMessageW(hwnd, cb, uid as usize, ev as isize);
     }
@@ -1259,7 +1267,7 @@ mod tests {
             SHOWN.set(Some(vec!["fixture".into()]));
             let client = client_bounds(bar).unwrap();
             let axis = if vert() { client.bottom } else { client.right };
-            let pinned = main_icon_bounds(client, layout(axis).apps.0 + sc(24));
+        let pinned = main_icon_bounds(client, layout(axis).apps.0 + sc(24) * tray_slot(0, chevron_shown()) as i32);
             let expected = screen_bounds(bar, pinned).unwrap();
             assert_eq!(query(1), Some((expected.left, expected.top)));
             assert_eq!(query(2), Some((pinned.right - pinned.left, pinned.bottom - pinned.top)));

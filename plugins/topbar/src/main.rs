@@ -245,6 +245,7 @@ const LANG_TIMER: usize = 10; // 9 is the charging animation
 const LANG_READY: u32 = WM_APP + 21; // a lang worker has a new label
 const TILE_WINDOWS: u32 = WM_APP + 19; // posted by the keyboard hook: Ctrl+Alt+T
 const VOLKEY: u32 = WM_APP + 14; // posted by the keyboard hook: a volume key (wp 0 up, 1 down, 2 mute)
+pub(crate) const WIN_PANEL: u32 = WM_APP + 39; // Win+A / N / P without Explorer
 const WIN_V: u32 = WM_APP + 18; // posted by the keyboard hook: Win+V with no explorer (our clipboard history, #171)
 const WIN_ARROW: u32 = WM_APP + 26; // posted by the keyboard hook: Win+arrow with no explorer (wp 0 left, 1 right, 2 up, 3 down; lp 1 = Shift)
 const WIN_MIN: u32 = WM_APP + 25; // posted by the keyboard hook with no explorer: wp 0 Win+M, 1 Win+Shift+M, 2 Win+Home
@@ -750,12 +751,21 @@ unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Option<ToggleP
                         }
                         if manager {
                             if let Some(exe) = file_manager::replacement() { open_file_manager(&exe, false); }
-                        } else if let Some(w) = hidden_window_of(&target) {
-                            // the app is running with its window hidden: show it instead of starting a second instance
-                            if IsIconic(w) != 0 { ShowWindow(w, SW_RESTORE); } else { ShowWindow(w, SW_SHOW); }
-                            bring(w);
                         } else {
-                            open(&lnk);
+                            // a hidden main window is restored for apps that do not live in the tray (#1193); an app with
+                            // a tray icon, a hidden helper or a Chromium/CEF frame is launched through its shortcut so it
+                            // restores its own real window (#1787, #1405, #1607)
+                            let hidden = hidden_window_of(&target);
+                            let tray = app_has_tray_icon(&target, 0);
+                            if hidden_pin_action(hidden.is_some(), tray) == PinAction::ShowHidden {
+                                if let Some(w) = hidden {
+                                    let cmd = if IsIconic(w) != 0 { SW_RESTORE } else { SW_SHOW };
+                                    ShowWindowAsync(w, cmd); // never wait for a busy app on the bar's thread
+                                    bring(w);
+                                }
+                            } else {
+                                open(&lnk);
+                            }
                         }
                     }
                 }
@@ -1150,6 +1160,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             let (x, w) = bar_x_w();
             hist::show(hwnd, x + w / 2);
         }
+        WIN_PANEL => match wp {
+            0x41 => fly::toggle(fly::Kind::Quick),
+            0x4E => fly::toggle(fly::Kind::Cal),
+            0x50 => fly::project(),
+            _ => {}
+        },
         WIN_EMOJI => emoji::show(),
         0x031D => hist::on_update(hwnd), // WM_CLIPBOARDUPDATE
         hist::READ => hist::read_done(),
@@ -1216,6 +1232,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             hide_taskbar_if_shown();
             desk_icons::ensure();
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
+            if wp == 1 { keep_maximized_clear_of_bar(GetForegroundWindow()); }
             refresh_status();
             note_front();
             argus::poll(hwnd); // an Argus readings strip is taken over, followed, or given back here
@@ -1268,16 +1285,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 // close by themselves a moment after the pointer has left both them and their app (thumbs: timer 1)
                 hide_tip(hwnd);
                 KillTimer(hwnd, 42);
-                if (TAPP + 1..TAPP + 100).contains(&h) {
-                    tray::hover::start(hwnd, bar_idx().get((h - TAPP - 1) as usize).copied(), NONE);
-                } else if matches!(h, TAPP | LANG | WIFI_I | VOL_I | BAT_I | DEV_I | CLOCK | BELL) {
-                    tray::hover::start(hwnd, None, h);
+                if (TAPP + 1..TAPP + 100).contains(&h) || matches!(h, TAPP | LANG | WIFI_I | VOL_I | BAT_I | DEV_I | CLOCK | BELL) {
+                    tray::hover::primary(hwnd, h);
                 } else if h != NONE {
                     // the Mac shows an app's name at once; its windows' previews only when the pointer rests
                     SetTimer(hwnd, 2, if mac_dock() { 380 } else { 450 }, None);
                 }
                 InvalidateRect(hwnd, null(), 0);
-            }
+            } else { tray::hover::moved(hwnd); }
         }
         WM_MOUSELEAVE => {
             tray::hover::leave(hwnd);
@@ -1572,7 +1587,7 @@ fn main() {
                 fly::toggle(match p.as_str() { "wifi" => fly::Kind::Wifi, "bt" => fly::Kind::Bt, _ => fly::Kind::Quick });
             }
             let mut msg: MSG = zeroed();
-            while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+            while yrust_common::msg::next(&mut msg) {
                 if fly::start_admin_key(&msg) { continue; }
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
@@ -1695,7 +1710,7 @@ fn main() {
             // GetMessageW on this thread, so swapping here never delivers a key twice.
             SetTimer(null_mut(), 0, 30_000, None);
             let mut m: MSG = zeroed();
-            while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+            while yrust_common::msg::next(&mut m) {
                 if m.message == WM_TIMER {
                     if !REMOTE_FG.load(Relaxed) {
                         let new = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), GetModuleHandleW(null()), 0);
@@ -1710,7 +1725,7 @@ fn main() {
             }
         });
         let mut m: MSG = zeroed();
-        while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
+        while yrust_common::msg::next(&mut m) {
             if fly::start_admin_key(&m) { continue; }
             TranslateMessage(&m);
             DispatchMessageW(&m);
@@ -2017,6 +2032,24 @@ mod tests {
         assert!(eq(super::maximized_rect(was_left, left_bar, want, 8, 8, false), RECT { left: -8, top: -8, right: 1928, bottom: 1040 }));
     }
 
+    #[test]
+    fn trims_visible_top_overlap_without_removing_invisible_resize_border() {
+        let screen = [0, 0, 1920, 1080];
+        let work = [0, 60, 1920, 1080];
+        let outer = [-9, -9, 1929, 1089];
+        let fitted = [-9, 51, 1929, 1089];
+        assert_eq!(super::trim_reserved_edges(outer, screen, screen, work), fitted);
+        assert_eq!(super::trim_reserved_edges(fitted, work, screen, work), fitted);
+        assert_eq!(super::trim_reserved_edges(outer, screen, screen, screen), outer);
+    }
+
+    #[test]
+    fn trims_only_reserved_edges_on_a_secondary_monitor() {
+        let screen = [-1920, -300, 0, 780];
+        let work = [-1920, -300, 0, 732];
+        let outer = [-1929, -309, 9, 789];
+        assert_eq!(super::trim_reserved_edges(outer, screen, screen, work), [-1929, -309, 9, 741]);
+    }
     #[test]
     fn frame_overhang_respects_borderless_and_custom_inset_windows() {
         use windows_sys::Win32::Foundation::RECT;

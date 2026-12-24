@@ -199,7 +199,8 @@ pub(super) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
                 confirm();
             }
         }
-        (Op::Monitor, _) => display::select_monitor(i),
+        // not during the countdown: keep / revert act on the selected display
+        (Op::Monitor, _) => if APP.with_borrow(|a| a.pending == 0) { display::select_monitor(i) },
         (Op::Look(id), _) => look::choose(id, i),
         (Op::LiveScreen, _) => live::pick_screen(i),
         (Op::Topology, _) => {

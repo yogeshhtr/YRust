@@ -1070,7 +1070,7 @@ impl App {
         }
         // Elevated windows can miss appearance broadcasts from unelevated settings apps.
         self.refresh_system_theme();
-        let every = if self.hidden() { 4900 } else { 900 };
+        let Some(every) = Self::refresh_floor_ms(self.data.borrow().cfg.speed, self.hidden()) else { return };
         if self.last_tick.get().elapsed() >= Duration::from_millis(every) {
             self.last_tick.set(Instant::now());
             self.tick();
@@ -1752,6 +1752,11 @@ impl App {
         }
     }
 
+    /// Keep the 100 ms timer tolerance at each speed, and the existing tray throttle.
+    pub(super) fn refresh_floor_ms(speed: u8, hidden: bool) -> Option<u64> {
+        Self::speed_ms(speed).map(|ms| if hidden { 4900 } else { u64::from(ms.saturating_sub(100)) })
+    }
+
     pub fn save_settings(&self) {
         let ui = self.ui.borrow();
         let mut d = self.data.borrow_mut();
@@ -1886,7 +1891,7 @@ fn build_menu(items: &[MI], acts: &mut Vec<Act>) -> HMENU {
 
 /// Тёмные/светлые системные меню (недокументированные функции uxtheme: 135 — SetPreferredAppMode, 136 — FlushMenuThemes).
 pub fn set_menu_theme(dark: bool) {
-    use winapi::um::libloaderapi::{GetProcAddress, LoadLibraryW};
+    use winapi::um::libloaderapi::{FreeLibrary, GetProcAddress, LoadLibraryW};
     unsafe {
         let lib = LoadLibraryW(wide("uxtheme.dll").as_ptr());
         if lib.is_null() {
@@ -1902,6 +1907,7 @@ pub fn set_menu_theme(dark: bool) {
             let f: extern "system" fn() = std::mem::transmute(flush);
             f();
         }
+        FreeLibrary(lib);
     }
 }
 
@@ -1951,10 +1957,15 @@ mod tests {
     #[test]
     fn update_speed_matches_the_windows_choices() {
         use super::App;
-        assert_eq!(App::speed_ms(0), Some(500)); // высокая
-        assert_eq!(App::speed_ms(1), Some(1000)); // обычная
-        assert_eq!(App::speed_ms(2), Some(4000)); // низкая
+        for (speed, interval, floor) in [(0, 500, 400), (1, 1000, 900), (2, 4000, 3900)] {
+            assert_eq!(App::speed_ms(speed), Some(interval));
+            assert_eq!(App::refresh_floor_ms(speed, false), Some(floor)); // allow timer jitter
+            assert_eq!(App::refresh_floor_ms(speed, true), Some(4900)); // tray unchanged
+        }
         assert_eq!(App::speed_ms(3), None); // приостановлено: такта нет вовсе
+        for hidden in [false, true] {
+            assert_eq!(App::refresh_floor_ms(3, hidden), None);
+        }
     }
 
     #[test]
