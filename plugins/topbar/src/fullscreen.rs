@@ -21,6 +21,15 @@ pub(super) fn left_for_real(minimized: bool, other_program_in_front: bool, stabl
     minimized && other_program_in_front && stable_ms >= FRONT_STABLE_MS
 }
 
+/// Telegram Desktop's fullscreen media viewer closes by hiding its window and giving the front back to the chat window of
+/// the same process (#2003): the viewer still exists and the foreground window is no other program, so neither the "gone"
+/// nor the "another program" rule fires and the bar waited out the whole settling time. A hidden fullscreen window with a
+/// shown, not minimized, not fullscreen window of its own program in front is the user back in that app: no wait. A game
+/// switching modes keeps its window shown, or brings up a fullscreen window of its own.
+pub(crate) fn back_to_own_window(hidden: bool, same_process: bool, fg_shown: bool, fg_minimized: bool, fg_fullscreen: bool) -> bool {
+    hidden && same_process && fg_shown && !fg_minimized && !fg_fullscreen
+}
+
 /// How long `fg` has held the front, when it is an ordinary shown window of another program than `w`.
 unsafe fn front_of_another_program(w: HWND, fg: HWND) -> Option<u64> {
     let now = now_ms();
@@ -217,16 +226,27 @@ pub(super) unsafe fn fs_settled(now_fs: bool) -> bool {
     }
     // the same window back with a frame (video left fullscreen) or gone: no game switching, no wait (#269)
     let w = FS_WND.get() as HWND;
-    if !w.is_null() && (IsWindow(w) == 0 || (GetForegroundWindow() == w && IsIconic(w) == 0 && GetWindowLongW(w, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION)) {
+    let fg = GetForegroundWindow();
+    if !w.is_null() && (IsWindow(w) == 0 || (fg == w && IsIconic(w) == 0 && GetWindowLongW(w, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION)) {
         FS_OFF.set(0);
         return false;
     }
     // minimized or hidden, and another program's window has held the front for a moment: the user left it, no waiting (a
     // game that only switches modes keeps its window shown)
-    let front = front_of_another_program(w, GetForegroundWindow());
+    let front = front_of_another_program(w, fg);
     if !w.is_null() && left_for_real(IsIconic(w) != 0 || IsWindowVisible(w) == 0, front.is_some(), front.unwrap_or(0)) {
         FS_OFF.set(0);
         return false;
+    }
+    // Telegram's viewer hides and its chat window takes the front back inside the same process (#2003): no waiting
+    if !w.is_null() && !fg.is_null() && fg != w {
+        let (mut mine, mut theirs) = (0u32, 0u32);
+        GetWindowThreadProcessId(w, &mut mine);
+        GetWindowThreadProcessId(fg, &mut theirs);
+        if back_to_own_window(IsWindowVisible(w) == 0, mine != 0 && mine == theirs, IsWindowVisible(fg) != 0, IsIconic(fg) != 0, covers_own_monitor(fg)) {
+            FS_OFF.set(0);
+            return false;
+        }
     }
     let now = now_ms();
     if FS_OFF.get() == 0 {
@@ -244,6 +264,14 @@ pub(super) unsafe fn fs_settled(now_fs: bool) -> bool {
 /// and they take off both. An app that is frameless by design keeps the sizing border while it is merely maximized.
 pub(crate) fn bare(style: u32) -> bool {
     style & WS_CAPTION != WS_CAPTION && style & WS_THICKFRAME == 0
+}
+
+/// Does `w` cover whole the monitor it is on (a fullscreen game, video or viewer)?
+unsafe fn covers_own_monitor(w: HWND) -> bool {
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    if GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 { return false; }
+    window_covers_monitor(w, mi.rcMonitor, GetWindowLongW(w, GWL_STYLE) as u32, IsZoomed(w) != 0)
 }
 
 unsafe fn window_covers_monitor(w: HWND, monitor: RECT, style: u32, zoomed: bool) -> bool {
@@ -291,21 +319,76 @@ pub(super) fn in_the_way(class: &str, zoomed: bool, win: [i32; 4], bar: [i32; 4]
     zoomed || (class != "RustExplorer" && win[0] < bar[2] && win[2] > bar[0] && win[1] < bar[3] && win[3] > bar[1])
 }
 
-/// Smart auto-hide: the foreground window on the bar's monitor is maximized or reaches under the bar (#458).
+/// What smart auto-hide asks of a window.
+struct Front { monitor: isize, class: String, zoomed: bool, rect: [i32; 4] }
+
+/// The window in front on `monitor` is in the way of its bar: the one with the focus, or while another monitor has that,
+/// the first of `windows` (front to back). Working on one screen does not bring the bar over a window that fills another.
+fn covered(monitor: isize, bar: [i32; 4], focused: Option<Front>, mut windows: impl Iterator<Item = Front>) -> bool {
+    let front = focused.filter(|w| w.monitor == monitor).or_else(|| windows.find(|w| w.monitor == monitor));
+    front.is_some_and(|w| in_the_way(&w.class, w.zoomed, w.rect, bar))
+}
+
+#[cfg(test)]
+#[test]
+fn a_covered_bar_stays_hidden_while_another_monitor_has_the_focus() {
+    let bar = [1920, 1032, 3840, 1080]; // on monitor 2, right of monitor 1
+    let win = |monitor, zoomed, rect| Front { monitor, class: "Notepad".into(), zoomed, rect };
+    let left = || win(1, true, [-8, -8, 1928, 1040]);
+    let full = || win(2, true, [1912, -8, 3848, 1088]);
+    let small = || win(2, false, [2000, 100, 2600, 700]);
+    let desktop = || Front { class: "Progman".into(), ..win(1, false, [0, 0, 3840, 1080]) };
+    let hides = |focused, windows: Vec<Front>| covered(2, bar, focused, windows.into_iter());
+    assert!(hides(Some(left()), vec![left(), full()]), "the focus is on monitor 1");
+    assert!(hides(Some(desktop()), vec![full()]), "the desktop has the focus");
+    assert!(hides(None, vec![full()]), "nothing has it");
+    assert!(!hides(Some(left()), vec![left(), small(), full()]), "a small window is in front on monitor 2");
+    assert!(!hides(Some(left()), vec![left()]), "monitor 2 is empty");
+    // with the focus on monitor 2 its window decides, as on a single monitor
+    assert!(hides(Some(full()), vec![small()]));
+    assert!(!hides(Some(small()), vec![full()]));
+}
+
+/// The app windows from front to back: no minimized, hidden or other desktop's ones, and none that is always on top (it
+/// floats over the window in front).
+unsafe fn windows_in_front() -> impl Iterator<Item = HWND> {
+    let first = GetTopWindow(null_mut());
+    std::iter::successors((!first.is_null()).then_some(first), |&w| Some(GetWindow(w, GW_HWNDNEXT)).filter(|w| !w.is_null()))
+        .take(400) // the order can change on the way: never an endless walk
+        .filter(|&w| {
+            let mut app: Vec<HWND> = Vec::new();
+            if IsWindowVisible(w) != 0 && IsIconic(w) == 0 && GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST == 0 {
+                collect(w, &mut app as *mut _ as LPARAM);
+            }
+            !app.is_empty()
+        })
+}
+
+/// Smart auto-hide: the window in front on the bar's monitor is maximized or reaches under the bar (#458).
 pub(crate) unsafe fn front_covers(bar_wnd: HWND, bar: [i32; 4]) -> bool {
     let fg = GetForegroundWindow();
     // The main bar slides off screen and can cross onto an adjacent display. Secondary
     // bars hide in place, so their HWND still identifies the monitor they belong to.
     let monitor = if bar_wnd == BAR.load(Relaxed) as HWND { crate::barmon::hmon() } else { MonitorFromWindow(bar_wnd, MONITOR_DEFAULTTONEAREST) };
-    if fg.is_null() || fg == bar_wnd || IsIconic(fg) != 0 || IsWindowVisible(fg) == 0
-        || MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) != monitor {
+    let read = |w: HWND| {
+        let mut cls = [0u16; 64];
+        let n = GetClassNameW(w, cls.as_mut_ptr(), 64).max(0) as usize;
+        let mut r: RECT = zeroed();
+        GetWindowRect(w, &mut r);
+        Front {
+            monitor: MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) as isize,
+            class: String::from_utf16_lossy(&cls[..n]),
+            zoomed: IsZoomed(w) != 0,
+            rect: [r.left, r.top, r.right, r.bottom],
+        }
+    };
+    let focused = (!fg.is_null()).then(|| read(fg));
+    let here = focused.as_ref().is_some_and(|w| w.monitor == monitor as isize);
+    // a hidden window has the focus while a tray icon's menu is open: the bar it came from stays
+    if fg == bar_wnd || (!fg.is_null() && IsWindowVisible(fg) == 0) || (here && IsIconic(fg) != 0) {
         return false;
     }
-    let mut cls = [0u16; 64];
-    let n = GetClassNameW(fg, cls.as_mut_ptr(), 64).max(0) as usize;
-    let mut r: RECT = zeroed();
-    GetWindowRect(fg, &mut r);
-    in_the_way(&String::from_utf16_lossy(&cls[..n]), IsZoomed(fg) != 0, [r.left, r.top, r.right, r.bottom], bar)
+    covered(monitor as isize, bar, focused, windows_in_front().map(read))
 }
 
 /// Where the shown main bar is.

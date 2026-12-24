@@ -1,7 +1,11 @@
 //! rust-explorer: search, folder sizes and network drives.
 //! (split out of main.rs; shares its items through `super::*`).
 
+mod gone;
+
 use super::*;
+use gone::{drop_waiting, show_title};
+pub(crate) use gone::{after_job, drop_hits};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, atomic::{AtomicU32, AtomicU64, Ordering::{AcqRel, Acquire}}};
 
@@ -323,13 +327,12 @@ fn search_title(q: &str, n: usize, where_: &str, more: &str, live: bool) -> Stri
     }
 }
 
-fn prepare_search_list(h: HWND, q: &str, rows: Vec<Row>, title: &str, live: bool) {
+fn prepare_search_list(h: HWND, q: &str, rows: Vec<Row>, where_: &str, more: &str, live: bool) {
     SEARCH_LIVE.store(live, Relaxed);
     ui::set_search(Some(q.to_string()));
-    unsafe {
-        SetWindowTextW(h, w(title).as_ptr());
-        InvalidateRect(ST.with_borrow(|st| st.tab), ptr::null(), 0);
-    }
+    drop_waiting(None);
+    show_title(h, q, rows.len(), where_, more, live);
+    unsafe { InvalidateRect(ST.with_borrow(|st| st.tab), ptr::null(), 0) };
     // search hits are a flat list on the virtual list, also when the folder behind them is grouped in the icon view
     if ST.with_borrow(|st| st.grouped_icons) {
         sync_group_state();
@@ -358,8 +361,7 @@ fn prepare_search_list(h: HWND, q: &str, rows: Vec<Row>, title: &str, live: bool
 }
 
 fn start_local_search(h: HWND, root: PathBuf, q: String, where_: String) {
-    let title = search_title(&q, 0, &where_, "", true);
-    prepare_search_list(h, &q, Vec::new(), &title, true);
+    prepare_search_list(h, &q, Vec::new(), &where_, "", true);
     let era = wm::LISTING.current();
     let hw = h as isize;
     std::thread::spawn(move || {
@@ -393,14 +395,11 @@ pub(super) fn on_search_step(h: HWND, step: SearchStep) {
     if step.done {
         SEARCH_LIVE.store(false, Relaxed);
         let more = local_search_note(&step.q, step.cut, step.flipped);
-        let title = search_title(&step.q, n, &step.where_, &more, false);
-        unsafe {
-            SetWindowTextW(h, w(&title).as_ptr());
-            InvalidateRect(list, ptr::null(), 1);
-        }
+        show_title(h, &step.q, n, &step.where_, &more, false);
+        unsafe { InvalidateRect(list, ptr::null(), 1) };
+        drop_waiting(Some(h));
     } else {
-        let title = search_title(&step.q, n, &step.where_, "", true);
-        unsafe { SetWindowTextW(h, w(&title).as_ptr()) };
+        show_title(h, &step.q, n, &step.where_, "", true);
     }
 }
 
@@ -417,8 +416,7 @@ pub(super) fn search(h: HWND, q: &str) {
         SearchScope::All => {
             let (rows, more, indexed) = query_pipes('A'..='Z', q);
             if indexed {
-                let title = search_title(q, rows.len(), "", &more, false);
-                prepare_search_list(h, q, rows, &title, false);
+                prepare_search_list(h, q, rows, "", &more, false);
             } else {
                 start_local_search(h, dir, q.to_string(), folder_where());
             }
@@ -428,8 +426,7 @@ pub(super) fn search(h: HWND, q: &str) {
                 let where_ = tf!(" на диске {}:", " on {}:", ja: "（{}: 内）", pt: " em {}:", zh: "（{}: 中）", es: " en {}:", de: " auf {}:", fr: " sur {} :", tr: " ({}:)", tw: "（{}: 中）", ko: " ({}:)", uk: " на диску {}:", d);
                 let (rows, more, indexed) = query_pipes([d], q);
                 if indexed {
-                    let title = search_title(q, rows.len(), &where_, &more, false);
-                    prepare_search_list(h, q, rows, &title, false);
+                    prepare_search_list(h, q, rows, &where_, &more, false);
                 } else {
                     start_local_search(h, PathBuf::from(format!("{d}:\\")), q.to_string(), where_);
                 }

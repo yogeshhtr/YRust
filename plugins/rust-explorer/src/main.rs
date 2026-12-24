@@ -173,6 +173,37 @@ thread_local! {
 static SORT_COL: AtomicUsize = AtomicUsize::new(0); // 0 name, 1 size, 2 modified
 static SORT_ASC: AtomicBool = AtomicBool::new(true);
 static SHOW_HIDDEN: AtomicBool = AtomicBool::new(false); // Ctrl+H
+/// Present: folder windows show hidden files, as last picked (Ctrl+H or folder menu).
+pub(crate) fn show_hidden_marker() -> PathBuf { mixed_marker().with_file_name("show-hidden") }
+
+pub(crate) fn write_show_hidden_marker(path: &Path, on: bool) {
+    if on {
+        if let Some(d) = path.parent() { let _ = fs::create_dir_all(d); }
+        let _ = fs::write(path, "1");
+    } else {
+        let _ = fs::remove_file(path);
+    }
+}
+
+pub(crate) fn load_show_hidden_from(flag: &AtomicBool, path: &Path) -> bool {
+    let on = path.exists();
+    flag.store(on, Relaxed);
+    on
+}
+
+pub(crate) fn toggle_show_hidden_at(flag: &AtomicBool, path: &Path) -> bool {
+    let on = !flag.fetch_xor(true, Relaxed);
+    write_show_hidden_marker(path, on);
+    on
+}
+
+pub(crate) fn load_show_hidden() {
+    load_show_hidden_from(&SHOW_HIDDEN, &show_hidden_marker());
+}
+
+pub(crate) fn toggle_show_hidden() {
+    toggle_show_hidden_at(&SHOW_HIDDEN, &show_hidden_marker());
+}
 static NAV: AtomicBool = AtomicBool::new(false); // loading from the back / forward trail: do not record it again
 const TAB_MAGIC: usize = 0x5258_5441; // WM_COPYDATA's dwData for it
 const TAB_MOVE_MAGIC: usize = 0x5258_544D; // WM_COPYDATA's dwData for the folder of a moved tab: "slot\0folder"
@@ -526,7 +557,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 let done = wm::JOB.take(wp);
                 if done.invalidate_undo { record_unsupported(); }
                 else if let Some(undo) = done.undo { record(undo); }
-                reload(h);
+                after_job(h);
                 ui::status_dirty(h);
                 if let Some(e) = done.err { MessageBoxW(h, w(&e).as_ptr(), w("YRust Explorer").as_ptr(), MB_ICONWARNING); }
                 if let Some(seq) = done.cut { actions::cut_arrived(seq); }
@@ -591,10 +622,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 0
             }
             WM_ICON => { on_found(wp); 0 }
-            WM_SEARCH => {
-                on_search_step(h, wm::SEARCH.take(wp));
-                0
-            }
+            WM_SEARCH => { on_search_step(h, wm::SEARCH.take(wp)); 0 }
+            wm::WM_GONE => { drop_hits(h, wm::GONE.take(wp)); 0 }
             WM_LOOK => { look(wp); 0 }
             WM_THUMB => {
                 let (era, row, bmp) = wm::THUMB.take(wp);
@@ -637,7 +666,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                     } else if is_this_pc_address(text) || text.eq_ignore_ascii_case(pc_label()) {
                         load(h, THIS_PC.into());
                     } else {
-                        open_path(h, PathBuf::from(text));
+                        open_path(h, address_path(text));
                     }
                 }
                 SetWindowTextW(edit, w(&address_text(&cur_dir())).as_ptr()); // also undoes a bad path / Esc
@@ -779,6 +808,23 @@ unsafe fn toggle_fullscreen(h: HWND) { unsafe {
     }
 }}
 
+/// The mouse wheel over the folder area (items, empty space and margins). With Ctrl: bigger or smaller, as in Explorer.
+/// Without it: empty space in the list reports itself transparent, so there and in the left margin Windows gives the wheel
+/// to the window behind the list, which passes it on (#1779). True when the message is done with.
+unsafe fn folder_wheel(msg: &MSG) -> bool {
+    let list = ST.with_borrow(|st| st.list);
+    unsafe {
+        if msg.wParam & 0x0008 != 0 { // 8 = MK_CONTROL
+            if msg.hwnd != list && !ui::over_list_area(list, msg.lParam) { return false; }
+            zoom(GetAncestor(msg.hwnd, GA_ROOT), (msg.wParam >> 16) as u16 as i16 as i32);
+        } else {
+            if desk() || msg.hwnd != GetParent(list) || !ui::over_list_area(list, msg.lParam) { return false; }
+            SendMessageW(list, WM_MOUSEWHEEL, msg.wParam, msg.lParam);
+        }
+    }
+    true
+}
+
 fn main() {
     // Windows' PDF and Office filters read a file for the quick look in a process of their own
     if yrust_common::extract::serve_filter() {
@@ -915,14 +961,7 @@ fn main() {
                     continue;
                 }
             }
-            // Ctrl+wheel over the folder area (items, empty space and margins): bigger or smaller, as in Explorer
-            if msg.message == WM_MOUSEWHEEL && msg.wParam & 0x0008 != 0 { // 8 = MK_CONTROL
-                let list = ST.with_borrow(|st| st.list);
-                if msg.hwnd == list || ui::over_list_area(list, msg.lParam) {
-                    zoom(GetAncestor(msg.hwnd, GA_ROOT), (msg.wParam >> 16) as u16 as i16 as i32);
-                    continue;
-                }
-            }
+            if msg.message == WM_MOUSEWHEEL && folder_wheel(&msg) { continue; }
             if msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN {
                 let mods = yrust_common::shortcuts::current_mods();
                 let is_undo = yrust_common::shortcuts::get(yrust_common::shortcuts::Action::ExplorerUndo).matches(mods, msg.wParam as u32);
@@ -1106,7 +1145,8 @@ mod tests {
         assert_eq!(super::bar_strips(Side::Top, Style::Normal, false, top_hidden, 1080), (34, 0));
         assert_eq!(super::bar_strips(Side::Bottom, Style::Normal, false, bottom, 1080), (0, 34));
         assert_eq!(super::bar_strips(Side::Bottom, Style::Normal, false, bottom_hidden, 1080), (0, 34));
-        assert_eq!(super::bar_strips(Side::Bottom, Style::Tiling, false, top, 1080), (34, 0));
+        assert_eq!(super::bar_strips(Side::Top, Style::Tiling, false, top, 1080), (34, 0));
+        assert_eq!(super::bar_strips(Side::Bottom, Style::Tiling, false, bottom, 1080), (0, 34));
         assert_eq!(super::bar_strips(Side::Top, Style::Normal, true, top, 1080), (0, 0));
 
         // Side bar strips (visible, mid-slide, fullscreen-slid-off, autohide, and secondary monitors).
@@ -1140,7 +1180,7 @@ mod tests {
         assert_eq!(find(0, "x"), None); // no match: the selection stays
         assert_eq!(find(0, ""), None);
         assert_eq!(find(99, "a"), Some(1)); // a stale start row is clamped
-        assert_eq!(super::find_row(0, 0, "a", |_| None), None);
+        assert_eq!(super::find_row(0, 0, "a", |_| None::<String>), None);
     }
 
     #[test]
@@ -1221,6 +1261,24 @@ mod tests {
         let _ = fs::remove_dir(&d);
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), ds);
         assert!(!console_dir(Path::new(r"Portable devices\Phone")) && !console_dir(&d.join(super::BIN)));
+    }
+
+    /// rs-shell starts us with NUL as standard input: a console opened from here must not get it, or it closes at once (#1890).
+    #[test]
+    fn consoles_stay_open_when_our_own_input_is_nul() {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::{Console::{GetStdHandle, STD_INPUT_HANDLE, SetStdHandle}, Threading::{TerminateProcess, WaitForSingleObject}};
+        let sys = PathBuf::from(env::var_os("SystemRoot").unwrap()).join("System32");
+        let nul = fs::File::open("NUL").unwrap();
+        let old = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
+        unsafe { SetStdHandle(STD_INPUT_HANDLE, nul.as_raw_handle() as _) };
+        let started = spawn_console(&sys.join("cmd.exe"), &env::temp_dir(), SW_HIDE);
+        unsafe { SetStdHandle(STD_INPUT_HANDLE, old) };
+        let p = started.unwrap();
+        let waited = unsafe { WaitForSingleObject(p.as_raw_handle() as _, 2000) };
+        unsafe { TerminateProcess(p.as_raw_handle() as _, 0) };
+        assert_eq!(waited, WAIT_TIMEOUT, "cmd closed by itself");
+        assert!(spawn_console(&sys.join("no such console.exe"), &env::temp_dir(), SW_HIDE).is_err());
     }
 
     #[test]
@@ -1360,6 +1418,44 @@ mod tests {
         assert_eq!(date_text(0), "");
         let t = date_text(132_000_000_000_000_000); // some day in 2019, local time zone
         assert!(t.len() == 16 && t.starts_with("20"), "{t}");
+    }
+
+    #[test]
+    fn show_hidden_persists_across_restarts_and_stays_in_sync_with_marker() {
+        let dir = env::temp_dir().join(format!("rx-show-hidden-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let marker = dir.join("nested").join("show-hidden");
+
+        // Fresh start without a marker defaults to hidden files off.
+        let flag = AtomicBool::new(true);
+        assert!(!load_show_hidden_from(&flag, &marker));
+        assert!(!flag.load(Relaxed));
+
+        // Toggling on writes the marker (creating missing parent folders) and survives a restart.
+        assert!(toggle_show_hidden_at(&flag, &marker));
+        assert!(flag.load(Relaxed));
+        assert!(marker.exists());
+
+        let restarted = AtomicBool::new(false);
+        assert!(load_show_hidden_from(&restarted, &marker));
+        assert!(restarted.load(Relaxed));
+
+        // Another window that still had false locally keeps the marker present when toggled on.
+        let stale = AtomicBool::new(false);
+        assert!(toggle_show_hidden_at(&stale, &marker));
+        assert!(stale.load(Relaxed));
+        assert!(marker.exists());
+
+        // Toggling off removes the marker and stays off after a restart.
+        assert!(!toggle_show_hidden_at(&restarted, &marker));
+        assert!(!restarted.load(Relaxed));
+        assert!(!marker.exists());
+
+        let restarted_off = AtomicBool::new(true);
+        assert!(!load_show_hidden_from(&restarted_off, &marker));
+        assert!(!restarted_off.load(Relaxed));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
 

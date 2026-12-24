@@ -3,6 +3,9 @@
 use std::{cell::RefCell, ffi::c_void, os::windows::ffi::OsStrExt, path::{Path, PathBuf}};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock}, Ole::*, SystemServices::MODIFIERKEYS_FLAGS}, UI::{Shell::{Common::ITEMIDLIST, *}, WindowsAndMessaging::*}}};
 
+mod rename_sink;
+use rename_sink::{RenameSink, Report};
+
 #[derive(Clone, Copy)]
 pub enum Op { Copy, Move, Erase } // Erase: for good, the shell asks first
 
@@ -512,19 +515,24 @@ pub fn delete_recycle(h: *mut c_void, from: &PathBuf, job: std::sync::Arc<super:
 }
 
 /// Rename through the shell: a file in use gets its "Try again" box and a taken name is asked about (#385).
+/// Returns the name the item has now, which can be another one than `new` (see `rename_sink::result`).
 /// Like `fileop`, not while ST is borrowed.
-pub fn rename(h: *mut c_void, from: &PathBuf, new: &str) -> Outcome {
+pub fn rename(h: *mut c_void, from: &PathBuf, new: &str) -> (Outcome, Option<String>) { rename_with(h, from, new, FOF_ALLOWUNDO) }
+
+fn rename_with(h: *mut c_void, from: &PathBuf, new: &str, flags: FILEOPERATION_FLAGS) -> (Outcome, Option<String>) {
+    let report = Report::default();
+    let sink: IFileOperationProgressSink = RenameSink(report.clone()).into();
     unsafe {
         let run = || -> Result<IFileOperation> {
             let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
             fo.SetOwnerWindow(HWND(h))?;
-            fo.SetOperationFlags(FOF_ALLOWUNDO)?;
-            fo.RenameItem(&item(from)?, PCWSTR(wide(&PathBuf::from(new)).as_ptr()), None)?;
+            fo.SetOperationFlags(flags)?;
+            fo.RenameItem(&item(from)?, PCWSTR(wide(&PathBuf::from(new)).as_ptr()), &sink)?;
             Ok(fo)
         };
         match run() {
-            Ok(fo) => perform(fo),
-            Err(e) => Outcome::Failed(e.message()),
+            Ok(fo) => rename_sink::result(perform(fo), new, report.take()),
+            Err(e) => (Outcome::Failed(e.message()), None),
         }
     }
 }
@@ -1338,7 +1346,7 @@ pub fn open_with_files(h: HWND, target: &Path, paths: &[PathBuf]) {
         let open = ut(std::ffi::OsStr::new("open"));
         let hw = HWND(hw as *mut c_void);
         let r = ShellExecuteW(Some(hw), PCWSTR(open.as_ptr()), PCWSTR(file.as_ptr()), PCWSTR(args.as_ptr()), PCWSTR(dptr), SW_SHOWNORMAL);
-        if (r.0 as isize) <= 32 {
+        if crate::actions::try_default_verb(r.0 as isize, GetLastError().0) {
             ShellExecuteW(Some(hw), PCWSTR::null(), PCWSTR(file.as_ptr()), PCWSTR(args.as_ptr()), PCWSTR(dptr), SW_SHOWNORMAL);
         }
     });

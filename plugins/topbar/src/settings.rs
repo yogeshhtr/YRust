@@ -103,7 +103,7 @@ unsafe fn autoscroll(h: HWND, on: bool, x: i32, y: i32) {
 /// Puts every setting of section `s` back to what a fresh install shows there. The saved looks of section 1 go
 /// with it (the reset asks twice).
 unsafe fn reset_section(h: HWND, s: usize) {
-    use i18n::style::{self as st, Side, Style};
+    use i18n::style::{self as st, Style};
     if bar_settings_locked() {
         RESET_ARMED.set(false);
         InvalidateRect(h, null(), 0);
@@ -124,12 +124,12 @@ unsafe fn reset_section(h: HWND, s: usize) {
             relook(true);
         }
         2 => {
-            st::set_side(Side::Bottom);
+            st::reset_side();
             st::set_bar_size(1);
             st::set_icon_size(60);
             st::set_autohide_mode(st::AutoHide::Off);
             st::set_floating(false);
-            off!(Opt::HideDelay, Opt::FitContent, Opt::AppIconPx, Opt::NoIconContrast, Opt::IndicatorStyle, Opt::Attention, Opt::FontPct, Opt::FloatDock, Opt::Spacing, Opt::TrayIconPx);
+            off!(Opt::HideDelay, Opt::FitContent, Opt::AppIconPx, Opt::NoIconContrast, Opt::IndicatorStyle, Opt::Attention, Opt::FontPct, Opt::FloatDock, Opt::Spacing, Opt::TrayIconPx, Opt::NavigationIconPx);
             reload_icons();
             refresh_buttons();
             second::invalidate();
@@ -139,7 +139,7 @@ unsafe fn reset_section(h: HWND, s: usize) {
             st::set_align_left(!i18n::win11());
             st::set_start_left(false);
             st::set_tray_all(false);
-            off!(Opt::StartFirst, Opt::NeverCombine, Opt::NoSearch, Opt::SearchPill, Opt::NoTaskView, Opt::StartGrid, Opt::StartAll, Opt::NoDiscordCount, Opt::Keyboard, Opt::NoGear, Opt::NoStartPins, Opt::RecycleBin, Opt::PowerOrder, Opt::SwitchUser, Opt::CpuWidget, Opt::MemWidget, Opt::GpuWidget, Opt::NetWidget, Opt::CompactStats);
+            off!(Opt::StartFirst, Opt::NeverCombine, Opt::NoSearch, Opt::SearchPill, Opt::NoTaskView, Opt::StartGrid, Opt::StartAll, Opt::NoDiscordCount, Opt::Keyboard, Opt::NoGear, Opt::NoStartPins, Opt::RecycleBin, Opt::PowerOrder, Opt::SwitchUser, Opt::CpuWidget, Opt::MemWidget, Opt::GpuWidget, Opt::NetWidget, Opt::CompactStats, Opt::NoStartSearch, Opt::StartRecent);
             crate::set_power_shown(true);
             refresh_buttons();
             second::invalidate();
@@ -148,7 +148,7 @@ unsafe fn reset_section(h: HWND, s: usize) {
         4 => {
             crate::set_stick(false);
             st::set_alttab_per_monitor(false);
-            off!(Opt::OwnMonitor, Opt::MenuClick, Opt::GroupClick, Opt::MidNew, Opt::NoDragSnap, Opt::NoKill, Opt::BigAltTab, Opt::NoAltHover, Opt::NoToasts, Opt::SecondNoStart, Opt::SecondNoPins, Opt::SecondNoTray, Opt::SecondNoClock);
+            off!(Opt::OwnMonitor, Opt::MenuClick, Opt::GroupClick, Opt::MidNew, Opt::NoDragSnap, Opt::NoKill, Opt::BigAltTab, Opt::NoAltHover, Opt::NoToasts, Opt::SecondNoStart, Opt::SecondNoPins, Opt::SecondNoTray, Opt::SecondNoClock, Opt::DragCancel);
             crate::barmon::set_chosen("");
             second::set_enabled(true);
             second::invalidate();
@@ -156,10 +156,10 @@ unsafe fn reset_section(h: HWND, s: usize) {
             relook(false);
         }
         5 => {
-            off!(Opt::Island, Opt::IslandNotch, Opt::IslandStats, Opt::IslandSpeed, Opt::IslandDelay, Opt::IslandQuiet, Opt::IslandFullscreen);
+            off!(Opt::Island, Opt::IslandNotch, Opt::IslandStats, Opt::IslandSpeed, Opt::IslandDelay, Opt::IslandQuiet, Opt::IslandFullscreen, Opt::IslandRest);
             island::update();
         }
-        6 => off!(Opt::NoSnip, Opt::ShotAlways, Opt::PrtScRegion, Opt::ShotNoClip, Opt::ShotNoFile, Opt::ShotFormat, Opt::ShotQuality, Opt::ShotUpload, Opt::ShotKey, Opt::ShotLens, Opt::ColorRgb, Opt::ShotHint),
+        6 => off!(Opt::NoSnip, Opt::ShotAlways, Opt::PrtScRegion, Opt::ShotNoClip, Opt::ShotNoFile, Opt::ShotFormat, Opt::ShotQuality, Opt::ShotUpload, Opt::ShotKey, Opt::ShotLens, Opt::ColorRgb, Opt::ShotHint, Opt::RecNoSound),
         7 => {
             off!(Opt::NepaliDate);
             second::invalidate();
@@ -682,10 +682,10 @@ name = Screenshot %Y-%m-%d %H-%M-%S
 # link = attachments.0.url
 ";
 
-/// None when the file exists but cannot be read: writing the template over it would lose the user's settings.
+/// The text to change and write back. None when the file exists but cannot be read exactly: writing would lose the user's settings.
 fn shot_text() -> Option<String> {
-    match std::fs::read_to_string(shot::cfg_file()) {
-        Ok(s) => Some(s),
+    match std::fs::read(shot::cfg_file()) {
+        Ok(b) => shotcfg::exact(&b),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(SHOT_TEMPLATE.replace('\n', "\r\n")),
         Err(_) => None,
     }
@@ -981,7 +981,7 @@ unsafe fn rows(s: usize) -> Vec<Row> {
             .collect();
             let mut rows = vec![
                 head(t!("Положение", "Position", ja: "位置", pt: "Posição", zh: "位置", es: "Posición", tr: "Konum", tw: "位置", ko: "위치", uk: "Положення")),
-                choice(t!("Где панель", "Where the bar is", ja: "バーの位置", pt: "Onde fica a barra", zh: "任务栏位置", es: "Dónde está la barra", de: "Wo die Leiste ist", fr: "Position de la barre", tr: "Çubuk nerede dursun?", tw: "工作列所在位置", ko: "작업 표시줄 위치", uk: "Де панель"), &sides, st::side(), |s| {
+        choice(t!("Где панель", "Where the bar is", ja: "バーの位置", pt: "Onde fica a barra", zh: "任务栏位置", es: "Dónde está la barra", de: "Wo die Leiste ist", fr: "Position de la barre", tr: "Çubuk nerede dursun?", tw: "工作列所在位置", ko: "작업 표시줄 위치", uk: "Де панель"), &sides, if crate::at_top() { Side::Top } else { st::side() }, |s| {
                     st::set_side(s);
                     relook(true);
                 }),
@@ -1258,7 +1258,11 @@ unsafe fn rows(s: usize) -> Vec<Row> {
             toggle(t!("Alt+Tab показывает окна только своего монитора", "Alt+Tab shows only the windows of its monitor", ja: "Alt+Tab はそのモニターのウィンドウだけを表示", pt: "Alt+Tab mostra só as janelas do próprio monitor", zh: "Alt+Tab 只显示本显示器上的窗口", es: "Alt+Tab muestra solo las ventanas de su monitor", de: "Alt+Tab zeigt nur die Fenster des eigenen Monitors", fr: "Alt+Tab affiche uniquement les fenêtres de l’écran concerné", tr: "Alt+Tab yalnızca bulunduğu ekranın pencerelerini gösterir", tw: "Alt+Tab 僅顯示目前顯示器的視窗", ko: "Alt+Tab에 현재 모니터의 창만 표시", uk: "Alt+Tab показує вікна лише свого монітора"), st::alttab_per_monitor(), || st::set_alttab_per_monitor(!st::alttab_per_monitor())),
             toggle(t!("Клик по кнопке с несколькими окнами показывает превью", "Clicking a button with several windows shows previews", ja: "複数ウィンドウのボタンをクリックするとプレビュー", pt: "Clicar num botão com várias janelas mostra miniaturas", zh: "点击多窗口按钮时显示预览", es: "Hacer clic en un botón con varias ventanas muestra vistas previas", de: "Ein Klick auf eine Schaltfläche mit mehreren Fenstern zeigt Vorschauen", fr: "Cliquer sur un bouton associé à plusieurs fenêtres affiche leurs aperçus", tr: "Birden çok penceresi olan düğmeye tıklayınca önizlemeleri göster", tw: "按一下包含多個視窗的按鈕時顯示預覽", ko: "여러 창이 있는 단추를 클릭하면 미리 보기 표시", uk: "Клацання по кнопці з кількома вікнами показує мініатюри"), crate::opt(Opt::MenuClick) == 0, || flip(Opt::MenuClick)).hint(if crate::opt(Opt::GroupClick) != 0 { t!("только в обычном режиме", "Default mode only", ja: "既定モードのみ", pt: "apenas no modo Padrão", zh: "仅默认模式生效", es: "solo en modo Por defecto", de: "nur im Standardmodus", fr: "mode Par défaut uniquement", tr: "yalnızca Varsayılan modda", tw: "僅預設模式生效", ko: "기본값 모드에서만", uk: "лише в типовому режимі") } else { "" }),
             choice(t!("Клик по группе окон", "Grouped icon click", ja: "グループアイコンのクリック", pt: "Clique em ícone agrupado", zh: "点击分组图标", es: "Clic en icono agrupado", de: "Klick auf Gruppensymbol", fr: "Clic sur icône groupée", tr: "Gruplanmış simge tıklaması", tw: "點擊群組圖示", ko: "그룹 아이콘 클릭", uk: "Клацання по групі вікон"), &group_clicks, crate::opt(Opt::GroupClick), |v| crate::set_opt(Opt::GroupClick, v)),
-            choice(t!("Средний клик по кнопке", "Middle click on a button", ja: "ボタンの中クリック", pt: "Clique do meio num botão", zh: "鼠标中键点击按钮", es: "Clic central en un botón", de: "Mittelklick auf eine Schaltfläche", fr: "Clic du milieu sur un bouton", tr: "Düğmeye orta tıklama", tw: "在按鈕上按中鍵", ko: "단추에서 마우스 가운데 클릭", uk: "Середній клік по кнопці"), &[(0u32, t!("Закрыть окно", "Close window", ja: "ウィンドウを閉じる", pt: "Fechar janela", zh: "关闭窗口", es: "Cerrar ventana", de: "Fenster schließen", fr: "Fermer la fenêtre", tr: "Pencereyi kapat", tw: "關閉視窗", ko: "창 닫기", uk: "Закрити вікно").to_string()), (1, t!("Новое окно приложения", "Open new instance", ja: "アプリの新しいウィンドウを開く", pt: "Abrir nova instância", zh: "打开新实例", es: "Abrir nueva instancia", de: "Neue Instanz öffnen", fr: "Ouvrir une nouvelle instance", tr: "Yeni örnek aç", tw: "開啟新應用程式視窗", ko: "새 인스턴스 열기", uk: "Нове вікно програми").to_string())], crate::opt(Opt::MidNew), |v| crate::set_opt(Opt::MidNew, v)),
+    choice(t!("Средний клик по кнопке", "Middle click on a button", ja: "ボタンの中クリック", pt: "Clique do meio num botão", zh: "鼠标中键点击按钮", es: "Clic central en un botón", de: "Mittelklick auf eine Schaltfläche", fr: "Clic du milieu sur un bouton", tr: "Düğmeye orta tıklama", tw: "在按鈕上按中鍵", ko: "단추에서 마우스 가운데 클릭", uk: "Середній клік по кнопці", cs: "Kliknutí prostředním tlačítkem na tlačítko aplikace"), &[
+        (0u32, t!("Закрыть окно", "Close window", ja: "ウィンドウを閉じる", pt: "Fechar janela", zh: "关闭窗口", es: "Cerrar ventana", de: "Fenster schließen", fr: "Fermer la fenêtre", tr: "Pencereyi kapat", tw: "關閉視窗", ko: "창 닫기", uk: "Закрити вікно", cs: "Zavřít okno").to_string()),
+        (1, t!("Новое окно приложения", "Open new instance", ja: "アプリの新しいウィンドウを開く", pt: "Abrir nova instância", zh: "打开新实例", es: "Abrir nueva instancia", de: "Neue Instanz öffnen", fr: "Ouvrir une nouvelle instance", tr: "Yeni örnek aç", tw: "開啟新應用程式視窗", ko: "새 인스턴스 열기", uk: "Нове вікно програми", cs: "Otevřít novou instanci").to_string()),
+        (2, t!("Без действия", "Do nothing", zh: "无动作", tw: "不執行動作", ja: "何もしない", pt: "Não fazer nada", cs: "Nedělat nic", es: "No hacer nada", de: "Keine Aktion", fr: "Ne rien faire", tr: "İşlem yapma", ko: "동작 없음", uk: "Без дії").to_string()),
+    ], crate::opt(Opt::MidNew), |v| crate::set_opt(Opt::MidNew, v)),
             choice(t!("Отмена перетаскивания", "Cancel a drag", ja: "ドラッグの取り消し", pt: "Cancelar um arrasto", zh: "取消拖拽", es: "Cancelar un arrastre", fr: "Annuler un glissement", tr: "Sürüklemeyi iptal et", tw: "取消拖曳", ko: "드래그 취소", de: "Ziehen abbrechen", uk: "Скасування перетягування"), &[
                 (0, t!("Правой кнопкой", "Right button", ja: "右ボタン", pt: "Botão direito", zh: "右键", es: "Botón derecho", fr: "Bouton droit", tr: "Sağ tuş", tw: "滑鼠右鍵", ko: "오른쪽 버튼", de: "Rechte Maustaste", uk: "Правою кнопкою").to_string()),
                 (1, t!("Средней кнопкой", "Middle button", ja: "中ボタン", pt: "Botão do meio", zh: "中键", es: "Botón central", fr: "Bouton du milieu", tr: "Orta tuş", tw: "滑鼠中鍵", ko: "가운데 버튼", de: "Mittlere Maustaste", uk: "Середньою кнопкою").to_string()),

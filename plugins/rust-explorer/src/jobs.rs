@@ -388,6 +388,14 @@ fn path_inside(path: &Path, base: &Path) -> bool {
     true
 }
 
+/// `paths` without those that lie inside another one of them: deleting the folder takes them along. A selection in search
+/// results can hold both. The order stays; case is ignored, as in `path_inside`.
+pub(super) fn outermost(paths: &[PathBuf]) -> Vec<PathBuf> {
+    let key = |p: &PathBuf| PathBuf::from(p.to_string_lossy().to_lowercase());
+    let all: std::collections::HashSet<PathBuf> = paths.iter().map(key).collect();
+    paths.iter().filter(|p| !key(p).ancestors().skip(1).any(|a| all.contains(a))).cloned().collect()
+}
+
 /// Whether `to` is `src` or lies under it, comparing both lexical spellings and canonical targets (junctions, mapped
 /// drives, UNC aliases, `\\?\` prefixes).
 fn same_or_inside(to: &Path, src: &Path) -> bool {
@@ -634,8 +642,9 @@ pub fn copy(h: isize, from: Vec<PathBuf>, to: PathBuf, cut: Option<u32>) -> bool
         })
     })
 }
+use windows_sys::Win32::Foundation::ERROR_REQUEST_ABORTED;
 
-/// Outcome of a copy that did not fail: finished, cancelled and rolled back (the destination is as it was), or a
+/// Outcome of a copy that did not fail: finished, cancelled and rolled back (see `rollback`), or a
 /// multi-item move cancelled during its final delete phase.
 #[derive(Debug)]
 enum Copied {
@@ -646,11 +655,17 @@ enum Copied {
     PartiallyMoved(Vec<(PathBuf, PathBuf)>),
 }
 
-/// Removes whatever a cancelled copy already made at the destination tops.
-fn rollback_tops(tops: &[(PathBuf, PathBuf)]) {
-    for (_, dst) in tops {
-        if let Ok(m) = fs::symlink_metadata(dst) {
-            let _ = if m.is_dir() { fs::remove_dir_all(dst) } else { fs::remove_file(dst) };
+/// Removes the copies a cancelled job made at the destination tops, for good, so when in doubt an item stays: a file
+/// that does not match its source (someone else's, or changed since), a copy whose source is gone, and a folder that
+/// still holds anything.
+fn rollback(tops: &[(PathBuf, PathBuf)], entries: &[Entry]) {
+    for (root, dst) in tops {
+        for (src, _, size) in entries.iter().rev() {
+            let Ok(relative) = src.strip_prefix(root) else { continue };
+            let copy = if relative.as_os_str().is_empty() { dst.to_owned() } else { dst.join(relative) };
+            // the source is looked for last: `changed_since_copy` calls a missing one unchanged
+            if (size.is_some() && changed_since_copy(src, &copy)) || fs::metadata(src).is_err() { continue; }
+            let _ = remove_entry(&copy, size.is_none());
         }
     }
 }
@@ -712,7 +727,7 @@ fn finish_move_with(tops: &[(PathBuf, PathBuf)], entries: &[Entry], p: &Progress
     let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
     for (i, (src, dst)) in tops.iter().enumerate() {
         if !wait() {
-            rollback_tops(&tops[i..]);
+            rollback(&tops[i..], entries);
             return Ok(if moved.is_empty() { Copied::Cancelled } else { Copied::PartiallyMoved(moved) });
         }
         p.set_current(src);
@@ -762,7 +777,7 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
     p.total_bytes.store(entries.iter().filter_map(|e| e.2).sum(), Relaxed);
     for (_, rel, size) in &entries {
         if !p.wait() {
-            rollback_tops(&tops);
+            rollback(&tops, &entries);
             return Ok(Copied::Cancelled);
         }
         if size.is_none() {
@@ -796,8 +811,10 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
                             p.total_bytes.fetch_sub(e.2.unwrap(), Relaxed);
                             p.total_files.fetch_sub(1, Relaxed);
                         }
-                        Err(_) if p.cancelled() => {
-                            let _ = fs::remove_file(&dst); // CopyFileEx stopped in the middle: no half file left behind
+                        Err(err) if p.cancelled() => {
+                            // CopyFileEx stopped in the middle: no half file left behind. After any other error (the name
+                            // was already taken, say) the file there may be someone else's
+                            if err.raw_os_error() == Some(ERROR_REQUEST_ABORTED as i32) { let _ = fs::remove_file(&dst); }
                         }
                         Err(err) => {
                             if fs::symlink_metadata(&dst).is_ok() { mutated.store(true, Relaxed); } // a partial file may remain
@@ -809,7 +826,7 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
         }
     });
     if p.cancelled() {
-        rollback_tops(&tops);
+        rollback(&tops, &entries);
         return Ok(Copied::Cancelled);
     }
     let errors = errors.into_inner().unwrap();
@@ -822,7 +839,7 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
     tops.retain(|(src, _)| !skipped.contains(src));
     if then_delete {
         if !p.wait() {
-            rollback_tops(&tops);
+            rollback(&tops, &entries);
             return Ok(Copied::Cancelled);
         }
         if let Some(l) = entries.iter().filter(|e| e.2.is_none()).find_map(|e| folder_link_in(&e.0)).or_else(|| from.iter().find(|s| is_folder_link(s)).cloned()) {
@@ -859,6 +876,7 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
 pub fn delete(h: isize, from: Vec<PathBuf>) -> bool {
     let what = t!("Удаление", "Deleting", ja: "削除中", pt: "Excluindo", zh: "正在删除", es: "Eliminando", de: "Löschen", fr: "Suppression", tr: "Siliniyor", tw: "正在刪除", uk: "Видалення").to_string();
     spawn(h, what, move |p| {
+        let from = outermost(&from); // else what is inside a chosen folder is listed twice and reported as not deleted
         let mut entries = vec![];
         for src in &from {
             if !p.wait() { return Ok(JobProduct::Invalidate); }
@@ -950,10 +968,11 @@ fn recycle_queue(h: isize, from: &[PathBuf], p: &Arc<Progress>) -> Recycled {
 
 fn recycle_with(from: &[PathBuf], p: &Progress, mut delete: impl FnMut(&PathBuf) -> super::sh::DeleteResult) -> Recycled {
     use super::sh::Outcome;
+    let from = outermost(from); // the shell no longer finds an item that went with its folder, and that would end the queue
     p.total_files.store(from.len() as u64, Relaxed);
     let mut result = Recycled::empty(Outcome::Done);
     let mut missing = Vec::new();
-    'queue: for src in from {
+    'queue: for src in &from {
         p.set_current(src);
         loop {
             if !p.wait() { break 'queue; }
@@ -1035,8 +1054,12 @@ fn zip_name(rel: &Path) -> String {
 fn zip_now(from: &[PathBuf], dest: &Path, p: &Progress) -> Result<(), String> {
     use crate::zipx::{self, Prepared, Writer};
     let mut entries = vec![];
+    let mut taken = std::collections::HashSet::new(); // lowercased: Windows unpacks names that differ in case onto one file
     for src in from {
-        let name = src.file_name().ok_or_else(|| format!("{}: no name", src.display()))?;
+        let name = src.file_name().ok_or_else(|| format!("{}: no name", src.display()))?.to_string_lossy();
+        // search results and the desktop can hold same-named items from different folders: "x.txt", "x (2).txt"...
+        let is_dir = src.is_dir();
+        let name = (1..).map(|n| crate::new_entry_name(&name, is_dir, n)).find(|n| taken.insert(n.to_lowercase())).unwrap();
         walk(src, PathBuf::from(name), &mut entries).map_err(|e| format!("{}: {e}", src.display()))?;
     }
     entries.retain(|e| e.0 != dest); // packing the folder the archive is written into
@@ -1097,16 +1120,16 @@ pub fn is_archive(p: &Path) -> bool {
     p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip") || e.eq_ignore_ascii_case("7z"))
 }
 
-/// Unpacks each archive into a new folder named after it, next to it.
-pub fn extract(h: isize, archives: Vec<PathBuf>, dir: PathBuf) -> bool {
-    let what = tf!("Распаковка {}", "Extracting {}", ja: "{} を展開中", pt: "Extraindo {}", zh: "正在解压 {}", es: "Extrayendo {}", de: "{} wird entpackt", fr: "Extraction de {}", tr: "{} çıkarılıyor", tw: "正在解壓縮 {}", uk: "Розпакування {}", archives.iter().map(|a| a.file_name().unwrap_or_default().to_string_lossy()).collect::<Vec<_>>().join(", "));
+/// Unpacks each archive into a new folder named after it, in the folder given with it.
+pub fn extract(h: isize, archives: Vec<(PathBuf, PathBuf)>) -> bool {
+    let what = tf!("Распаковка {}", "Extracting {}", ja: "{} を展開中", pt: "Extraindo {}", zh: "正在解压 {}", es: "Extrayendo {}", de: "{} wird entpackt", fr: "Extraction de {}", tr: "{} çıkarılıyor", tw: "正在解壓縮 {}", uk: "Розпакування {}", archives.iter().map(|(a, _)| a.file_name().unwrap_or_default().to_string_lossy()).collect::<Vec<_>>().join(", "));
     spawn(h, what, move |p| {
         p.total_files.store(archives.len() as u64, Relaxed);
-        for a in &archives {
+        for (a, dir) in &archives {
             if !p.wait() { return Ok(JobProduct::None); }
             p.set_current(a);
             let stem = a.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-            let out = free_name(&dir, &stem, true);
+            let out = free_name(dir, &stem, true);
             let r = extract_with(a, &out, p);
             if r.is_err() && p.cancelled() {
                 let _ = fs::remove_dir_all(&out); // the folder is the one just made for this archive
@@ -1368,6 +1391,33 @@ mod tests {
     }
 
     #[test]
+    fn recycling_a_folder_and_a_file_inside_it_goes_on_with_the_rest() {
+        use crate::sh::{DeleteResult, Outcome};
+        let [folder, inside, other] = [r"C:\work\proj", r"C:\work\proj\proj.txt", r"D:\old\proj.zip"].map(PathBuf::from);
+        let p = Progress::new(String::new());
+        let mut seen: Vec<PathBuf> = Vec::new();
+        let result = recycle_with(&[folder.clone(), inside.clone(), other.clone()], &p, |path| {
+            // the file went to the bin with its folder: the shell no longer finds it
+            let gone = path == &inside && seen.contains(&folder);
+            seen.push(path.clone());
+            let outcome = if gone { Outcome::Failed("not found".into()) } else { Outcome::Done };
+            DeleteResult { outcome, locked: None, deleted: Vec::new(), new_paths: Vec::new() }
+        });
+        assert_eq!(seen, [folder, other]);
+        assert_eq!(result.outcome, Outcome::Done);
+        assert_eq!((p.files.load(Relaxed), p.total_files.load(Relaxed)), (2, 2));
+    }
+
+    #[test]
+    fn outermost_drops_only_what_another_path_contains() {
+        let of = |paths: &[&str]| outermost(&paths.iter().map(PathBuf::from).collect::<Vec<_>>());
+        let want = |paths: &[&str]| paths.iter().map(PathBuf::from).collect::<Vec<_>>();
+        assert_eq!(of(&[r"C:\a\x\y.txt", r"C:\A", r"C:\a\z"]), want(&[r"C:\A"]), "case is ignored, in any order and at any depth");
+        let apart = [r"C:\a", r"C:\a b", r"C:\a.txt", r"C:\ab\c", r"D:\a\x"];
+        assert_eq!(of(&apart), want(&apart), "a name that only begins the same is another item");
+    }
+
+    #[test]
     fn in_use_move_keeps_the_skipped_file_and_moves_its_sibling() {
         use std::os::windows::fs::OpenOptionsExt;
         let d = tmp("in-use");
@@ -1479,6 +1529,57 @@ mod tests {
     }
 
     #[test]
+    fn cancelling_a_move_keeps_files_it_did_not_copy() {
+        let d = tmp("cancelforeign");
+        let (src, dst) = (d.join("src"), d.join("dst"));
+        fs::create_dir_all(src.join("sub")).unwrap();
+        for f in ["a.txt", "sub/b.txt", "edited.txt", "gone.txt"] { fs::write(src.join(f), f).unwrap(); }
+        fs::create_dir(&dst).unwrap();
+        copy_now(std::slice::from_ref(&src), &dst, false, &Progress::new(String::new())).unwrap();
+        let mut entries = vec![];
+        walk(&src, "src".into(), &mut entries).unwrap();
+        // while the job runs: a new file and an edited copy at the destination, and a source that disappears
+        fs::write(dst.join("src/other.txt"), "mine").unwrap();
+        fs::write(dst.join("src/edited.txt"), "edited since").unwrap();
+        fs::remove_file(src.join("gone.txt")).unwrap();
+        let tops = [(src.clone(), dst.join("src"))];
+        let outcome = finish_move_with(&tops, &entries, &Progress::new(String::new()), || false).unwrap();
+        assert!(matches!(outcome, Copied::Cancelled));
+        assert_eq!(fs::read_to_string(dst.join("src/other.txt")).unwrap(), "mine");
+        assert_eq!(fs::read_to_string(dst.join("src/edited.txt")).unwrap(), "edited since");
+        assert_eq!(fs::read_to_string(dst.join("src/gone.txt")).unwrap(), "gone.txt", "the only copy left");
+        assert!(!dst.join("src/a.txt").exists() && !dst.join("src/sub").exists(), "what the job copied is removed");
+        assert!(src.join("a.txt").is_file() && src.join("sub/b.txt").is_file());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn cancelling_a_copy_keeps_a_file_that_took_the_name() {
+        let d = tmp("cancelcopy");
+        let src = d.join("src");
+        fs::create_dir(&src).unwrap();
+        fs::write(src.join("a.txt"), "source").unwrap();
+        for foreign in [false, true] {
+            let dst = d.join(format!("dst-{foreign}"));
+            fs::create_dir(&dst).unwrap();
+            let p = Progress::new(String::new());
+            std::thread::scope(|s| {
+                let hold = p.current.lock().unwrap(); // the copy thread stops here, just before its first file
+                let job = s.spawn(|| copy_now(std::slice::from_ref(&src), &dst, false, &p));
+                while !dst.join("src").is_dir() && !job.is_finished() { std::thread::sleep(std::time::Duration::from_millis(5)); }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                if foreign { fs::write(dst.join("src/a.txt"), "someone else's").unwrap(); }
+                p.cancel.store(true, Relaxed);
+                drop(hold);
+                assert!(matches!(job.join().unwrap(), Ok(Copied::Cancelled)));
+            });
+            assert_eq!(dst.join("src").exists(), foreign, "nothing of the job itself is left");
+            if foreign { assert_eq!(fs::read_to_string(dst.join("src/a.txt")).unwrap(), "someone else's"); }
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn a_move_keeps_what_arrived_after_the_copy() {
         let d = tmp("movelate");
         tree(&d);
@@ -1533,6 +1634,25 @@ mod tests {
         assert_eq!(fs::read(d.join("back/src/a/two.bin")).unwrap(), vec![7u8; 300_000]);
         assert!(d.join("back/src/a/b/empty").is_file());
         assert!(extract_one(&d.join("src/one.txt"), &d.join("bad")).is_err(), "not an archive");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn zip_keeps_same_named_sources_apart() {
+        let d = tmp("zipsame");
+        for (dir, file, text) in [("a", "x.txt", "one"), ("b", "X.TXT", "two"), ("a/sub.d", "1.txt", "in a"), ("b/sub.d", "2.txt", "in b")] {
+            fs::create_dir_all(d.join(dir)).unwrap();
+            fs::write(d.join(dir).join(file), text).unwrap();
+        }
+        let z = d.join("out.zip");
+        let from = ["a/x.txt", "b/X.TXT", "a/sub.d", "b/sub.d"].map(|p| d.join(p));
+        zip_now(&from, &z, &Progress::new(String::new())).unwrap();
+        let names: Vec<String> = crate::zipx::list_dir(&z, "").unwrap().into_iter().map(|i| i.name).collect();
+        assert_eq!(names, ["X (2).TXT", "sub.d", "sub.d (2)", "x.txt"], "every source has its own name in the archive");
+        extract_one(&z, &d.join("back")).unwrap();
+        for (path, text) in [("x.txt", "one"), ("X (2).TXT", "two"), ("sub.d/1.txt", "in a"), ("sub.d (2)/2.txt", "in b")] {
+            assert_eq!(fs::read_to_string(d.join("back").join(path)).unwrap(), text, "{path}");
+        }
         let _ = fs::remove_dir_all(&d);
     }
 

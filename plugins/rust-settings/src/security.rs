@@ -28,7 +28,8 @@ const DEFENDER: &str = r"SOFTWARE\Microsoft\Windows Defender";
 const FW_BASE: &str = r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy";
 const EXPLORER_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer";
 const SYSTEM_POL: &str = r"SOFTWARE\Policies\Microsoft\Windows\System";
-const EDGE_KEY: &str = r"Software\Microsoft\Edge";
+const EDGE_SMARTSCREEN_KEY: &str = r"Software\Microsoft\Edge\SmartScreenEnabled";
+const EDGE_PUA_KEY: &str = r"Software\Microsoft\Edge\SmartScreenPuaEnabled";
 const EDGE_POL: &str = r"SOFTWARE\Policies\Microsoft\Edge";
 const HVCI_KEY: &str = r"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity";
 const LSA_KEY: &str = r"SYSTEM\CurrentControlSet\Control\Lsa";
@@ -746,18 +747,22 @@ pub(super) fn smartscreen_on() -> Option<bool> {
     Some(sys::string(HKEY_LOCAL_MACHINE, EXPLORER_KEY, "SmartScreenEnabled").is_none_or(|v| v != "Off"))
 }
 
+pub(super) fn edge_flag_on(policy: Option<u32>, user: Option<u32>) -> bool {
+    policy.map_or(user != Some(0), |v| v != 0)
+}
+
 pub(super) fn edge_smartscreen_on() -> Option<bool> {
-    if sys::dword(HKEY_LOCAL_MACHINE, EDGE_POL, "SmartScreenEnabled") == Some(0) {
-        return Some(false);
-    }
-    Some(sys::dword(HKEY_CURRENT_USER, EDGE_KEY, "SmartScreenEnabled") != Some(0))
+    Some(edge_flag_on(
+        sys::dword(HKEY_LOCAL_MACHINE, EDGE_POL, "SmartScreenEnabled"),
+        sys::dword(HKEY_CURRENT_USER, EDGE_SMARTSCREEN_KEY, ""),
+    ))
 }
 
 pub(super) fn edge_pua_on() -> Option<bool> {
-    if sys::dword(HKEY_LOCAL_MACHINE, EDGE_POL, "SmartScreenPuaEnabled") == Some(0) {
-        return Some(false);
-    }
-    Some(sys::dword(HKEY_CURRENT_USER, EDGE_KEY, "SmartScreenPuaEnabled") != Some(0))
+    Some(edge_flag_on(
+        sys::dword(HKEY_LOCAL_MACHINE, EDGE_POL, "SmartScreenPuaEnabled"),
+        sys::dword(HKEY_CURRENT_USER, EDGE_PUA_KEY, ""),
+    ))
 }
 
 pub(super) fn pua_on() -> Option<bool> {
@@ -818,18 +823,18 @@ pub(super) fn toggle(op: Op) {
             }
         }
         Op::EdgeSmartScreen => {
-            if sys::dword(HKEY_LOCAL_MACHINE, EDGE_POL, "SmartScreenEnabled") == Some(0) {
+            if sys::dword(HKEY_LOCAL_MACHINE, EDGE_POL, "SmartScreenEnabled").is_some() {
                 note(blocked_text());
             } else if let Some(on) = edge_smartscreen_on() {
-                let ok = sys::set_hkcu_dword(EDGE_KEY, "SmartScreenEnabled", u32::from(!on));
+                let ok = sys::set_hkcu_dword(EDGE_SMARTSCREEN_KEY, "", u32::from(!on));
                 note(if ok { applied } else { blocked_text() });
             }
         }
         Op::EdgePua => {
-            if sys::dword(HKEY_LOCAL_MACHINE, EDGE_POL, "SmartScreenPuaEnabled") == Some(0) {
+            if sys::dword(HKEY_LOCAL_MACHINE, EDGE_POL, "SmartScreenPuaEnabled").is_some() {
                 note(blocked_text());
             } else if let Some(on) = edge_pua_on() {
-                let ok = sys::set_hkcu_dword(EDGE_KEY, "SmartScreenPuaEnabled", u32::from(!on));
+                let ok = sys::set_hkcu_dword(EDGE_PUA_KEY, "", u32::from(!on));
                 note(if ok { applied } else { blocked_text() });
             }
         }

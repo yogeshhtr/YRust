@@ -88,6 +88,21 @@ struct Hud {
     text: String,
     level: i32,
     until: u64,
+    paused: Option<u64>,
+}
+
+impl Hud {
+    fn hold(&mut self, now: u64, over: bool) {
+        if over {
+            self.paused.get_or_insert(now);
+        } else if let Some(start) = self.paused.take() {
+            self.until += now.saturating_sub(start);
+        }
+    }
+
+    fn expired(&self, now: u64) -> bool {
+        self.paused.is_none() && now >= self.until
+    }
 }
 
 struct State {
@@ -144,7 +159,7 @@ static HWND_ISL: AtomicIsize = AtomicIsize::new(0); // for the media events' thr
 
 impl State {
     fn flash(&mut self, glyph: &'static str, text: String, level: i32, ms: u64) {
-        self.hud = Some(Hud { glyph, text, level, until: now() + ms });
+        self.hud = Some(Hud { glyph, text, level, until: now() + ms, paused: None });
         self.dirty = true;
     }
 }
@@ -560,7 +575,7 @@ unsafe fn step(fs: bool) -> bool {
             s.flash(G_NOTE, title.clone(), -1, 2600);
         }
         s.track = title;
-        if s.hud.as_ref().is_some_and(|h| t >= h.until) {
+        if s.hud.as_ref().is_some_and(|h| h.expired(t)) {
             s.hud = None;
             s.dirty = true;
         }
@@ -876,7 +891,7 @@ unsafe fn equalizer(dc: HDC, x: i32, mid: i32, phase: f32, c: u32) {
     }
 }
 
-/// An anti-aliased rounded rectangle in `c` (GDI+), whatever the style: the island is always round.
+/// A rectangle in `c` (GDI+), rounded unless the style is square.
 unsafe fn round_fill(dc: HDC, r: RECT, c: u32, d: f32) {
     let argb = 0xFF00_0000 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255);
     gp_rounded(dc, r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32, d, false, argb);
@@ -904,7 +919,7 @@ unsafe fn gp_rounded(dc: HDC, x: f32, y: f32, w: f32, h: f32, d: f32, square_top
     }
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
-    let d = d.min(w).min(h).max(0.5);
+    let d = if crate::style().square() { 0.5 } else { d.min(w).min(h).max(0.5) }; // half a pixel: a square
     let mut path: *mut GpPath = null_mut();
     GdipCreatePath(FillModeAlternate, &mut path);
     if square_top {
@@ -1013,8 +1028,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             let t = now();
             let fs = fullscreen_app();
             // The pointer is asked for, not waited for: the window takes no mouse messages while clicks go through it.
-            let was_open = ST.with_borrow(|s| s.hover || s.pinned);
-            let over = if on() && !fs { pointer_in(h, was_open) } else { None };
+            let (was_open, alert) = ST.with_borrow(|s| (s.hover || s.pinned, s.shown && s.hud.is_some()));
+            let hit = if (on() || alert) && !fs { pointer_in(h, was_open) } else { None };
+            // Pause only on the actual alert. The strip above it still opens the island.
+            let holding = alert && !was_open && hit.is_some_and(|(_, y)| y >= 0);
+            let over = if on() && !holding { hit } else { None };
             let hot = over.filter(|_| was_open).and_then(|(x, y)| button_at(x, y)).map(|(_, b)| b);
             // a pressed button is a drag (a window carried to the top edge) or a click meant for what is under the line
             // (a click on the open island never gets here as one: it is open already)
@@ -1026,6 +1044,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                     // a game or a video has the screen: shut, and not open again when it ends
                     (s.hover, s.pinned, s.hud) = (false, false, None);
                 }
+                if let Some(hud) = &mut s.hud { hud.hold(t, holding); }
                 match over {
                     Some(_) => {
                         s.left = 0;

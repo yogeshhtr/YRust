@@ -121,6 +121,8 @@ struct St {
     recent: bool, // `results` is the search history (empty query), not an answer to a query
     top: usize, // first visible result
     sel: usize,
+    pub(crate) stale: bool, // the text changed, `results` still belong to the old one
+    pub(crate) enter: Option<(bool, Instant)>, // Enter (with Ctrl?) pressed while they were stale, waiting for the new ones
     sel_f: f32, // animated selection row, relative to `top`
     height: f32,
     th: f32, // target height
@@ -144,6 +146,25 @@ struct St {
     programs: Vec<String>,  // what Run can start by name (PATH, App Paths): read when Run mode opens
     pins: Vec<String>,      // results pinned to the top of search (right-click menu), re-read on every open
     ime: Option<(i32, i32, i32)>, // (caret x, composition y, candidate y) for the TSF fallback, see `place_ime`
+}
+/// A slower answer than this does not act on the Enter: the user may have given up on it.
+const ENTER_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+impl St {
+    /// Enter on the selected row: Some = open it now, None = wait, the rows are not those of the typed text yet.
+    pub(crate) fn press_enter(&mut self, ctrl: bool, now: Instant) -> Option<bool> {
+        if self.ta == 0.0 {
+            return None; // the card is fading out: a second or a held Enter must not open the row again
+        }
+        self.enter = self.stale.then_some((ctrl, now));
+        (!self.stale).then_some(ctrl)
+    }
+    /// The Enter that waited for the rows which have just come.
+    pub(crate) fn waiting_enter(&mut self, now: Instant) -> Option<bool> {
+        self.enter.take().filter(|(_, at)| now.duration_since(*at) < ENTER_WAIT).map(|(ctrl, _)| ctrl)
+    }
+    pub(crate) fn set_stale(&mut self, stale: bool) {
+        (self.stale, self.enter) = (stale, None);
+    }
 }
 thread_local!(static ST: RefCell<St> = RefCell::new(St::default()));
 
@@ -273,6 +294,7 @@ unsafe fn show(h: HWND, run: bool) {
         (s.results, s.run_src) = if run { run::suggest("", &run::history(), &[]).into_iter().unzip() } else { (recent::paths(), vec![]) };
         s.recent = !run && !s.results.is_empty();
         (s.rename, s.menu) = (None, None);
+        s.set_stale(!run && !s.text.is_empty());
         if matches!(s.purge, Some(Purge::Confirm { .. })) {
             s.purge = None;
         }
@@ -419,6 +441,7 @@ unsafe fn apply_results(h: HWND, res: Vec<String>) {
         // a content search adds rows under the old ones: the selection must not jump back
         let grown = !s.results.is_empty() && res.starts_with(&s.results);
         s.results = res;
+        s.set_stale(false);
         s.recent = false;
         if !grown {
             s.menu = None;
@@ -435,6 +458,7 @@ unsafe fn apply_recent(h: HWND) {
         s.results = recent::paths();
         s.recent = !s.results.is_empty();
         s.menu = None;
+        s.set_stale(false);
         (s.top, s.sel, s.sel_f) = (0, 0, 0.0);
         s.th = target_height(s);
     });
@@ -673,7 +697,10 @@ fn move_sel(delta: isize) {
         if s.results.is_empty() || s.rename.is_some() {
             return;
         }
-        s.sel = (s.sel as isize + delta).clamp(0, s.results.len() as isize - 1) as usize;
+        let sel = (s.sel as isize + delta).clamp(0, s.results.len() as isize - 1) as usize;
+        if std::mem::replace(&mut s.sel, sel) != sel {
+            s.set_stale(false); // picked among the rows on screen: Enter opens that one
+        }
         if s.sel >= s.top + MAX_ROWS {
             s.top = s.sel + 1 - MAX_ROWS;
         }
@@ -762,6 +789,7 @@ unsafe fn text_changed(h: HWND) {
         KillTimer(h, T_DEBOUNCE);
         apply_recent(h);
     } else {
+        st(|s| s.set_stale(true));
         SetTimer(h, T_DEBOUNCE, 70, None); // wait for a pause in typing before asking
     }
     ime_follow(h); // the caret moved with the text: keep the candidate list under it
@@ -892,7 +920,7 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
                     if st(|s| s.rename.is_some()) { end_rename(h, None) } else { hide(h) }
                 }
                 VK_RETURN => {
-                    if st(|s| s.rename.is_some()) { finish_rename(h) } else { open(h, ctrl) }
+                    if st(|s| s.rename.is_some()) { finish_rename(h) } else if let Some(ctrl) = st(|s| s.press_enter(ctrl, Instant::now())) { open(h, ctrl) }
                 }
                 VK_DOWN => move_sel(1),
                 VK_UP => move_sel(-1),
@@ -1031,7 +1059,9 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
             // drop answers to queries the user has typed past, or that arrive after the card closed
             if let Some((seq, res)) = a {
                 if seq == QUERY_SEQ.load(std::sync::atomic::Ordering::SeqCst) && st(|s| s.ta > 0.0 && s.rename.is_none()) {
+                    let enter = st(|s| s.waiting_enter(Instant::now()));
                     apply_results(h, res);
+                    if let Some(ctrl) = enter { open(h, ctrl) }
                 }
             }
             0
@@ -1190,6 +1220,7 @@ unsafe fn open_menu(h: HWND, row: usize, x: i32, y: i32) {
     st(|s| {
         if let Some(path) = s.results.get(row).cloned() {
             s.sel = row;
+            s.enter = None; // the user went on with the mouse
             let items: Vec<usize> = if s.run {
                 (0..run::menu_len(&path)).collect()
             } else if yrust_common::apps::id_of(&path).is_some() {
@@ -1299,6 +1330,7 @@ unsafe fn finish_rename(h: HWND) {
         recent::rename(&old, &dst);
     }
     end_rename(h, Some(dst));
+    if st(|s| s.stale) { refresh(h); } // the answer to the typed text came during the rename and was dropped
 }
 
 fn recycle(p: &str) -> Result<(), String> {

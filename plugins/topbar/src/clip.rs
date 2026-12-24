@@ -25,7 +25,7 @@ use windows_sys::Win32::{
         Gdi::*,
         GdiPlus::{
             FillModeAlternate, GdipAddPathArc, GdipClosePathFigure, GdipCreateFromHDC, GdipCreatePath, GdipCreatePen1, GdipCreateSolidFill, GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath,
-            GdipDeletePen, GdipDrawLine, GdipDrawPath, GdipFillEllipse, GdipFillPath, GdipSetPenEndCap, GdipSetPenStartCap, GdipSetPixelOffsetMode, GdipSetSmoothingMode, GpBrush, GpGraphics,
+            GdipDeletePen, GdipDrawLine, GdipDrawPath, GdipFillEllipse, GdipFillPath, GdipFillRectangle, GdipSetPenEndCap, GdipSetPenStartCap, GdipSetPixelOffsetMode, GdipSetSmoothingMode, GpBrush, GpGraphics,
             GpPath, GpPen, GpSolidFill, LineCapRound, PixelOffsetModeHalf, SmoothingModeAntiAlias, UnitPixel,
         },
     },
@@ -328,12 +328,18 @@ unsafe fn draw_rrect_f(dc: HDC, r: RectF, fill_col: u32, border_col: Option<u32>
     if w <= 0.0 || h <= 0.0 {
         return;
     }
+    let rad = if crate::style().square() { 0.0 } else { rad };
     let mut g: *mut GpGraphics = null_mut();
     if rad <= 0.0 || GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
         let br = CreateSolidBrush(fill_col);
         let wr = RECT { left: r.left.round() as i32, top: r.top.round() as i32, right: r.right.round() as i32, bottom: r.bottom.round() as i32 };
         FillRect(dc, &wr, br);
         DeleteObject(br);
+        if let Some(bc) = border_col {
+            let edge = CreateSolidBrush(bc);
+            FrameRect(dc, &wr, edge);
+            DeleteObject(edge);
+        }
         return;
     }
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
@@ -446,10 +452,11 @@ unsafe fn draw_selection_chrome(dc: HDC, r: Rect, accent: u32, show_handles: boo
             GdipCreateSolidFill(argb(accent, 255), &mut br_acc);
             GdipCreateSolidFill(0xFFFF_FFFF, &mut br_wht);
             if !br_acc.is_null() && !br_wht.is_null() {
+                let dot = if crate::style().square() { GdipFillRectangle } else { GdipFillEllipse };
                 for (hx, hy) in [(r.left, r.top), (r.right, r.top), (r.left, r.bottom), (r.right, r.bottom)] {
                     let (fx, fy) = (hx as f32, hy as f32);
-                    GdipFillEllipse(g, br_acc as *mut GpBrush, fx - outer_d / 2.0, fy - outer_d / 2.0, outer_d, outer_d);
-                    GdipFillEllipse(g, br_wht as *mut GpBrush, fx - inner_d / 2.0, fy - inner_d / 2.0, inner_d, inner_d);
+                    dot(g, br_acc as *mut GpBrush, fx - outer_d / 2.0, fy - outer_d / 2.0, outer_d, outer_d);
+                    dot(g, br_wht as *mut GpBrush, fx - inner_d / 2.0, fy - inner_d / 2.0, inner_d, inner_d);
                 }
             }
             if !br_acc.is_null() {
@@ -791,10 +798,12 @@ unsafe fn complete(hw: HWND, kind: CompleteKind) {
             }
         }
         CompleteKind::Edit => {
-            if let Some(path) = super::save_bitmap(piece, &app)
-                && !path.is_empty()
-            {
-                super::open_editor(std::path::Path::new(&path));
+            // "To a file" is off: the editor still needs one, written before the clipboard takes the bitmap
+            let temp = (super::opt(super::Opt::ShotNoFile) != 0)
+                .then(|| std::env::temp_dir().join(format!("Screenshot {}.png", std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_millis()))))
+                .filter(|p| super::encode(piece, p, "png"));
+            if let Some(path) = super::shotcfg::edit_file(super::save_bitmap(piece, &app), temp) {
+                super::open_editor(&path);
             }
         }
         CompleteKind::Pin => {

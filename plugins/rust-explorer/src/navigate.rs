@@ -10,18 +10,37 @@ pub(super) fn nav(h: HWND, back: bool) {
     let to = ST.with_borrow_mut(|st| if back { st.hist.back() } else { st.hist.forward() });
     if let Some(p) = to {
         NAV.store(true, Relaxed);
-        load(h, p);
+        load(h, p.clone());
         NAV.store(false, Relaxed);
+        scrolls::restore(&p);
     }
 }
 
+mod scrolls;
+pub(super) use scrolls::remember_scroll;
+
 pub(super) fn w(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
+
+/// Expand a leading environment variable as a folder path, not as a command or its arguments.
+pub(super) fn address_path(raw: &str) -> PathBuf {
+    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+    use windows_sys::Win32::System::Environment::ExpandEnvironmentStringsW;
+    if !raw.starts_with('%') { return raw.into(); }
+    let src: Vec<u16> = raw.encode_utf16().chain([0]).collect();
+    let n = unsafe { ExpandEnvironmentStringsW(src.as_ptr(), std::ptr::null_mut(), 0) };
+    if n == 0 || n > 32_768 { return raw.into(); }
+    let mut buf = vec![0u16; n as usize];
+    let used = unsafe { ExpandEnvironmentStringsW(src.as_ptr(), buf.as_mut_ptr(), n) };
+    if used == 0 || used > n { return raw.into(); }
+    let path = PathBuf::from(OsString::from_wide(&buf[..used as usize - 1]));
+    if path.is_absolute() { path } else { raw.into() }
+}
 
 /// Splits a bare command from the address bar into `(program, args)`.
 /// Rejects paths, URLs, URI schemes, and shell addresses so only command names hit `ShellExecuteExW`.
 fn split_address_cmd(raw: &str) -> Option<(&str, &str)> {
     let raw = raw.trim();
-    if raw.is_empty() { return None; }
+    if raw.is_empty() || raw.starts_with('%') { return None; }
     let (exe, args) = raw.split_once(char::is_whitespace).unwrap_or((raw, ""));
     (!exe.is_empty() && !exe.contains(['\\', '/', ':'])).then_some((exe, args.trim()))
 }
@@ -195,12 +214,12 @@ fn display_label(name: &str, desktop: bool, search: bool) -> String {
 }
 
 /// Type-ahead of the virtual list (LVN_ODFINDITEM): the first row at or after `start` whose name begins with `typed`, wrapping
-/// round to the top. Case is ignored; `name_at(i)` is None for the date-group heading rows, which are never a match. A list
+/// round to the top. Case is ignored; `names_at(i)` is empty for the date-group heading rows, which are never a match. A list
 /// with LVS_OWNERDATA asks us because it has no items of its own to search: unanswered, it always lands on the first row.
-pub(super) fn find_row(len: usize, start: usize, typed: &str, name_at: impl Fn(usize) -> Option<String>) -> Option<usize> {
+pub(super) fn find_row<N: IntoIterator<Item = String>>(len: usize, start: usize, typed: &str, names_at: impl Fn(usize) -> N) -> Option<usize> {
     let typed = typed.to_lowercase();
     if typed.is_empty() || len == 0 { return None; }
-    (0..len).map(|k| (start.min(len) + k) % len).find(|&i| name_at(i).is_some_and(|n| n.to_lowercase().starts_with(&typed)))
+    (0..len).map(|k| (start.min(len) + k) % len).find(|&i| names_at(i).into_iter().any(|n| n.to_lowercase().starts_with(&typed)))
 }
 
 pub(super) fn this_pc(path: &Path) -> bool { path.as_os_str() == THIS_PC }
@@ -704,6 +723,35 @@ mod address_cmd_tests {
         assert_eq!(split_address_cmd("shell:ControlPanelFolder"), None);
         assert_eq!(split_address_cmd(r"C:\missing\folder"), None);
         assert_eq!(split_address_cmd(r"\\server\share"), None);
+    }
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn expands_folder_variables_not_commands_or_literal_paths() {
+        let variable = "YRUST_TEST_ADDRESS_1932";
+        let folder = r"C:\YRust QA\Données";
+        // This changes only the unique environment variable of this Windows test process.
+        unsafe { std::env::set_var(variable, folder); std::env::set_var("YRUST TEST ADDRESS 1932", folder); }
+        let with_tail = address_path(r"%yrust_test_address_1932%\Sub folder");
+        let bare = address_path("%YRUST_TEST_ADDRESS_1932%");
+        let custom_name = address_path("%YRUST TEST ADDRESS 1932%");
+        let literal = address_path(r"C:\%YRUST_TEST_ADDRESS_1932%");
+        let command = address_path("cmd /k echo %YRUST_TEST_ADDRESS_1932%");
+        unsafe { std::env::set_var(variable, "cmd"); }
+        let nonabsolute = address_path("%YRUST_TEST_ADDRESS_1932%");
+        unsafe { std::env::remove_var(variable); std::env::remove_var("YRUST TEST ADDRESS 1932"); }
+        assert_eq!(with_tail, PathBuf::from(folder).join("Sub folder"));
+        assert_eq!(bare, PathBuf::from(folder));
+        assert_eq!(custom_name, PathBuf::from(folder));
+        assert_eq!(literal, PathBuf::from(r"C:\%YRUST_TEST_ADDRESS_1932%"));
+        assert_eq!(command, PathBuf::from("cmd /k echo %YRUST_TEST_ADDRESS_1932%"));
+        assert_eq!(nonabsolute, PathBuf::from("%YRUST_TEST_ADDRESS_1932%"));
+        assert_eq!(address_path("%YRUST_TEST_ADDRESS_1932%"), PathBuf::from("%YRUST_TEST_ADDRESS_1932%"));
+        assert_eq!(split_address_cmd("%YRUST_TEST_ADDRESS_1932%"), None);
     }
 }
 

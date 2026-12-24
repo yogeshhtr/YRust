@@ -420,9 +420,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             }
         }
         if k.flags & LLKHF_INJECTED == 0 {
-            if !down0 && WIN_HELD.load(Relaxed) == k.vkCode {
-                WIN_HELD.store(0, Relaxed); // also when Win was let go first
-            }
+            WIN_HELD.store(held_after(WIN_HELD.load(Relaxed), k.vkCode, down0), Relaxed); // also when Win was let go first
             // the release of a key swallowed at key-down (SendInput blocked) is swallowed too
             if !down0 {
                 if k.vkCode == b'L' as u32 && SWALLOWED_L.swap(false, Relaxed) {
@@ -581,7 +579,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             }
             // Win+1..9: the n-th app button of the bar (Windows 11 taskbar behaviour)
             if (0x31..=0x39).contains(&k.vkCode) && held_win() && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
-                if down0 {
+                if first_press(&WIN_HELD, k.vkCode, down0) {
                     suppress_start(); // a key between Win down and up: no Start menu on release
                     PostMessageW(BAR.load(Relaxed) as HWND, WIN_NUM, k.vkCode as usize - 0x31, 0);
                 }
@@ -635,7 +633,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             }
             // Win+R: always our Run box, also while Explorer runs (lent to Settings, or not replaced): its own box is the plain one
             if is(Action::SearchRun) {
-                if down0 {
+                if first_press(&WIN_HELD, k.vkCode, down0) {
                     eat_win();
                     run_box();
                 }
@@ -645,7 +643,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             if is(Action::SearchWinS) || matches_win_q_fallback(&sc::cached_table(), cur, k.vkCode) {
                 let h = launcher_hwnd();
                 if !h.is_null() {
-                    if down0 {
+                    if first_press(&WIN_HELD, k.vkCode, down0) {
                         eat_win();
                         allow_fg(h);
                         PostMessageW(h, WM_HOTKEY, 1, 0); // id 1: search mode, like Win+S
@@ -656,7 +654,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             // Win+V: clipboard history is Explorer's; without it, ours (#171)
             // (a shortcut of the user's own is ours also while Explorer runs: Explorer does not know it)
             if (!EXPLORER_UP.load(Relaxed) || sc::cached(Action::BarClip) != Action::BarClip.default()) && is(Action::BarClip) {
-                if down0 {
+                if first_press(&WIN_HELD, k.vkCode, down0) {
                     eat_win();
                     PostMessageW(BAR.load(Relaxed) as HWND, WIN_V, 0, 0);
                 }
@@ -665,7 +663,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             // Win+. / Win+;: emoji picker is Explorer's; without it, ours (#581)
             // (a shortcut of the user's own is ours also while Explorer runs: Explorer does not know it)
             if matches_emoji_hook(&sc::cached_table(), cur, k.vkCode, EXPLORER_UP.load(Relaxed)) {
-                if down0 {
+                if first_press(&WIN_HELD, k.vkCode, down0) {
                     eat_win();
                     PostMessageW(BAR.load(Relaxed) as HWND, WIN_EMOJI, 0, 0);
                 }
@@ -873,6 +871,36 @@ fn matches_emoji_hook(table: &i18n::shortcuts::Table, cur: u32, vk: u32, explore
         && cur == sc::MOD_WIN
         && vk == VK_OEM_1 as u32
         && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(sc::MOD_WIN, VK_OEM_1 as u32))
+}
+
+/// Whether this event is a new press of a Win+key shortcut, not the auto-repeat of the key in `held`.
+fn first_press(held: &AtomicU32, vk: u32, down: bool) -> bool {
+    down && held.swap(vk, Relaxed) != vk
+}
+
+/// The key in `WIN_HELD` after this event. Pressing Win clears it too: a release on the UAC or lock screen never gets here.
+fn held_after(held: u32, vk: u32, down: bool) -> u32 {
+    let win = matches!(vk as u16, VK_LWIN | VK_RWIN);
+    let over = if down { win } else { held == vk };
+    if over { 0 } else { held }
+}
+
+#[test]
+fn a_held_win_shortcut_acts_once_per_press() {
+    const WIN: u32 = VK_LWIN as u32;
+    let presses = |keys: &[(u32, bool)]| {
+        let held = AtomicU32::new(0);
+        keys.iter().filter(|&&(vk, down)| {
+            held.store(held_after(held.load(Relaxed), vk, down), Relaxed);
+            vk != WIN && first_press(&held, vk, down)
+        }).count()
+    };
+    let (win, one, one_up, two) = ((WIN, true), (0x31, true), (0x31, false), (0x32, true));
+    assert_eq!(presses(&[win, one, one, one, one_up]), 1, "auto-repeat");
+    assert_eq!(presses(&[win, one, one_up, one, one_up]), 2, "pressed twice while Win stays down");
+    assert_eq!(presses(&[win, one, two, two]), 2, "another key");
+    // UAC or the lock screen took the releases: the next Win press starts over
+    assert_eq!(presses(&[win, one, win, one]), 2, "a lost release");
 }
 
 #[cfg(test)]

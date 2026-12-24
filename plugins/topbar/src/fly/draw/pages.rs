@@ -271,6 +271,13 @@ pub(super) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_small: HFONT, f_
                 g(Act::NoteClear, clear, pal().bg, pal().hover, sc(8));
                 SelectObject(dc, f_small);
                 text(dc, t!("Очистить", "Clear all", ja: "すべて消去", pt: "Limpar tudo", zh: "全部清除", es: "Borrar todo", de: "Alle löschen", fr: "Tout effacer", tr: "Hepsini temizle", tw: "全部清除", uk: "Очистити"), clear, pal().dim, DT_CENTER);
+                let (rows, total) = (crate::notif::ROWS as i32, notes.len() as i32);
+                if READING.get().is_none() && total > rows {
+                    let height = NOTES_H - 48;
+                    let thumb = (height * rows / total).max(12);
+                    let y = NOTE_Y + 40 + (height - thumb) * first_note(notes.len()) as i32 / (total - rows);
+                    fill(dc, r(w - 10, y, w - 7, y + thumb), pal().dim, sc(2));
+                }
                 for (n, rect, x) in note_cards(notes, w) {
                     g(Act::NoteOpen(n.id), rect, card, mix(card, pal().text, 0.06), sc(10));
                     SelectObject(dc, f_label);
@@ -283,6 +290,12 @@ pub(super) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_small: HFONT, f_
                         let (_, h) = yrust_common::dwrite::measure_text(dc, &n.text, area.right - area.left, flags);
                         let offset = NOTE_SCROLL.get().min((h - (area.bottom - area.top)).max(0));
                         NOTE_SCROLL.set(offset);
+                        let height = area.bottom - area.top;
+                        if h > height {
+                            let thumb = (height * height / h).max(sc(12));
+                            let y = area.top + (height - thumb) * offset / (h - height);
+                            fill(dc, RECT { left: sc(w - 10), top: y, right: sc(w - 7), bottom: y + thumb }, pal().dim, sc(2));
+                        }
                         let body = RECT { top: area.top - offset, bottom: area.top + h - offset, ..area };
                         yrust_common::dwrite::draw_text_clipped(dc, &n.text, body, area, pal().dim, flags);
                     } else {

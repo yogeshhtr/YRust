@@ -1266,8 +1266,8 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
                 crate::quick::refresh();
             }
             Kind::Cal => {
-                READING.set(None);
-                crate::notif::refresh();
+                reset_notes();
+                crate::notif::opened();
             }
             Kind::Start => {
                 pinned_load(); // the search card (rs-launcher) can add to this list from another process
@@ -2213,10 +2213,8 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
         }
         WM_MOUSEWHEEL => {
-            if k == Kind::Cal && READING.get().is_some() {
-                let delta = (wp >> 16) as i16 as i32;
-                NOTE_SCROLL.set((NOTE_SCROLL.get() - sc(36) * delta / 120).max(0));
-                InvalidateRect(hw, null(), 0);
+            if k == Kind::Cal {
+                wheel_notes(hw, (wp >> 16) as i16 as i32);
             } else if k == Kind::Start {
                 let up = (wp >> 16) as i16 > 0;
                 if crate::mac() {

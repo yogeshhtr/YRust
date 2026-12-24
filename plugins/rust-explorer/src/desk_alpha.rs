@@ -106,15 +106,18 @@ fn rect_union(a: RECT, b: RECT) -> RECT {
     if rect_empty(a) { b } else if rect_empty(b) { a } else { RECT { left: a.left.min(b.left), top: a.top.min(b.top), right: a.right.max(b.right), bottom: a.bottom.max(b.bottom) } }
 }
 
+fn label_lines(selected: bool) -> u8 { if selected { u8::MAX } else { 2 } }
+
 /// Square-proportioned Win11 tile rect hugging the icon and actual wrapped label height.
-pub fn compute_tile_rect(cx: i32, iy: i32, icon_px: i32, cell_w: i32, cell_h: i32, text_h: i32, pad_top: i32, gap: i32, pad_bot: i32, cw: i32, ch: i32) -> (RECT, i32, i32) {
+pub fn compute_tile_rect(cx: i32, iy: i32, icon_px: i32, cell_w: i32, text_h: i32, pad_top: i32, gap: i32, pad_bot: i32, cw: i32, ch: i32) -> (RECT, i32, i32) {
     let max_w = (icon_px + (icon_px * 11) / 10).max(icon_px + 34);
     let min_w = icon_px + 26;
     let tile_w = (cell_w - 10).min(max_w).max(min_w).min(cell_w.max(min_w));
     let half_w = tile_w / 2;
     let lbl_top = iy + icon_px + gap;
     let tile_top = (iy - pad_top).max(1);
-    let max_bot = (tile_top + cell_h - 4).min(ch - 1).max(tile_top + icon_px + gap + 12);
+    // Bound the measured label by the desktop, not the original two-line grid cell.
+    let max_bot = ch - 1;
     let r = RECT { left: (cx - half_w).max(1), top: tile_top, right: (cx + half_w).min(cw - 1), bottom: (lbl_top + text_h + pad_bot).min(max_bot) };
     (r, tile_w, lbl_top)
 }
@@ -598,7 +601,7 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
     let font_px = label_font_px();
     let icon_px = ui::sc(crate::desk_metrics::desktop_metrics(crate::desktop_scale()).0).max(1);
     let sp = put(list, LVM_GETITEMSPACING, 0, 0) as u32;
-    let (cell_w, cell_h) = (((sp & 0xFFFF) as i32).max(icon_px + ui::sc(28)), ((sp >> 16) as i32).max(icon_px + ui::sc(36)));
+    let cell_w = ((sp & 0xFFFF) as i32).max(icon_px + ui::sc(28));
     let count = (put(list, LVM_GETITEMCOUNT, 0, 0).max(0) as usize).min(rows_snap.len());
     let (pad_top, gap, pad_bot, pad_x) = (ui::sc(6), ui::sc(5), ui::sc(6), ui::sc(4));
 
@@ -614,12 +617,12 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
         };
         let st_bits = SendMessageW(list, LVM_GETITEMSTATE, i, (LVIS_SELECTED | LVIS_DROPHILITED) as isize) as u32;
         let (sel, drop_lit) = ((st_bits & LVIS_SELECTED) != 0, (st_bits & LVIS_DROPHILITED) != 0);
-        let (_, tw, _) = compute_tile_rect(cx, iy, icon_px, cell_w, cell_h, 20, pad_top, gap, pad_bot, cw, ch);
+        let (_, tw, _) = compute_tile_rect(cx, iy, icon_px, cell_w, 20, pad_top, gap, pad_bot, cw, ch);
         let max_lbl_w = (tw - pad_x * 2).max(24);
         let (ref raw, ref name, is_dir, hdr, sys_idx) = rows_snap[i];
         let clip = if hdr || !crate::clipcue::any() { crate::clipcue::NONE } else { crate::clipcue::state(&dir.join(raw.as_str())) };
-        let text_h = ensure_label(name, max_lbl_w, font_px, if sel { 3 } else { 2 }).map_or((font_px * 1.4).ceil() as i32, |v| v.3);
-        let (tile, _, lbl_top) = compute_tile_rect(cx, iy, icon_px, cell_w, cell_h, text_h, pad_top, gap, pad_bot, cw, ch);
+        let text_h = ensure_label(name, max_lbl_w, font_px, label_lines(sel)).map_or((font_px * 1.4).ceil() as i32, |v| v.3);
+        let (tile, _, lbl_top) = compute_tile_rect(cx, iy, icon_px, cell_w, text_h, pad_top, gap, pad_bot, cw, ch);
         let thumb_path = crate::desk_thumbs::thumb_path(&dir, raw, is_dir, hdr);
         items.push(ItemLayout { idx: i, name: name.clone(), sys_idx, thumb_path, cx, iy, lbl_top, max_lbl_w, tile, sel, drop_lit, clip });
     }
@@ -730,7 +733,8 @@ unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: Option<HDC>
                 GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
                 let (accent, rad) = (ui::pal().accent, ui::sc(4) as f32);
 
-                for it in &items {
+                // Draw expanded labels over the neighbouring rows, without disturbing index order.
+                for it in items.iter().filter(|it| !it.sel).chain(items.iter().filter(|it| it.sel)) {
                     if !rects_intersect(rect_inflate(it.tile, 6), eff) { continue; }
                     let is_hot = hot == it.idx as isize;
                     if it.drop_lit { draw_rounded_rect(g, it.tile, rad, argb(96, accent), Some((argb(215, accent), 1.5))); }
@@ -744,7 +748,7 @@ unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: Option<HDC>
                     else if !gp_icon.is_null() { GdipDrawImageRectI(g, gp_icon as *mut GpImage, it.cx - icon_px / 2, it.iy, icon_px, icon_px); }
                     if it.clip == crate::clipcue::COPY { draw_rounded_rect(g, it.tile, rad, 0, Some((argb(150, accent), 1.0))); } // copied: a thin accent outline
                     if !(edit_snap.is_some() && it.sel) {
-                        if let Some((lbl, lw, lh, _, pad)) = ensure_label(&it.name, it.max_lbl_w, font_px, if it.sel { 3 } else { 2 }) {
+                        if let Some((lbl, lw, lh, _, pad)) = ensure_label(&it.name, it.max_lbl_w, font_px, label_lines(it.sel)) {
                             GdipDrawImageRectI(g, lbl as *mut GpImage, it.cx - lw / 2, it.lbl_top - pad, lw, lh);
                         }
                     }
@@ -816,7 +820,7 @@ unsafe fn native_hit(list: HWND, pt: POINT) -> isize {
 }
 
 unsafe fn hit_item(list: HWND, pt: POINT) -> isize {
-    let cached = STATE.with_borrow(|s| (!s.items.is_empty()).then(|| s.items.iter().find(|it| pt.x >= it.tile.left && pt.x < it.tile.right && pt.y >= it.tile.top && pt.y < it.tile.bottom).map_or(-1, |it| it.idx as isize)));
+    let cached = STATE.with_borrow(|s| (!s.items.is_empty()).then(|| s.items.iter().rev().filter(|it| it.sel).chain(s.items.iter().rev().filter(|it| !it.sel)).find(|it| pt.x >= it.tile.left && pt.x < it.tile.right && pt.y >= it.tile.top && pt.y < it.tile.bottom).map_or(-1, |it| it.idx as isize)));
     if let Some(hit) = cached { return hit; }
     native_hit(list, pt)
 }
@@ -950,7 +954,7 @@ unsafe fn tile_lbutton_down(h: HWND, wp: WPARAM, pt: POINT, idx: usize) {
 unsafe fn update_marquee_selection(list: HWND, mr: RECT, base: &[usize]) -> RECT {
     let sp = put(list, LVM_GETITEMSPACING, 0, 0) as u32;
     let (cw, ch, px, fpx) = STATE.with_borrow(|s| (s.cw, s.ch, s.icon_px.max(1), s.font_px.max(10.0)));
-    let (cell_w, cell_h) = (((sp & 0xFFFF) as i32).max(px + ui::sc(28)), ((sp >> 16) as i32).max(px + ui::sc(36)));
+    let cell_w = ((sp & 0xFFFF) as i32).max(px + ui::sc(28));
     let (pad_top, gap, pad_bot) = (ui::sc(6), ui::sc(5), ui::sc(6));
     let (mut changes, mut dirty) = (vec![], RECT { left: 0, top: 0, right: 0, bottom: 0 });
     STATE.with_borrow_mut(|s| {
@@ -959,8 +963,8 @@ unsafe fn update_marquee_selection(list: HWND, mr: RECT, base: &[usize]) -> RECT
             if want != it.sel {
                 let old = it.tile;
                 it.sel = want;
-                let th = ensure_label(&it.name, it.max_lbl_w, fpx, if want { 3 } else { 2 }).map_or((fpx * 1.4).ceil() as i32, |v| v.3);
-                let (new_r, _, lbl_top) = compute_tile_rect(it.cx, it.iy, px, cell_w, cell_h, th, pad_top, gap, pad_bot, cw, ch);
+                let th = ensure_label(&it.name, it.max_lbl_w, fpx, label_lines(want)).map_or((fpx * 1.4).ceil() as i32, |v| v.3);
+                let (new_r, _, lbl_top) = compute_tile_rect(it.cx, it.iy, px, cell_w, th, pad_top, gap, pad_bot, cw, ch);
                 it.tile = new_r; it.lbl_top = lbl_top;
                 dirty = rect_union(dirty, rect_inflate(rect_union(old, new_r), 6));
                 changes.push((it.idx, want));
@@ -1190,9 +1194,19 @@ mod tests {
     }
 
     #[test]
+    fn selection_fits_the_whole_wrapped_label() {
+        let measure = |s: &str| s.chars().count() as i32 * 10;
+        let wrap = |sel| wrap_label("abcdefghijklmnopqrstuvwx", 50, label_lines(sel) as usize, &measure);
+        assert_eq!(wrap(false).len(), 2);
+        assert_eq!(wrap(true).concat(), "abcdefghijklmnopqrstuvwx");
+        let h = 19 * wrap(true).len() as i32;
+        let (tile, _, top) = compute_tile_rect(70, 10, 50, 138, h, 6, 5, 6, 1920, 1080);
+        assert_eq!(tile.bottom, top + h + 6);
+    }
+    #[test]
     fn tile_geometry_hugs_single_vs_double_line_labels() {
-        let (r1, w1, _) = compute_tile_rect(70, 10, 50, 138, 143, 19, 6, 5, 6, 1920, 1080);
-        let (r2, w2, _) = compute_tile_rect(70, 10, 50, 138, 143, 38, 6, 5, 6, 1920, 1080);
+        let (r1, w1, _) = compute_tile_rect(70, 10, 50, 138, 19, 6, 5, 6, 1920, 1080);
+        let (r2, w2, _) = compute_tile_rect(70, 10, 50, 138, 38, 6, 5, 6, 1920, 1080);
         assert_eq!(w1, w2);
         assert!((90..=110).contains(&w1));
         assert!((r1.bottom - r1.top) < (r2.bottom - r2.top));

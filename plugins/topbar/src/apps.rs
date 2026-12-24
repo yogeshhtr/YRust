@@ -2,6 +2,8 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
+
+mod msix_id;
 mod winfilter;
 pub(crate) use winfilter::{hidden_pin_action, PinAction};
 use winfilter::{hidden_app_score, too_small, visible_listable, WinFacts};
@@ -264,7 +266,7 @@ pub(super) unsafe fn lnk_icon_at(lnk: &[u16], px: i32) -> HICON {
 
 /// The target's own icon: SHGetFileInfo on the .lnk adds the shortcut arrow, so that is only the fallback.
 pub(super) unsafe fn lnk_icon(lnk: &[u16], target: &str) -> HICON {
-    let ic = msix_exe_icon(target);
+    let ic = msix_exe_icon(target, || lnk_aumid(lnk));
     if !ic.is_null() {
         return ic;
     }
@@ -289,11 +291,11 @@ pub(super) unsafe fn lnk_icon(lnk: &[u16], target: &str) -> HICON {
 }
 
 /// Icon of a Store (MSIX) app's exe, from its app id: the exe itself (WhatsApp.Root.exe) may embed none and the shell then
-/// gives a blank one. Null if `exe` is not inside a package folder or no app id matches.
-pub(super) unsafe fn msix_exe_icon(exe: &str) -> HICON {
+/// gives a blank one. `known` gives the AppUserModelID the shortcut or window names, "" if none. Null if `exe` is not
+/// inside a package folder or no app of the package is its own (`pick_app_id`).
+pub(super) unsafe fn msix_exe_icon(exe: &str, known: impl FnOnce() -> String) -> HICON {
     let Some((family, _)) = msix_family(exe) else { return null_mut() };
-    let prefix = format!("{family}!");
-    let Some(id) = fly::apps_folder().into_iter().map(|a| a.1).find(|id| id.to_lowercase().starts_with(&prefix)) else { return null_mut() };
+    let Some(id) = msix_id::pick_app_id(&family, &known(), &exe_names(exe), &fly::apps_folder()) else { return null_mut() };
     item_icon(&format!(r"shell:AppsFolder\{id}"), icon_px())
 }
 
@@ -663,8 +665,11 @@ pub(super) unsafe fn win_icon(w: HWND, aumid: &str) -> HICON {
             return ic;
         }
     }
-    let ic = cached_exe_icon(&exe, || {
-        let ic = msix_exe_icon(&exe);
+    // the app id the window names picks its entry of the package: one exe can run several apps of it (ChatGPT and
+    // Skydive are both ChatGPT.exe, #2072)
+    let key = if aumid.is_empty() { exe.clone() } else { format!("{exe}|{}", aumid.to_lowercase()) };
+    let ic = cached_exe_icon(&key, || {
+        let ic = msix_exe_icon(&exe, || aumid.to_string());
         if ic.is_null() { item_icon(&exe, icon_px()) } else { ic }
     });
     if ic.is_null() { own(w) } else { ic }
@@ -816,6 +821,50 @@ pub(super) fn msix_family(target: &str) -> Option<(String, String)> {
     let (folder, rest) = tail.split_once('\\')?;
     let parts: Vec<&str> = folder.split('_').collect(); // name_version_arch_resourceid_publisherid
     (parts.len() == 5).then(|| (format!("{}_{}", parts[0], parts[4]), rest.to_string()))
+}
+
+/// The FileDescription and ProductName of an exe's version resource, in that order (the name `mac::app_name` shows).
+pub(crate) unsafe fn version_strings(exe: &str) -> Vec<String> {
+    use windows_sys::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+    let mut names = vec![];
+    let w = wide(exe);
+    let size = GetFileVersionInfoSizeW(w.as_ptr(), null_mut());
+    if size > 0 {
+        let mut buf = vec![0u8; size as usize];
+        if GetFileVersionInfoW(w.as_ptr(), 0, size, buf.as_mut_ptr() as _) != 0 {
+            // the first language / code page the file lists
+            let (mut p, mut n) = (null_mut(), 0u32);
+            if VerQueryValueW(buf.as_ptr() as _, wide(r"\VarFileInfo\Translation").as_ptr(), &mut p, &mut n) != 0 && n >= 4 {
+                let (lang, cp) = (*(p as *const u16), *(p as *const u16).add(1));
+                for key in ["FileDescription", "ProductName"] {
+                    let q = wide(&format!(r"\StringFileInfo\{lang:04x}{cp:04x}\{key}"));
+                    let (mut v, mut vn) = (null_mut(), 0u32);
+                    if VerQueryValueW(buf.as_ptr() as _, q.as_ptr(), &mut v, &mut vn) != 0 && vn > 1 {
+                        let s = String::from_utf16_lossy(std::slice::from_raw_parts(v as *const u16, vn as usize - 1)).trim().to_string();
+                        if !s.is_empty() && s.len() < 48 {
+                            names.push(s);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    names
+}
+
+/// The names an exe gives itself: its file name and stem and its version strings. The Apps folder display name of an
+/// app is one of these for the exe the package starts (#2072).
+unsafe fn exe_names(exe: &str) -> Vec<String> {
+    let mut names = vec![];
+    let file = exe.rsplit('\\').next().unwrap_or(exe);
+    if !file.is_empty() {
+        names.push(file.to_string());
+        if let Some(stem) = file.strip_suffix(".exe") {
+            names.push(stem.to_string());
+        }
+    }
+    names.extend(version_strings(exe));
+    names
 }
 
 /// A pin of a Store (MSIX) app points into its versioned package folder, which is gone after every app update

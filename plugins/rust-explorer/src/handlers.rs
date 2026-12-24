@@ -80,6 +80,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             sh::start_thumbs(h as isize);
             let thumbs = thumbs_marker().exists();
             THUMBS.store(thumbs, Relaxed);
+            load_show_hidden();
             ST.with_borrow_mut(|st| { st.himl = himl as isize; st.thumbs = thumbs; });
             // the same columns, in the same order, as Explorer's details view
             col(list, 0, t!("Имя", "Name", ja: "名前", pt: "Nome", zh: "名称", es: "Nombre", fr: "Nom", tr: "Ad", tw: "名稱", ko: "이름", uk: "Ім'я"), ui::sc(360));
@@ -208,7 +209,10 @@ pub(super) unsafe fn retry_rename(h: HWND) {
 
 /// A rename finished in a folder window: change that row where it stands (name, label, icon), as Explorer does,
 /// so the list keeps its order and the selection. Only the row is repainted once the label box is gone (`WM_RENAMED`).
-unsafe fn renamed(h: HWND, i: usize, old: &str, from: &Path, new: &str, dir: &Path, is_dir: bool) {
+unsafe fn renamed(h: HWND, old: &str, from: &Path, new: &str, dir: &Path, is_dir: bool) {
+    // while the shell asks about a taken name, rows can move and another folder can open: go by folder and old name, never by the index
+    let row = ST.with_borrow(|st| if st.dir == dir { st.rows.iter().position(|r| !r.hdr && r.name == old) } else { None });
+    let Some(i) = row else { PostMessageW(h, WM_APP, 0, 0); return; };
     let stored = if Path::new(old).is_absolute() { from.with_file_name(new).to_string_lossy().into_owned() } else { new.to_string() };
     let ext = |n: &str| Path::new(n).extension().map(|e| e.to_string_lossy().to_lowercase());
     let retype = ext(old) != ext(new);
@@ -274,24 +278,6 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 }
             }
             LVN_ITEMCHANGED | LVN_ODSTATECHANGED => { ui::status_dirty(h); details::refresh(); quicklook::follow(); if desk() { desk_alpha::request_render(list); } }
-            // typing a letter jumps to the next row that starts with it (#81): a virtual list asks us to search
-            LVN_ODFINDITEMW if nm.hwndFrom == list => {
-                let f = &*(lp as *const NMLVFINDITEMW);
-                if f.lvfi.flags & (LVFI_STRING | LVFI_PARTIAL) == 0 || f.lvfi.psz.is_null() { return -1; }
-                let mut n = 0;
-                while *f.lvfi.psz.add(n) != 0 { n += 1; }
-                let q = String::from_utf16_lossy(std::slice::from_raw_parts(f.lvfi.psz, n)).to_lowercase();
-                return ST.with_borrow(|st| {
-                    let len = st.rows.len();
-                    let start = usize::try_from(f.iStart).unwrap_or(0);
-                    let drives = this_pc(&st.dir) && !ui::searching();
-                    (0..len).map(|k| (start + k) % len).find(|&i| {
-                        let row = &st.rows[i];
-                        !row.hdr && (row.name.to_lowercase().starts_with(&q)
-                            || (drives && ui::drive_text(&row.name, 0).to_lowercase().starts_with(&q)))
-                    }).map_or(-1, |i| i as isize)
-                });
-            }
             LVN_GETDISPINFOW => {
                 let it = &mut (*(lp as *mut NMLVDISPINFOW)).item;
                 // a request that arrives while ST is borrowed is skipped; icon extraction runs outside the borrow (#722)
@@ -350,15 +336,17 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 }
             }
             LVN_ODFINDITEMW if nm.hwndFrom == list => {
-                // typing a name in the list selects the matching row (#130); -1 = no match, the selection stays
+                // typing a name in the list selects the matching row (#81, #130); -1 = no match, the selection stays
                 let f = &*(lp as *const NMLVFINDITEMW);
-                if f.lvfi.flags & LVFI_STRING == 0 || f.lvfi.psz.is_null() { return -1; }
+                if f.lvfi.flags & (LVFI_STRING | LVFI_PARTIAL) == 0 || f.lvfi.psz.is_null() { return -1; }
                 let mut n = 0;
                 while *f.lvfi.psz.add(n) != 0 { n += 1; }
                 let typed = String::from_utf16_lossy(std::slice::from_raw_parts(f.lvfi.psz, n));
                 let start = usize::try_from(f.iStart).unwrap_or(0);
                 let hit = ST.with(|c| c.try_borrow().ok().and_then(|st| {
-                    find_row(st.rows.len(), start, &typed, |i| st.rows.get(i).filter(|r| !r.hdr).map(|r| shown_name(&r.name, desk())))
+                    let drives = this_pc(&st.dir) && !ui::searching(); // a drive is found by its label and by its letter
+                    find_row(st.rows.len(), start, &typed, |i| st.rows.get(i).filter(|r| !r.hdr).into_iter()
+                        .flat_map(move |r| [Some(shown_name(&r.name, desk())), drives.then(|| ui::drive_text(&r.name, 0))]).flatten())
                 }));
                 return hit.map_or(-1, |i| i as LRESULT);
             }
@@ -477,19 +465,21 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                             PostMessageW(h, WM_RETRY, 0, 0);
                         }
                     } else if !new.is_empty() {
-                        if let Some((i, dir, old, is_dir)) = row {
+                        if let Some((_, dir, old, is_dir)) = row {
                             let from = dir.join(&old);
                             let new = ui::keep_link_ext(&from, new);
                             let old_file = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                             if new != old_file {
                                 RENAMING.store(true, Relaxed);
-                                let done = matches!(desk::rename_file(h, &from, &new), sh::Outcome::Done);
+                                let (outcome, name) = desk::rename_file(h, &from, &new);
                                 RENAMING.store(false, Relaxed);
-                                if done {
-                                    record_rename(&from, &new);
-                                    // the desktop maps its saved cells by name: reload there; a folder window keeps the row in place
-                                    if desk() { PostMessageW(h, WM_APP, 0, 0); }
-                                    else { renamed(h, i, &old, &from, &new, &dir, is_dir); }
+                                if matches!(outcome, sh::Outcome::Done) {
+                                    record_rename(&from, name.as_deref());
+                                    match name {
+                                        Some(name) if !desk() => renamed(h, &old, &from, &name, &dir, is_dir),
+                                        // the desktop maps its saved cells by name: reload there; a folder window keeps the row in place, unless its folder was merged into another
+                                        _ => _ = PostMessageW(h, WM_APP, 0, 0),
+                                    }
                                 } // shell reports failures itself; cancelled does nothing
                             }
                         }
@@ -652,7 +642,10 @@ pub(super) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             Action::ExplorerNewFolder => if !this_pc(&dir) && !in_zip() {
                 create_entry(h, &dir, true);
             }
-            Action::ExplorerToggleHidden => { SHOW_HIDDEN.fetch_xor(true, Relaxed); reload(h); }
+            Action::ExplorerToggleHidden => if !desk() {
+                toggle_show_hidden();
+                reload(h);
+            }
             Action::ExplorerRefresh => { // reload, then keep the selected rows (the renamed file) selected and in view
                 if showing_drives() { ui::nav_refresh(); }
                 let keep = if desk() { Vec::new() } else { paths.clone() };
@@ -678,7 +671,7 @@ pub(super) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             } else if matches!(sh::fileop(h, sh::Op::Erase, &paths, &dir), sh::Outcome::Done) {
                 record_unsupported();
             }
-            reload(h);
+            after_job(h);
         }
         return true;
     }

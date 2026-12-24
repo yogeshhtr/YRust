@@ -12,6 +12,9 @@ pub(crate) mod plan;
 mod sound;
 use plan::Rt;
 
+static CARD_REFUSED: AtomicBool = AtomicBool::new(false); // its encoder broke a recording off: not asked again until the bar restarts
+const EARLY: i64 = 30_000_000; // 100 ns: a recording that breaks off sooner is started again without the graphics card
+
 /// A finished recording: its file, and why it ended when nobody stopped it.
 pub(crate) type Film = (String, Option<String>);
 
@@ -196,6 +199,8 @@ enum Source {
 impl Source {
     unsafe fn send(&mut self, out: &mp4::Mp4, pointer: &mut Pointer, n: i64) -> windows::core::Result<()> {
         match self {
+            #[cfg(test)]
+            Source::Gpu(_) if n >= tests::CARD_FAILS_AT.load(Relaxed) => Err(windows::Win32::Foundation::E_FAIL.into()),
             Source::Gpu(g) => out.frame_on_gpu(&g.grab(pointer.now())?, n),
             Source::Gdi(s) => out.frame(s.grab(pointer), n),
         }
@@ -228,20 +233,32 @@ unsafe fn capture(r: Rt, sound: bool, path: &Path, until: &AtomicBool, gpu: bool
     let Some(mf) = mp4::Mf::load() else {
         return Err(t!("В этой Windows нет Media Foundation: установите Media Feature Pack", "This Windows has no Media Foundation: install the Media Feature Pack", ja: "この Windows には Media Foundation がありません。Media Feature Pack をインストールしてください", pt: "Este Windows não tem o Media Foundation: instale o Media Feature Pack", zh: "此 Windows 缺少 Media Foundation：请安装媒体功能包", tw: "此 Windows 缺少 Media Foundation：請安裝媒體功能套件", uk: "У цій Windows немає Media Foundation: установіть Media Feature Pack").into());
     };
-    let result = open(&mf, r, sound, path, gpu).and_then(|(mut source, out)| {
-        #[cfg(test)]
-        tests::ON_GPU.store(matches!(source, Source::Gpu(_)), Relaxed);
-        let recorded = record(&mut source, &out, r, sound, until);
-        let closed = out.finish();
-        match (recorded, closed) {
-            (Err(why), Err(_)) | (Ok(()), Err(why)) => Err(why.message()),
-            (recorded, Ok(())) => Ok(recorded.err().map(|e| e.message())),
-        }
-    });
+    let gpu = gpu && !CARD_REFUSED.load(Relaxed);
+    let mut result = film(&mf, r, sound, path, until, gpu);
+    // `open` only notices a driver that refuses the first picture. Some take a few and fail then (seen with Intel's
+    // encoder: E_FAIL from the fourth on), so a recording that breaks off right away is made without the graphics card.
+    if gpu && !matches!(result, Ok(None)) && TIME.load(Relaxed) < EARLY && !until.load(Relaxed) {
+        TIME.store(0, Relaxed); // the small window says "Starting" again
+        result = film(&mf, r, sound, path, until, false);
+        CARD_REFUSED.store(matches!(result, Ok(None)), Relaxed); // not when both ways fail, as on a full disk
+    }
     if result.is_err() {
         let _ = std::fs::remove_file(path);
     }
     result
+}
+
+/// One try at the file, see `capture`.
+unsafe fn film(mf: &mp4::Mf, r: Rt, sound: bool, path: &Path, until: &AtomicBool, gpu: bool) -> Result<Option<String>, String> {
+    let (mut source, out) = open(mf, r, sound, path, gpu)?;
+    #[cfg(test)]
+    tests::ON_GPU.store(matches!(source, Source::Gpu(_)), Relaxed);
+    let recorded = record(&mut source, &out, r, sound, until);
+    let closed = out.finish();
+    match (recorded, closed) {
+        (Err(why), Err(_)) | (Ok(()), Err(why)) => Err(why.message()),
+        (recorded, Ok(())) => Ok(recorded.err().map(|e| e.message())),
+    }
 }
 
 unsafe fn record(source: &mut Source, out: &mp4::Mp4, r: Rt, sound: bool, until: &AtomicBool) -> windows::core::Result<()> {
@@ -485,6 +502,7 @@ mod tests {
     use super::*;
 
     pub(super) static ON_GPU: AtomicBool = AtomicBool::new(false); // which way the last recording went
+    pub(super) static CARD_FAILS_AT: AtomicI64 = AtomicI64::new(i64::MAX); // the picture from which the graphics card's encoder fails
 
     /// Records a window of its own for `secs` and reads the file back. The window has a red, a green, a blue and a white
     /// quarter and a black bar that moves; the small window with the time lies over it and must not be in the picture.
@@ -536,6 +554,7 @@ mod tests {
             DestroyWindow(w);
         }
         assert_eq!(result, Ok(None));
+        let gpu = gpu && CARD_FAILS_AT.load(Relaxed) == i64::MAX;
         assert_eq!(ON_GPU.load(Relaxed), gpu, "the other way was taken (is the computer locked?)");
 
         let _ = CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
@@ -607,6 +626,14 @@ mod tests {
     #[ignore]
     fn recording_through_gdi() {
         unsafe { record_a_window("gdi", false, 3.0) }
+    }
+
+    /// The graphics card's encoder takes three pictures and fails then: the recording is there all the same.
+    #[test]
+    #[ignore]
+    fn recording_goes_on_without_the_graphics_card() {
+        CARD_FAILS_AT.store(3, Relaxed);
+        unsafe { record_a_window("card-fails", true, 3.0) }
     }
 
     /// The whole main screen: how many pictures a second this computer manages.

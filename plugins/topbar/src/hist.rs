@@ -181,13 +181,11 @@ fn allows_history(dword_bytes: Option<&[u8]>) -> bool {
 }
 
 fn trim(v: &mut Vec<Entry>) {
-    // Keep pinned entries intact while enforcing MAX on unpinned history.
-    while v.len() > MAX {
+    // MAX counts only the unpinned entries: pins are never dropped and leave the history its whole length.
+    let unpinned = v.iter().filter(|e| !e.pinned).count();
+    for _ in 0..unpinned.saturating_sub(MAX) {
         if let Some(pos) = v.iter().rposition(|e| !e.pinned) {
             v.remove(pos);
-        } else {
-            v.truncate(MAX);
-            break;
         }
     }
     // Bound total in-memory image bytes by dropping oldest unpinned images first.

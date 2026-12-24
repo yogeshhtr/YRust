@@ -429,7 +429,7 @@ fn migrate_legacy_launcher_hotkey(shortcuts_path: &std::path::Path, legacy_path:
     }
     let Ok(raw) = std::fs::read_to_string(legacy_path) else { return };
     let val = raw.trim().trim_start_matches('\u{FEFF}').trim();
-    let existing = std::fs::read_to_string(shortcuts_path).unwrap_or_default();
+    let Ok(existing) = crate::style::read_or_missing(shortcuts_path) else { return };
     let has_explicit = existing.lines().any(|l| {
         let l = l.trim().trim_start_matches('\u{FEFF}');
         !l.starts_with('#')
@@ -580,14 +580,15 @@ pub fn open_tool(tool: Option<&str>) -> bool {
     }
 }
 
+/// Missing or empty. A file that cannot be read is the user's: Notepad opens it as it is.
+pub(super) fn needs_seed(path: &std::path::Path) -> bool {
+    crate::style::read_or_missing(path).is_ok_and(|s| s.trim().is_empty())
+}
+
 /// Opens `shortcuts.txt` in Notepad with normal user rights, seeding a commented reference if missing or empty.
 pub fn open_file_in_notepad() -> bool {
     let Some(f) = file() else { return false };
-    let need_seed = match std::fs::read_to_string(&f) {
-        Ok(s) => s.trim().is_empty(),
-        Err(_) => true,
-    };
-    if need_seed && write_atomic(&f, &template_text(&snapshot())).is_err() {
+    if needs_seed(&f) && write_atomic(&f, &template_text(&snapshot())).is_err() {
         return false;
     }
     let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
@@ -710,6 +711,35 @@ mod tests {
         assert_eq!(t[Action::SearchOpen as usize], sc(W, 0x51));
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn migration_leaves_an_unreadable_shortcuts_file_alone() {
+        let base = std::env::temp_dir().join(format!("yrust-hotkey-unreadable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let (shortcuts, legacy) = (base.join("shortcuts.txt"), base.join("launcher-hotkey.txt"));
+        let other = b"\xff\xfe#\0"; // UTF-16, as Notepad can save it
+        std::fs::write(&shortcuts, other).unwrap();
+        std::fs::write(&legacy, "Ctrl+Alt+Space\n").unwrap();
+        migrate_legacy_launcher_hotkey(&shortcuts, &legacy);
+        let (left, legacy_left) = (std::fs::read(&shortcuts).unwrap(), legacy.exists());
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(left, other);
+        assert!(legacy_left, "tried again later");
+    }
+
+    #[test]
+    fn only_a_missing_or_blank_file_gets_the_template_not_an_unreadable_one() {
+        let f = std::env::temp_dir().join(format!("yrust-shortcuts-seed-{}.txt", std::process::id()));
+        let _ = std::fs::remove_file(&f);
+        let missing = needs_seed(&f);
+        std::fs::write(&f, " \r\n").unwrap();
+        let blank = needs_seed(&f);
+        std::fs::write(&f, b"\xff\xfe#\0").unwrap(); // UTF-16
+        let unreadable = needs_seed(&f);
+        let _ = std::fs::remove_file(&f);
+        assert_eq!((missing, blank, unreadable), (true, true, false));
     }
 
     #[test]

@@ -173,6 +173,7 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
     }
     let keys: Vec<DragButton> = btns.iter().skip(1).filter_map(key_for_button).collect();
     BUTTON_ORDER.with_borrow_mut(|order| {
+        keep_places(order, &btns);
         order.retain(|key| keys.contains(key));
         for key in &keys {
             if !order.contains(key) {
@@ -440,6 +441,35 @@ pub(super) fn key_for_button(button: &Btn) -> Option<DragButton> {
     }
 }
 
+thread_local! {
+    // every button's windows at the last refresh, before the monitors share them out
+    static GROUPS: RefCell<Vec<Vec<isize>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// `order` knows a group by its first window. When that one is gone, the group's place goes to the button that now starts
+/// with another of its windows, or the button would jump to the end.
+fn keep_places(order: &mut [DragButton], btns: &[Btn]) {
+    let old = GROUPS.replace(btns.iter().map(|b| b.wins.iter().map(|&w| w as isize).collect()).collect());
+    let firsts: Vec<isize> = btns.iter().filter(|b| b.pin.is_none()).filter_map(|b| b.wins.first().map(|&w| w as isize)).collect();
+    for key in order {
+        let DragButton::Window(w) = *key else { continue };
+        if firsts.contains(&w) { continue; }
+        let Some(group) = old.iter().find(|g| g.first() == Some(&w)) else { continue };
+        if let Some(&next) = firsts.iter().find(|f| group.contains(f)) { *key = DragButton::Window(next); }
+    }
+}
+
+/// Moves `from` to the place of `to` in `order`. A button of one monitor may lack its group's first window, the one that
+/// `order` knows the group by.
+fn move_key(order: &mut Vec<DragButton>, groups: &[Vec<isize>], from: &DragButton, to: &DragButton) -> bool {
+    let place = |key: &DragButton| {
+        let first = groups.iter().find(|g| matches!(key, DragButton::Window(w) if g.contains(w))).map(|g| DragButton::Window(g[0]));
+        order.iter().position(|x| x == first.as_ref().unwrap_or(key))
+    };
+    let (Some(from), Some(to)) = (place(from), place(to)) else { return false };
+    move_item(order, from, to)
+}
+
 pub(super) fn save_button_order() {
     BUTTON_ORDER.with_borrow(|order| {
         let pins = order.iter().filter_map(|key| match key { DragButton::Pin(path) => Some(std::path::Path::new(&wstr_of(path)).file_name().unwrap_or_default().to_string_lossy().into_owned()), _ => None }).collect::<Vec<_>>().join("\n");
@@ -448,13 +478,7 @@ pub(super) fn save_button_order() {
 }
 
 pub(super) fn reorder_buttons(from: DragButton, to: DragButton) {
-    let changed = BUTTON_ORDER.with_borrow_mut(|order| {
-        if let (Some(from), Some(to)) = (order.iter().position(|x| *x == from), order.iter().position(|x| *x == to)) {
-            move_item(order, from, to)
-        } else {
-            false
-        }
-    });
+    let changed = BUTTON_ORDER.with_borrow_mut(|order| GROUPS.with_borrow(|groups| move_key(order, groups, &from, &to)));
     if changed {
         let pins: Vec<Vec<u16>> = BUTTON_ORDER.with_borrow(|order| order.iter().filter_map(|key| match key { DragButton::Pin(path) => Some(path.clone()), _ => None }).collect());
         PINS.with_borrow_mut(|items| items.sort_by_key(|item| pins.iter().position(|p| *p == item.lnk).unwrap_or(usize::MAX)));
@@ -485,6 +509,47 @@ pub(super) unsafe fn drag_target(hwnd: HWND, x: i32, y: i32) -> Option<DragButto
 pub(super) fn drag_slot(axis: i32, x0: i32, bw: i32, gap: i32, count: i32, apps_left: i32, lead: i32) -> Option<i32> {
     if count <= 1 || bw <= 0 || gap < 0 || axis < x0 || axis >= apps_left { return None; }
     Some(((axis - x0 + gap / 2) / (bw + gap) - lead).clamp(1, count - 1))
+}
+
+#[cfg(test)]
+mod group_tests {
+    use super::*;
+    use DragButton::Window;
+
+    #[test]
+    fn a_group_keeps_its_place_when_its_first_window_closes() {
+        // window numbers that are no windows, with an app each: 1 and 2 belong to a, 3 to b, 4 to c
+        let app = |w: usize| ["a", "a", "b", "c"][w - 1];
+        for w in 1..=4 {
+            EXE_CACHE.with_borrow_mut(|c| c.insert(w, (0, format!(r"c:\{}.exe", app(w)))));
+            META.with_borrow_mut(|m| m.insert(w, (0, unsafe { now_ms() }, app(w).into(), null_mut())));
+        }
+        let bar = |wins: &[usize]| {
+            let btns = build_buttons(wins.iter().map(|&w| w as HWND).collect());
+            btns.iter().skip(1).map(|b| app(b.wins[0] as usize)).collect::<String>()
+        };
+        bar(&[1, 2, 3, 4]);
+        BUTTON_ORDER.with_borrow_mut(|o| { let b = o.iter().position(|k| *k == Window(3)).unwrap(); move_item(o, b, 0) }); // the user drags b to the front
+        assert_eq!(bar(&[2, 3, 4]), "bac", "window 1 closed, its app is still open");
+        assert_eq!(bar(&[3, 4]), "bc", "the app closed");
+        assert_eq!(bar(&[1, 3, 4]), "bca", "opened again: a new button goes last");
+    }
+
+    #[test]
+    fn a_group_moves_by_any_of_its_windows() {
+        // window 1 is on another monitor, so this bar's button of the group [1, 2] goes by window 2
+        let groups = [vec![], vec![1, 2], vec![3], vec![4]];
+        let order = || vec![Window(1), Window(3), Window(4)];
+        let moved = |from, to| {
+            let mut order = order();
+            let done = move_key(&mut order, &groups, &Window(from), &Window(to));
+            (done, order.iter().map(|k| if let Window(w) = k { *w } else { 0 }).collect::<Vec<_>>())
+        };
+        assert_eq!(moved(2, 4), (true, vec![3, 4, 1]));
+        assert_eq!(moved(4, 2), (true, vec![4, 1, 3]));
+        assert_eq!(moved(1, 2), (false, vec![1, 3, 4])); // one button
+        assert_eq!(moved(3, 9), (false, vec![1, 3, 4])); // gone meanwhile
+    }
 }
 
 pub(super) fn layout(w: i32) -> Layout {
@@ -685,8 +750,37 @@ pub(super) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     if d < 0 && corner && n > 0 { first() } else if d < 0 || d % step >= l.bw || i >= n { NONE } else { slot_key(i, lead_keys(), opt(Opt::StartFirst) != 0, sl) }
 }
 
+/// The window that cycling through a button's windows shows next: the first one while none of them is in front. A pinned
+/// app's `wins` are in z-order, which every switch changes: walked like that, only the top two would take turns.
+pub(crate) fn next_in_group(wins: &[HWND], fg: HWND) -> Option<HWND> {
+    let mut stable = wins.to_vec();
+    in_seen_order(&mut stable);
+    match stable.iter().position(|&w| w == fg) {
+        Some(i) => Some(stable[(i + 1) % stable.len()]),
+        None => wins.first().copied(),
+    }
+}
+
 #[cfg(test)]
 mod seen_tests {
+    #[test]
+    fn cycling_a_button_reaches_every_window_whatever_the_z_order() {
+        use super::{HWND, next_in_group};
+        let mut z: Vec<HWND> = [1usize, 2, 3].map(|w| w as HWND).to_vec();
+        super::SEEN.with_borrow_mut(|s| super::note_seen(s, &[1, 2, 3]));
+        let mut visited = Vec::new();
+        for _ in 0..3 {
+            let next = next_in_group(&z, z[0]).unwrap();
+            visited.push(next as usize);
+            z.retain(|&w| w != next); // a pin lists its windows in z-order: the one just shown comes first
+            z.insert(0, next);
+        }
+        visited.sort();
+        assert_eq!(visited, [1, 2, 3]);
+        assert_eq!(next_in_group(&z, 9usize as HWND), Some(z[0])); // none of them in front: the most recent one
+        assert_eq!(next_in_group(&[], z[0]), None);
+    }
+
     #[test]
     fn a_press_only_becomes_a_drag_after_leaving_its_button() {
         use super::{ButtonDrag, DragButton::Window, sc};

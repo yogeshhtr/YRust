@@ -1,5 +1,6 @@
 //! The notifications under the calendar (#126): Windows keeps them, UserNotificationListener reads and dismisses them.
 //! The calls wait, so they run in a thread; the flyout paints the last answer.
+use std::time::{Duration, Instant, SystemTime};
 use std::sync::{
     Mutex,
     atomic::{AtomicBool, Ordering::Relaxed},
@@ -45,23 +46,71 @@ fn read() -> windows::core::Result<Option<Vec<Note>>> {
     Ok(Some(v))
 }
 
-/// Runs `f` on the listener (if given), then reads the list again. One thread at a time.
-fn run(f: Option<Box<dyn FnOnce(&UserNotificationListener) + Send>>) {
-    if BUSY.swap(true, Relaxed) && f.is_none() {
+// GetNotificationsAsync can make WpnUserService rewrite hundreds of MiB even
+// when no toast changed. Use timestamps and sizes as hints only, never read the DB.
+type Stamp = [Option<(SystemTime, u64)>; 2];
+
+fn stamp() -> Stamp {
+    let Some(root) = std::env::var_os("LOCALAPPDATA") else { return [None; 2] };
+    let dir = std::path::PathBuf::from(root).join(r"Microsoft\Windows\Notifications");
+    ["wpndatabase.db", "wpndatabase.db-wal"].map(|name| {
+        let file = dir.join(name).metadata().ok()?;
+        Some((file.modified().ok()?, file.len()))
+    })
+}
+
+struct Snapshot {
+    files: Stamp,
+    at: Instant,
+    delay: Duration,
+}
+
+impl Snapshot {
+    fn due(&self, files: Stamp, age: Duration) -> bool {
+        age >= Duration::from_secs(600) || (files != self.files && age >= self.delay)
+    }
+}
+
+fn refresh_list(force: bool) {
+    static LAST: Mutex<Option<Snapshot>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap();
+    if !force && last.as_ref().is_some_and(|s| !s.due(stamp(), s.at.elapsed())) {
+        return;
+    }
+    let next = read().ok().flatten();
+    let mut list = LIST.lock().unwrap();
+    // Back off unrelated writes. Sample after enumeration to ignore our own writes.
+    let delay = match last.as_ref() {
+        Some(s) if *list == next => (s.delay * 2).min(Duration::from_secs(300)),
+        _ => Duration::from_secs(4),
+    };
+    *list = next;
+    *last = Some(Snapshot { files: stamp(), at: Instant::now(), delay });
+}
+
+/// Timer ticks share a cache. Opening the calendar and user actions force a read.
+fn run(f: Option<Box<dyn FnOnce(&UserNotificationListener) + Send>>, force: bool) {
+    if !force && BUSY.swap(true, Relaxed) {
         return;
     }
     std::thread::spawn(move || {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
-        if let (Some(f), Ok(l)) = (f, UserNotificationListener::Current()) {
-            f(&l);
+        if let Some(f) = f {
+            if let Ok(l) = UserNotificationListener::Current() {
+                f(&l);
+            }
         }
-        *LIST.lock().unwrap() = read().ok().flatten();
-        BUSY.store(false, Relaxed);
+        refresh_list(force);
+        if !force { BUSY.store(false, Relaxed); }
     });
 }
 
 pub fn refresh() {
-    run(None);
+    run(None, false);
+}
+
+pub fn opened() {
+    run(None, true);
 }
 
 /// Notifications that came since the last look, for the bar's pop-up.
@@ -82,9 +131,9 @@ pub fn poll() {
     }
     std::thread::spawn(|| {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
-        if let Ok(Some(v)) = read() {
-            let new = fresh(&mut SEEN.lock().unwrap(), &v);
-            *LIST.lock().unwrap() = Some(v);
+        refresh_list(false);
+        let new = LIST.lock().unwrap().as_ref().map(|v| fresh(&mut SEEN.lock().unwrap(), v));
+        if let Some(new) = new {
             let mut quns = 0;
             let free = unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) } < 0 || quns == 5; // QUNS_ACCEPTS_NOTIFICATIONS
             if !new.is_empty() && free {
@@ -129,7 +178,7 @@ pub fn dismiss(id: u32) {
     if let Some(v) = LIST.lock().unwrap().as_mut() {
         v.retain(|n| n.id != id); // the row goes at once; the read after corrects it
     }
-    run(Some(Box::new(move |l| _ = l.RemoveNotification(id))));
+    run(Some(Box::new(move |l| _ = l.RemoveNotification(id))), true);
 }
 
 pub fn clear() {
@@ -139,7 +188,7 @@ pub fn clear() {
         for id in ids {
             let _ = l.RemoveNotification(id);
         }
-    })));
+    })), true);
 }
 
 #[cfg(test)]
@@ -152,6 +201,17 @@ mod tests {
         assert!(super::fresh(&mut seen, &[n(1), n(2)]).is_empty()); // the bar just started
         assert_eq!(ids(super::fresh(&mut seen, &[n(3), n(2)])), [3]);
         assert!(super::fresh(&mut seen, &[n(2)]).is_empty());
+    }
+
+    #[test]
+    fn idle_ticks_skip_enumeration_but_changes_and_reconciliation_refresh() {
+        use super::*;
+        let files = [Some((SystemTime::UNIX_EPOCH, 1)), None];
+        let s = Snapshot { files, at: Instant::now(), delay: Duration::from_secs(4) };
+        assert!(!s.due(files, Duration::from_secs(300)));
+        assert!(!s.due([None; 2], Duration::from_secs(1)));
+        assert!(s.due([None; 2], Duration::from_secs(4)));
+        assert!(s.due(files, Duration::from_secs(600)));
     }
 
     #[test]

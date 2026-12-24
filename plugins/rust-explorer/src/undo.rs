@@ -151,7 +151,9 @@ fn rename_action(from: &Path, new: &str) -> Option<UndoAction> {
     from.file_name().is_some_and(|n| n != std::ffi::OsStr::new(new)).then(|| UndoAction::Rename { from: from.to_path_buf(), to: from.with_file_name(new) })
 }
 
-pub(super) fn record_rename(from: &Path, new: &str) {
+/// `new`: the name the item has now, not the typed one. None: its folder was merged into another, which cannot be taken apart.
+pub(super) fn record_rename(from: &Path, new: Option<&str>) {
+    let Some(new) = new else { return record_unsupported() };
     if let Some(action) = rename_action(from, new) {
         record(action);
     }
@@ -442,6 +444,12 @@ fn noop() -> UndoOutcome { UndoOutcome { remaining: None, completed: None, error
 fn cancelled(remaining: UndoAction) -> UndoOutcome { UndoOutcome { remaining: Some(remaining), completed: None, error: None } }
 fn failed(remaining: UndoAction, error: String) -> UndoOutcome { UndoOutcome { remaining: Some(remaining), completed: None, error: Some(error) } }
 
+/// The old name may be taken by now: the next step has to use the name the item really got.
+fn rename_done(name: Option<String>, action: impl FnOnce(String) -> UndoAction) -> UndoOutcome {
+    let Some(name) = name else { record_unsupported(); return noop() }; // merged into another folder
+    done(action(name))
+}
+
 fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
     match action {
         UndoAction::Rename { from, to } => {
@@ -451,9 +459,9 @@ fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
             };
             if fs::symlink_metadata(to).is_err() { return failed(action.clone(), not_found_text(to)); }
             match desk::rename_file(h, to, &name) {
-                sh::Outcome::Done => done(action.clone()),
-                sh::Outcome::Cancelled => cancelled(action.clone()),
-                sh::Outcome::Failed(e) => failed(action.clone(), e),
+                (sh::Outcome::Done, name) => rename_done(name, |n| UndoAction::Rename { from: from.with_file_name(n), to: to.clone() }),
+                (sh::Outcome::Cancelled, _) => cancelled(action.clone()),
+                (sh::Outcome::Failed(e), _) => failed(action.clone(), e),
             }
         }
         UndoAction::Recycle(items) => {
@@ -515,9 +523,9 @@ fn perform_redo(h: HWND, action: &UndoAction) -> UndoOutcome {
             };
             if fs::symlink_metadata(from).is_err() { return failed(action.clone(), not_found_text(from)); }
             match desk::rename_file(h, from, &name) {
-                sh::Outcome::Done => done(action.clone()),
-                sh::Outcome::Cancelled => cancelled(action.clone()),
-                sh::Outcome::Failed(e) => failed(action.clone(), e),
+                (sh::Outcome::Done, name) => rename_done(name, |n| UndoAction::Rename { from: from.clone(), to: from.with_file_name(n) }),
+                (sh::Outcome::Cancelled, _) => cancelled(action.clone()),
+                (sh::Outcome::Failed(e), _) => failed(action.clone(), e),
             }
         }
         UndoAction::Recycle(items) => {
@@ -723,6 +731,14 @@ mod tests {
     fn rename_to_the_same_name_is_not_recorded() {
         assert!(rename_action(Path::new(r"C:\a\b.txt"), "b.txt").is_none());
         assert!(rename_action(Path::new(r"C:\a\b.txt"), "c.txt").is_some());
+    }
+
+    #[test]
+    fn a_folder_merged_by_a_rename_is_not_undoable() {
+        record_rename(Path::new(r"C:\a\one"), Some("one (2)"));
+        assert!(matches!(STACK.with_borrow_mut(|s| s.take()), Take::Action { action: UndoAction::Rename { to, .. }, .. } if to == Path::new(r"C:\a\one (2)")));
+        record_rename(Path::new(r"C:\a\one"), None);
+        assert!(matches!(STACK.with_borrow_mut(|s| s.take()), Take::Unsupported));
     }
 
     #[test]

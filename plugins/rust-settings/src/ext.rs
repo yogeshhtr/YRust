@@ -183,7 +183,7 @@ fn reparse(m: &std::fs::Metadata) -> bool {
     m.file_attributes() & 0x400 != 0
 }
 
-/// Deletes the files under `dir` that are at least `min_age` old (empty folders go too); files in use, links and junctions are
+/// Deletes the files under `dir` that are at least `min_age` old (old empty folders go too); files in use, links and junctions are
 /// left alone. Returns (bytes freed, files deleted).
 pub fn clean_dir(dir: &Path, min_age: Duration) -> (u64, u32) {
     let (mut bytes, mut files) = (0u64, 0u32);
@@ -196,7 +196,11 @@ pub fn clean_dir(dir: &Path, min_age: Duration) -> (u64, u32) {
         if m.is_dir() {
             let (b, f) = clean_dir(&e.path(), min_age);
             (bytes, files) = (bytes + b, files + f);
-            let _ = std::fs::remove_dir(e.path()); // only succeeds when empty
+            // `m` was read before the contents went, so this is the age from before the clean-up. A newer folder may be one a
+            // running program has just made and not yet written to.
+            if old_enough(&m, min_age) {
+                let _ = std::fs::remove_dir(e.path()); // only succeeds when empty
+            }
         } else if old_enough(&m, min_age) && std::fs::remove_file(e.path()).is_ok() {
             (bytes, files) = (bytes + m.len(), files + 1);
         }
@@ -921,6 +925,24 @@ mod tests {
         assert_eq!(clean_dir(&d, Duration::ZERO), (15, 2));
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0);
         std::fs::remove_dir(&d).unwrap();
+    }
+
+    #[test]
+    fn cleaning_keeps_folders_newer_than_the_age_limit() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = std::env::temp_dir().join(format!("rs-clean-folder-test-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("new")).unwrap();
+        std::fs::create_dir_all(d.join("old/deeper")).unwrap();
+        for p in ["old/deeper", "old"] {
+            // FILE_FLAG_BACKUP_SEMANTICS opens a folder
+            let f = std::fs::OpenOptions::new().write(true).custom_flags(0x0200_0000).open(d.join(p)).unwrap();
+            f.set_modified(std::time::SystemTime::now() - Duration::from_secs(7200)).unwrap();
+        }
+        clean_dir(&d, Duration::from_secs(3600));
+        let (new, old) = (d.join("new").exists(), d.join("old").exists());
+        std::fs::remove_dir_all(&d).unwrap();
+        assert!(new, "a folder made just now stays");
+        assert!(!old, "an old empty tree still goes");
     }
 
     #[test]

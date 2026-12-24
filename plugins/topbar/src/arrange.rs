@@ -225,4 +225,10 @@ mod tests {
         assert!(!arrangeable(false, true, false, false, false, false, "Shell_TrayWnd"));
         assert!(arrangeable(false, true, false, false, false, false, "Chrome_WidgetWin_1"));
     }
+
+    #[test]
+    fn file_manager_windows_are_arranged_but_its_desktop_is_not() {
+        assert!(arrangeable(false, true, false, false, false, false, "RustExplorer"));
+        assert!(!arrangeable(false, true, false, false, true, false, "Progman")); // rust-explorer --desktop
+    }
 }

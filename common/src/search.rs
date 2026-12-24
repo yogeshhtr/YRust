@@ -286,10 +286,11 @@ pub fn pins_file() -> Option<PathBuf> {
 }
 
 pub fn pins() -> Vec<String> {
-    pins_file()
-        .and_then(|f| std::fs::read_to_string(f).ok())
-        .map(|s| s.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect())
-        .unwrap_or_default()
+    pins_file().and_then(|f| fs::read_to_string(f).ok()).map_or_else(Vec::new, |s| parse_pins(&s))
+}
+
+fn parse_pins(text: &str) -> Vec<String> {
+    text.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()
 }
 
 pub fn is_pinned(pins: &[String], path: &str) -> bool {
@@ -298,8 +299,11 @@ pub fn is_pinned(pins: &[String], path: &str) -> bool {
 
 /// Pins `path` or, when it is pinned already, unpins it. Returns whether it is pinned now.
 pub fn toggle_pin(path: &str) -> io::Result<bool> {
-    let f = pins_file().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no APPDATA"))?;
-    let mut v = pins();
+    toggle_pin_at(&pins_file().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no APPDATA"))?, path)
+}
+
+fn toggle_pin_at(f: &Path, path: &str) -> io::Result<bool> {
+    let mut v = parse_pins(&crate::style::read_or_missing(f)?);
     let now = match v.iter().position(|x| x.eq_ignore_ascii_case(path)) {
         Some(i) => {
             v.remove(i);
@@ -310,10 +314,7 @@ pub fn toggle_pin(path: &str) -> io::Result<bool> {
             true
         }
     };
-    if let Some(dir) = f.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(f, v.join("\n"))?;
+    crate::style::write_atomic_bytes(f, v.join("\n").as_bytes())?;
     Ok(now)
 }
 

@@ -893,28 +893,51 @@ fn print() {
         let twips = |index, dpi_index| GetDeviceCaps(dc, index as i32) * 1440 / GetDeviceCaps(dc, dpi_index as i32).max(1);
         let (width, height, margin) = (twips(HORZRES, LOGPIXELSX), twips(VERTRES, LOGPIXELSY), 1134);
         let area = RECT { left: margin, top: margin, right: width - margin, bottom: height - margin };
+        if StartDocW(dc, &di) > 0 {
+            print_pages(e, dc, area);
+            EndDoc(dc);
+        }
+        DeleteDC(dc);
+    }
+}
+
+/// Paper is white whatever the style on the screen, so the text is black while the pages are made. Redraw is off meanwhile: no flash.
+fn print_pages(e: HWND, dc: HDC, area: RECT) {
+    let mut scroll = POINT { x: 0, y: 0 };
+    send(e, EM_GETSCROLLPOS, 0, &mut scroll as *mut _ as isize);
+    let line = send(e, EM_GETFIRSTVISIBLELINE, 0, 0);
+    let visible = unsafe { IsWindowVisible(e) } != 0; // turning redraw on again would show a hidden edit
+    if visible {
+        send(e, WM_SETREDRAW, 0, 0);
+    }
+    crate::theme::text_colour(e, 0);
+    unsafe {
         let mut len_q: GETTEXTLENGTHEX = std::mem::zeroed();
         len_q.flags = GTL_NUMCHARS | GTL_PRECISE;
         len_q.codepage = 1200;
         let len = send(e, EM_GETTEXTLENGTHEX, &len_q as *const _ as usize, 0) as i32;
-        if StartDocW(dc, &di) > 0 {
-            let mut at = 0;
-            while at < len {
-                StartPage(dc);
-                let mut f: FORMATRANGE = std::mem::zeroed();
-                (f.hdc, f.hdcTarget, f.rc, f.rcPage) = (dc, dc, area, area);
-                f.chrg = CHARRANGE { cpMin: at, cpMax: -1 };
-                let next = send(e, EM_FORMATRANGE, 1, &f as *const _ as isize) as i32;
-                EndPage(dc);
-                if next <= at {
-                    break;
-                }
-                at = next;
+        let mut at = 0;
+        while at < len {
+            StartPage(dc);
+            let mut f: FORMATRANGE = std::mem::zeroed();
+            (f.hdc, f.hdcTarget, f.rc, f.rcPage) = (dc, dc, area, area);
+            f.chrg = CHARRANGE { cpMin: at, cpMax: -1 };
+            let next = send(e, EM_FORMATRANGE, 1, &f as *const _ as isize) as i32;
+            EndPage(dc);
+            if next <= at {
+                break;
             }
-            EndDoc(dc);
+            at = next;
         }
         send(e, EM_FORMATRANGE, 0, 0);
-        DeleteDC(dc);
+        crate::theme::colour(e);
+        // the new colour scrolled to the caret; the text must be laid out down to the old line before it can scroll back there
+        send(e, EM_LINEINDEX, line as usize, 0);
+        send(e, EM_SETSCROLLPOS, 0, &scroll as *const _ as isize);
+        if visible {
+            send(e, WM_SETREDRAW, 1, 0);
+            InvalidateRect(e, std::ptr::null(), 1);
+        }
     }
 }
 

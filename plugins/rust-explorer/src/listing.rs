@@ -449,6 +449,10 @@ pub(super) unsafe fn refresh_if_changed(h: HWND) { unsafe {
     // folder from the UI thread meanwhile queues metadata calls behind saturated I/O and freezes the window
     if RENAMING.load(Relaxed) || jobs::busy() { return; }
     let (list, dir) = ST.with_borrow(|st| (st.list, st.dir.clone()));
+    if windows_sys::Win32::UI::WindowsAndMessaging::IsIconic(h) == 0 && ui::refresh_capacity() && showing_drives() {
+        InvalidateRect(list, ptr::null(), 0); // This PC draws free space from the drive table: no reload, the selection stays
+        details::refresh();
+    }
     if ui::searching() || this_pc(&dir) || in_zip() || sh::is_portable(&dir) || dir.to_string_lossy().starts_with(r"\\") { return; }
     let root: PathBuf = dir.components().take(2).collect();
     if windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(w(&root.to_string_lossy()).as_ptr()) == 4 { return; } // DRIVE_REMOTE
@@ -594,6 +598,7 @@ pub(super) fn load(h: HWND, dir: PathBuf) {
     let set_sort = |(col, asc)| { SORT_COL.store(col, Relaxed); SORT_ASC.store(asc, Relaxed); };
     if !desk() {
         set_sort(folders::sort_of(&dir)); // each folder has its own
+        if moved { remember_scroll(); }
         clear_search_live();
         ui::set_search(None); // a folder again: the pill shows its path, and rows group again
         ui::place_edit(ST.with_borrow(|st| st.tab));
@@ -804,8 +809,14 @@ pub(super) unsafe fn select_paths(paths: &[PathBuf]) {
 
 /// Tab restoration is exact even if no selected path survives; ordinary refresh keeps its fallback.
 pub(super) unsafe fn apply_selection(paths: &[PathBuf], clear_on_miss: bool) {
+    let (list, first) = unsafe { set_selection(paths, clear_on_miss) };
+    if let Some(first) = first { put(list, LVM_ENSUREVISIBLE, first, 0); }
+}
+
+/// The selection alone, without scrolling to it: (list, first selected row).
+pub(crate) unsafe fn set_selection(paths: &[PathBuf], clear_on_miss: bool) -> (HWND, Option<usize>) {
     let (list, hits) = ST.with_borrow(|st| (st.list, selection_indices(&st.dir, &st.rows, paths)));
-    if hits.is_empty() && !clear_on_miss { return; }
+    if hits.is_empty() && !clear_on_miss { return (list, None); }
     unsafe {
         let mut none: LVITEMW = std::mem::zeroed();
         none.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
@@ -816,8 +827,8 @@ pub(super) unsafe fn apply_selection(paths: &[PathBuf], clear_on_miss: bool) {
             it.state = LVIS_SELECTED | if n == 0 { LVIS_FOCUSED } else { 0 };
             put(list, LVM_SETITEMSTATE, i, &it as *const _ as isize);
         }
-        if let Some(&first) = hits.first() { put(list, LVM_ENSUREVISIBLE, first, 0); }
     }
+    (list, hits.first().copied())
 }
 
 #[test]

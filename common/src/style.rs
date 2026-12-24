@@ -57,6 +57,15 @@ pub(crate) fn read_file(name: &str) -> Option<String> {
     read_file_in(data_dir().as_deref(), name)
 }
 
+/// The file's text, "" when there is no file. Any other error is returned: a caller that writes the file back must not
+/// take a file it could not read (saved as UTF-16, locked) for an empty one.
+pub(crate) fn read_or_missing(path: &Path) -> io::Result<String> {
+    match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        r => r,
+    }
+}
+
 #[cfg(windows)]
 fn replace_preserving_acl(target: &Path, tmp: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
@@ -539,18 +548,23 @@ impl Side {
 
 static SIDE: CachedU8 = CachedU8::new("side.txt", 0);
 
+/// The code of a chosen edge. 0 = none chosen: the bottom, except in the tiling style (see `tiling_top`).
 fn side_code(s: Side) -> u8 {
     match s {
-        Side::Bottom => 0,
         Side::Left => 1,
         Side::Right => 2,
         Side::Top => 3,
+        Side::Bottom => 4,
     }
+}
+
+fn saved_side(text: Option<&str>) -> u8 {
+    text.map(|s| (Side::parse(s), s.trim())).filter(|(side, s)| side.name().eq_ignore_ascii_case(s)).map_or(0, |(side, _)| side_code(side))
 }
 
 /// The bar's edge (bottom unless %ProgramData%\YRust\side.txt names another edge). Re-read once a second.
 pub fn side() -> Side {
-    match SIDE.get(|s| s.map_or(0, |s| side_code(Side::parse(&s)))) {
+    match SIDE.get(|s| saved_side(s.as_deref())) {
         1 => Side::Left,
         2 => Side::Right,
         3 => Side::Top,
@@ -564,6 +578,20 @@ pub fn try_set_side(s: Side) -> io::Result<()> {
 
 pub fn set_side(s: Side) {
     let _ = try_set_side(s);
+}
+
+/// Back to no chosen edge. The file is emptied, not deleted: users may only write it.
+pub fn reset_side() {
+    let _ = SIDE.set(0, "");
+}
+
+/// The tiling style's strip sits at the top until an edge is chosen; a chosen bottom counts too (#1745).
+pub fn tiling_top() -> bool {
+    tiling_top_of(style(), SIDE.get(|s| saved_side(s.as_deref())))
+}
+
+fn tiling_top_of(style: Style, side: u8) -> bool {
+    style == Style::Tiling && side == 0
 }
 
 /// The broadcast message a window gets when the style changed: call `reload()` and repaint.
@@ -1118,7 +1146,7 @@ pub fn themes_from_text(text: &str) -> Vec<Theme> {
 
 /// Everything the bar settings window sets, back to how a fresh install looks (the saved templates stay).
 pub fn reset_all() {
-    set_side(Side::Bottom);
+    reset_side();
     set_bar_size(1);
     set_icon_size(60);
     set_autohide_mode(AutoHide::Off);
@@ -1277,7 +1305,8 @@ fn set_custom_ui_font_in(
     face: &str,
 ) -> Result<(), String> {
     let clean = parse_font_substitute(face).map(str::to_string);
-    let mut g = glass_cache.get_in(dir, |t| parse_glass(t.unwrap_or_default()));
+    // Read now, not from the cache: after a failed read that holds the defaults, and writing them would lose the Oxid settings.
+    let glass = dir.and_then(|d| read_or_missing(&d.join("glass.txt")).ok()).map(|t| parse_glass(&t));
     match &clean {
         Some(name) => write_file_in(dir, "ui-font.txt", name).map_err(|e| e.to_string())?,
         None => {
@@ -1290,12 +1319,12 @@ fn set_custom_ui_font_in(
             }
         }
     }
-    let next_font = match (&clean, g.font) {
-        (Some(_), f) if f != 3 => Some(3),
-        (None, 3) => Some(0),
+    let next_font = match (&clean, glass.map(|g| g.font)) {
+        (Some(_), Some(f)) if f != 3 => Some(3),
+        (None, Some(3)) => Some(0),
         _ => None,
     };
-    if let Some(f) = next_font {
+    if let (Some(mut g), Some(f)) = (glass, next_font) {
         g.font = f;
         if write_file_in(dir, "glass.txt", &glass_text(&g)).is_ok() {
             glass_cache.store(g);
@@ -1682,6 +1711,35 @@ mod tests {
         assert_eq!(parse_font_substitute("segoe ui,0"), None);
         assert_eq!(parse_font_substitute("Pacifico"), Some("Pacifico"));
         assert_eq!(parse_font_substitute("  JetBrains Mono, 0 "), Some("JetBrains Mono"));
+    }
+
+    #[test]
+    fn tiling_is_at_the_top_until_an_edge_is_chosen() {
+        for unset in [None, Some(""), Some("unknown")] {
+            assert!(tiling_top_of(Style::Tiling, saved_side(unset)), "{unset:?}");
+            assert!(!tiling_top_of(Style::Normal, saved_side(unset)), "{unset:?}");
+        }
+        for side in SIDES {
+            assert_eq!(saved_side(Some(side.name())), side_code(side));
+            assert!(!tiling_top_of(Style::Tiling, saved_side(Some(side.name()))), "{side:?}");
+        }
+        assert_eq!(saved_side(Some(" Bottom\r\n")), side_code(Side::Bottom));
+    }
+
+    #[test]
+    fn a_font_change_leaves_an_unreadable_glass_file_alone() {
+        let dir = std::env::temp_dir().join(format!("yrust-style-glass-unreadable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let other = b"\xff\xfel\0"; // UTF-16
+        std::fs::write(dir.join("glass.txt"), other).unwrap();
+        let (font_cache, glass_cache) = (Cached::new("ui-font.txt", None), Cached::new("glass.txt", GLASS_DEFAULT));
+        let res = set_custom_ui_font_in(Some(&dir), &font_cache, &glass_cache, "JetBrains Mono");
+        let (left, font) = (std::fs::read(dir.join("glass.txt")).unwrap(), std::fs::read_to_string(dir.join("ui-font.txt")));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(left, other);
+        assert!(res.is_ok());
+        assert_eq!(font.unwrap(), "JetBrains Mono");
     }
 
     #[test]

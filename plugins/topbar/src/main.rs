@@ -354,7 +354,7 @@ pub(crate) const OPTS: [(Opt, &str); 78] = [
     (Opt::NoIconContrast, "topbar-no-icon-contrast.txt"), // 1: draw icons with their own colours, no contrast correction (#533)
     (Opt::Spacing, "topbar-spacing.txt"), // room around the app icons: an index into SPACING_AIR
     (Opt::PowerOrder, "topbar-power-order.txt"), // the pill's power buttons, left to right: 0 Restart, Hibernate, Shut down; 1 Restart, Shut down, Hibernate; 2 Hibernate, Restart, Shut down; 3 Hibernate, Shut down, Restart; 4 Shut down, Hibernate, Restart; 5 Shut down, Restart, Hibernate
-    (Opt::MidNew, "topbar-mid-click.txt"), // middle click on a button: 0 close the window (default), 1 open a new instance
+    (Opt::MidNew, "topbar-mid-click.txt"), // middle click on a button: 0 close the window (default), 1 open a new instance, 2 do nothing
     (Opt::CompactStats, "topbar-compact-stats.txt"), // 1: the CPU and RAM pills share one pill, CPU over RAM, so the row keeps its air
     (Opt::IslandStats, "topbar-island-stats.txt"), // 1: the clock pill also shows the processor, the memory and the network
     (Opt::IslandSpeed, "topbar-island-speed.txt"), // how fast it opens and closes: 0 normal, 1 fast, 2 slow
@@ -726,7 +726,8 @@ unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Option<ToggleP
         0 if left => fly::toggle_click(fly::Kind::Start),
         0 => start_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), 0)),
         1.. => {
-            if mid && opt(Opt::MidNew) != 0 {
+            if mid && opt(Opt::MidNew) == 2 { return; }
+            if mid && opt(Opt::MidNew) == 1 {
                 if let Some(button) = button_key(h) {
                     launch_instance(button);
                 }
@@ -891,6 +892,22 @@ unsafe fn bar_layout(hwnd: HWND) -> Layout {
     let mut r: RECT = zeroed();
     GetClientRect(hwnd, &mut r);
     layout(if vert() { r.bottom } else { r.right })
+}
+
+thread_local! {
+    static WHEEL_REST: Cell<(bool, i32)> = const { Cell::new((false, 0)) }; // see wheel_steps
+}
+
+/// Whole notches (up is positive) a wheel message completes. A touchpad or a free-spinning wheel sends many messages of less
+/// than a notch each: `rest` keeps what is left over, until the wheel turns back or starts on the other target
+/// (`desktops`: the Task View button, else the volume).
+fn wheel_steps(rest: &mut (bool, i32), desktops: bool, delta: i32) -> i32 {
+    if rest.0 != desktops || rest.1.signum() * delta < 0 {
+        *rest = (desktops, 0);
+    }
+    let sum = rest.1 + delta;
+    rest.1 = sum % WHEEL_DELTA as i32;
+    sum / WHEEL_DELTA as i32
 }
 
 /// Registers the bar as an appbar with explorer (again after explorer restarts: its list starts empty).
@@ -1098,6 +1115,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         EXPLORER_GONE => explorer_gone(hwnd),
         CLOSE_HOST => if wp == 0 { release_host(hwnd); } else { restore_host(); },
         WM_TIMER if wp == HOST_TIMER => host_back(hwnd),
+        WM_TIMER if wp == UNLOCK_TIMER => unlock_look(hwnd),
         WM_TIMER if wp == 7 => {
             KillTimer(hwnd, 7);
             let (tid, before, next, asked) = LANG_TRY.get();
@@ -1189,6 +1207,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         SNIP if wp == 10 => say(hwnd, t!("Вернуть мышь можно в настройках снимков", "Restore mouse input in Screenshots settings", ja: "スクリーンショット設定でマウス操作を元に戻せます", pt: "Reative o mouse nas configurações de captura de tela", zh: "可在截图设置中恢复贴图的鼠标操作", cs: "Ovládání myší obnovíte v nastavení snímků obrazovky", es: "Restablece el uso del ratón en los ajustes de capturas de pantalla", de: "Maussteuerung in den Screenshot-Einstellungen wieder aktivieren", fr: "Réactivez la souris dans les paramètres des captures d’écran", tr: "Ekran görüntüsü ayarlarından fare girişini geri yükleyin", tw: "可在螢幕擷取設定中恢復滑鼠操作", ko: "스크린샷 설정에서 마우스 입력을 복원하세요").into()),
         SNIP if wp == 11 => clip::hint::show(hwnd, lp != 0),
         SNIP if wp == 12 || (wp == 1 && !prtsc_region()) => screenshot_notice(hwnd, false), // 12: Win+PrtSc
+        SNIP if wp == 13 => unsaved_notice(hwnd, lp != 0), // the screenshot's file was not written
         SNIP if wp == 3 => screenshot_notice(hwnd, true), // Alt: the window in front
         SNIP if wp == 4 => upload_notice(hwnd),
         SNIP if wp == 2 => clip_notice(hwnd),
@@ -1302,9 +1321,19 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             InvalidateRect(hwnd, null(), 0);
         }
         // the wheel on the Task View button goes through the virtual desktops (#367), with Explorer's own shortcuts
-        WM_MOUSEWHEEL if HOT.get() == TASKVIEW && !find_other("Shell_TrayWnd").is_null() => step_desktops(if (wp >> 16) as i16 > 0 { -1 } else { 1 }),
         WM_MOUSEWHEEL => {
-            add_volume(if (wp >> 16) as i16 > 0 { 2 } else { -2 }); // wheel anywhere on the bar = volume
+            let desktops = HOT.get() == TASKVIEW && !find_other("Shell_TrayWnd").is_null();
+            let mut rest = WHEEL_REST.get();
+            let steps = wheel_steps(&mut rest, desktops, (wp >> 16) as i16 as i32);
+            WHEEL_REST.set(rest);
+            if steps == 0 {
+                return 0;
+            }
+            if desktops {
+                step_desktops(-steps as isize);
+                return 0;
+            }
+            add_volume(2 * steps); // wheel anywhere on the bar = volume
             press(VOL_I); // the speaker flashes so it is clear what the wheel changed
             KillTimer(hwnd, 2);
             if !fly::any_open() && show_tip(vol_tip(), tip_cx(&bar_layout(hwnd), VOL_I), false) {
@@ -1417,6 +1446,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_SETTINGCHANGE if wp == SPI_SETWORKAREA as usize => {
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
         }
+        WM_WTSSESSION_CHANGE => session_changed(hwnd, wp as u32),
         WM_DESTROY => {
             lang::stop();
             drop_target::uninstall(hwnd);
@@ -1570,8 +1600,8 @@ fn main() {
                     row("notes.txt - Notepad"),
                     row("todo.txt - Notepad"),
                     fly::MItem::new(t!("Новое окно", "New window", ja: "新しいウィンドウ", pt: "Nova janela", zh: "新建窗口", es: "Nueva ventana", de: "Neues Fenster", fr: "Nouvelle fenêtre", tr: "Yeni pencere", tw: "開啟新視窗", uk: "Нове вікно")).sep(),
-                    fly::MItem::new(t!("Закрыть все окна", "Close all windows", ja: "すべてのウィンドウを閉じる", pt: "Fechar todas as janelas", zh: "关闭所有窗口", es: "Cerrar todas las ventanas", de: "Alle Fenster schließen", fr: "Fermer toutes les fenêtres", tr: "Tüm pencereleri kapat", tw: "關閉所有視窗", uk: "Закрити всі вікна")).hint("Alt+F4").sep(),
-                    fly::MItem::new(t!("Завершить процесс", "End process", ja: "プロセスを終了", pt: "Finalizar processo", zh: "结束进程", es: "Finalizar proceso", de: "Prozess beenden", fr: "Terminer le processus", tr: "İşlemi sonlandır", tw: "結束處理程序", uk: "Завершити процес")).danger(),
+                    fly::MItem::new(t!("Завершить процесс", "End process", ja: "プロセスを終了", pt: "Finalizar processo", zh: "结束进程", es: "Finalizar proceso", de: "Prozess beenden", fr: "Terminer le processus", tr: "İşlemi sonlandır", tw: "結束處理程序", uk: "Завершити процес", cs: "Ukončit proces", ko: "프로세스 종료")).danger().sep(),
+                    fly::MItem::new(t!("Закрыть все окна", "Close all windows", ja: "すべてのウィンドウを閉じる", pt: "Fechar todas as janelas", zh: "关闭所有窗口", es: "Cerrar todas las ventanas", de: "Alle Fenster schließen", fr: "Fermer toutes les fenêtres", tr: "Tüm pencereleri kapat", tw: "關閉所有視窗", uk: "Закрити всі вікна", cs: "Zavřít všechna okna", ko: "모든 창 닫기")).hint("Alt+F4"),
                 ];
                 let sub = tf!("Запущено · {}", "Running · {}", ja: "実行中 · {}", pt: "Em execução · {}", zh: "运行中 · {}", es: "En ejecución · {}", de: "Aktiv · {}", fr: "En cours · {}", tr: "Çalışıyor · {}", tw: "執行中 · {}", uk: "Запущено · {}", windows_ru(3));
                 fly::menu(barmon::width() / 2, Some((null_mut(), "\u{E8A5}", "Notepad".into(), sub)), items, |_| {});
@@ -1669,6 +1699,7 @@ fn main() {
         hide_taskbar();
         lang::init(hwnd);
         refresh_lang();
+        listen_unlock(hwnd);
         place(hwnd);
         refresh();
         update_remote_fg(GetForegroundWindow());
@@ -2465,6 +2496,31 @@ mod announce_tests {
         assert!(!left_for_real(true, true, 100)); // the front changed just now: give it a moment
         assert!(!left_for_real(false, true, 5000)); // still shown: a mode switch, wait it out
         assert!(!left_for_real(true, false, 5000)); // no other program's window in front (none, or its own)
+    }
+
+    #[test]
+    fn small_wheel_deltas_add_up_to_whole_notches() {
+        let steps = |deltas: &[(bool, i32)]| {
+            let mut rest = (false, 0);
+            deltas.iter().map(|&(desktops, delta)| crate::wheel_steps(&mut rest, desktops, delta)).sum::<i32>()
+        };
+        assert_eq!(steps(&[(false, 10); 12]), 1); // a touchpad's swipe
+        assert_eq!(steps(&[(false, -10); 40]), -3);
+        assert_eq!(steps(&[(true, -240)]), -2); // two notches in one message
+        assert_eq!(steps(&[(false, 100), (false, -120)]), -1); // turned back
+        assert_eq!(steps(&[(false, 100), (true, 100)]), 0); // over to the Task View button
+    }
+
+    #[test]
+    fn a_hidden_full_screen_window_with_its_own_app_window_in_front_ends_fullscreen() {
+        use crate::back_to_own_window;
+        // Telegram Desktop's fullscreen media viewer closes by hiding its window and focusing the chat window (#2003)
+        assert!(back_to_own_window(true, true, true, false, false));
+        assert!(!back_to_own_window(false, true, true, false, false)); // still shown: a game switching modes, wait it out
+        assert!(!back_to_own_window(true, false, true, false, false)); // another program in front: left_for_real decides
+        assert!(!back_to_own_window(true, true, false, false, false)); // the window in front is not shown
+        assert!(!back_to_own_window(true, true, true, true, false)); // minimized
+        assert!(!back_to_own_window(true, true, true, false, true)); // the window in front is fullscreen itself
     }
 
     #[test]

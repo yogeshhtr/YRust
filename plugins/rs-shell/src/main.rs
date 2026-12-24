@@ -11,7 +11,7 @@
 // shortcuts: Win+D only minimizes ordinary top-level windows (no per-monitor / virtual-desktop logic),
 // Run .exe entries are started directly via yrust_common::launch::new_instance (CreateProcessW / ShellExecuteW; Task Manager's disabled list in StartupApproved is honoured; no
 // RunOnce, no startup-delay rules), topbar's "open" still shells out to explorer.exe for /select; upgrade when those matter.
-use std::{os::windows::process::CommandExt, path::PathBuf, process::Command, ptr, thread, time::{Duration, Instant}};
+use std::{os::windows::process::CommandExt, path::{Path, PathBuf}, process::Command, ptr, thread, time::{Duration, Instant}};
 use windows_sys::{core::BOOL, Win32::{Foundation::{HWND, LPARAM, RECT}, UI::{Input::KeyboardAndMouse::{MOD_NOREPEAT, RegisterHotKey}, WindowsAndMessaging::*}}};
 use yrust_common::{reg, startup};
 
@@ -136,11 +136,30 @@ fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
 fn dir() -> PathBuf { std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())).unwrap_or_default() }
 
+fn program_files() -> PathBuf {
+    PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into()))
+}
+
 /// An exe next to us, else the one the topbar plugin installed (the rust-explorer plugin keeps only its own files in its folder).
 fn find_exe(name: &str) -> PathBuf {
     let own = dir().join(name);
     if own.exists() { return own; }
-    PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into())).join("topbar").join(name)
+    program_files().join("topbar").join(name)
+}
+
+/// Finds `rust-explorer.exe` next to `rs-shell.exe`, else in its Program Files folder, else in topbar's folder.
+fn find_explorer(own_dir: &Path, program_files: &Path) -> Option<PathBuf> {
+    [
+        own_dir.join("rust-explorer.exe"),
+        program_files.join("rust-explorer").join("rust-explorer.exe"),
+        program_files.join("topbar").join("rust-explorer.exe"),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+}
+
+fn find_explorer_exe() -> Option<PathBuf> {
+    find_explorer(&dir(), &program_files())
 }
 
 fn bar_up() -> bool { unsafe { !FindWindowW(wide("topbar").as_ptr(), std::ptr::null()).is_null() } }
@@ -229,7 +248,7 @@ fn run_shell() {
     // the desktop is blank without explorer: repaint the user's wallpaper (again below, once the session has settled)
     thread::spawn(set_wallpaper); // the first conversion takes a second or two; do not hold up autostart
     // the desktop first: with no explorer the screen stays black until it is up
-    let desktop = dir().join("rust-explorer.exe");
+    let desktop = find_explorer_exe().unwrap_or_else(|| dir().join("rust-explorer.exe"));
     // the rust-explorer desktop: class "Progman" (so Wallpaper Engine finds it), title "rs-desktop" (explorer's is "Program Manager")
     let desktop_up = || unsafe { !FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()).is_null() };
     log(&format!("desktop exe {} exists={} up={}", desktop.display(), desktop.exists(), desktop_up()));
@@ -289,7 +308,10 @@ fn hotkey_loop() {
         while yrust_common::msg::next(&mut m) {
             match (m.message == WM_HOTKEY).then_some(m.wParam) {
                 Some(1) => yrust_common::desktop::toggle_shortcut(), // primary-only when the user opted in
-                Some(2) => { let fm = dir().join("rust-explorer.exe"); let _ = quiet(if fm.exists() { fm } else { "explorer.exe".into() }).spawn(); }
+                Some(2) => {
+                    let fm = find_explorer_exe().unwrap_or_else(|| "explorer.exe".into());
+                    let _ = quiet(fm).spawn();
+                }
                 _ => { TranslateMessage(&m); DispatchMessageW(&m); }
             }
         }
@@ -550,7 +572,7 @@ fn last_start(seen: &mut Vec<u32>, kids: Vec<u32>, last: Instant, now: Instant) 
 /// Store apps (Calculator) need the immersive shell services Explorer hosted: without them activation fails with "Class not
 /// registered" or a hidden window (#242). ShellAppRuntime provides them without an Explorer shell.
 fn start_app_runtime() {
-    if unsafe { !GetShellWindow().is_null() } { return; }
+    if yrust_common::settings::explorer_shell() { return; } // any other shell window (the topbar's, our desktop's) hosts no Store apps
     let Some(root) = std::env::var_os("SystemRoot") else { return };
     let runtime = PathBuf::from(root).join(r"System32\ShellAppRuntime.exe");
     if !runtime.exists() || yrust_common::proc::list().iter().any(|(_, n)| n.eq_ignore_ascii_case("ShellAppRuntime.exe")) { return; }
@@ -614,7 +636,7 @@ fn overlay() {
     let hk = find_exe("reshell.exe");
     if hk.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hk).spawn().map(|_| ()))); }
     let _ = wp.join(); // the BMP conversion (only on a fresh install or a new wallpaper) finishes before the desktop paints it
-    let desktop = dir().join("rust-explorer.exe");
+    let desktop = find_explorer_exe().unwrap_or_else(|| dir().join("rust-explorer.exe"));
     let up = || unsafe { !FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()).is_null() };
     if policy.custom_desktop && desktop.exists() && !up() { log(&format!("desktop spawn -> {:?}", quiet(&desktop).arg("--desktop").spawn().map(|_| ()))); }
     if replace {
@@ -680,7 +702,10 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
             }
         }
         // The runtime can exit later, leaving Snipping Tool's clipboard formats without image data.
-        if replace && runtime_check.is_none_or(|last| last.elapsed() >= Duration::from_secs(30)) && unsafe { GetShellWindow().is_null() } {
+        // Once Explorer has ended, a shell window does not mean the runtime is up: the topbar can own it, and then no Store app opens.
+        if replace && runtime_check.is_none_or(|last| last.elapsed() >= Duration::from_secs(30))
+            && (unsafe { GetShellWindow().is_null() } || (killed && !yrust_common::settings::explorer_lent()))
+        {
             start_app_runtime();
             runtime_check = Some(Instant::now());
         }
@@ -791,8 +816,25 @@ mod tests {
         assert_eq!(DesktopPolicy::new(true, false), DesktopPolicy { replace: true, custom_desktop: true });
         assert_eq!(DesktopPolicy::new(false, false), DesktopPolicy { replace: false, custom_desktop: true });
     }
-    use super::{exe_path, may_end_explorer};
+    use super::{exe_path, find_explorer, may_end_explorer};
     use std::time::Duration;
+
+    #[test]
+    fn finds_rust_explorer_next_to_shell_then_program_files_folders() {
+        let base = std::env::temp_dir().join(format!("yrust-find-explorer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (own, pf) = (base.join("own"), base.join("pf"));
+        let places = [own.clone(), pf.join("rust-explorer"), pf.join("topbar")];
+        for d in &places { std::fs::create_dir_all(d).unwrap(); }
+        assert_eq!(find_explorer(&own, &pf), None);
+        for d in places.iter().rev() { // each one found so far is less preferred than the next
+            let exe = d.join("rust-explorer.exe");
+            std::fs::write(&exe, b"x").unwrap();
+            assert_eq!(find_explorer(&own, &pf), Some(exe));
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn ends_explorer_after_the_pass_or_grace() {
         let (s, q) = (Duration::from_secs, Duration::from_secs(35)); // q: Explorer has started nothing new for 35 s

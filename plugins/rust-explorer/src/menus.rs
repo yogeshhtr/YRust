@@ -52,7 +52,27 @@ pub(super) fn zip_menu(h: HWND, paths: &[PathBuf]) {
 /// Opens a command prompt in `dir`.
 pub(super) fn open_cmd(dir: &Path) {
     let comspec = env::var_os("COMSPEC").unwrap_or_else(|| "cmd.exe".into());
-    let _ = std::process::Command::new(comspec).current_dir(dir).spawn();
+    let _ = spawn_console(Path::new(&comspec), dir, SW_SHOWNORMAL);
+}
+
+/// Starts the console program `exe` in `dir`, in a console of its own and with that console's input and output.
+/// `Command` would hand it ours, and rs-shell starts us with NUL: cmd and PowerShell read its end and close at once (#1890).
+pub(crate) fn spawn_console(exe: &Path, dir: &Path, show: i32) -> std::io::Result<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::Threading::{CREATE_NEW_CONSOLE, CreateProcessW, PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW};
+    let (mut cmd, cwd) = (w(&format!("\"{}\"", exe.display())), w(&dir.to_string_lossy()));
+    unsafe {
+        let mut si: STARTUPINFOW = std::mem::zeroed();
+        si.cb = size_of::<STARTUPINFOW>() as u32;
+        si.dwFlags = STARTF_USESHOWWINDOW;
+        si.wShowWindow = show as u16;
+        let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
+        if CreateProcessW(ptr::null(), cmd.as_mut_ptr(), ptr::null(), ptr::null(), 0, CREATE_NEW_CONSOLE, ptr::null(), cwd.as_ptr(), &si, &mut pi) == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        CloseHandle(pi.hThread);
+        Ok(OwnedHandle::from_raw_handle(pi.hProcess as _))
+    }
 }
 
 /// A folder on disk a console can start in: not the Recycle Bin, a phone or the inside of an archive.
@@ -79,7 +99,7 @@ fn system32() -> Option<PathBuf> {
 /// Windows PowerShell in `dir`.
 pub(super) fn open_ps(h: HWND, dir: &Path) {
     let Some(sys) = system32() else { return };
-    if let Err(e) = std::process::Command::new(sys.join(POWERSHELL)).current_dir(dir).spawn() { warn(h, &e.to_string()); }
+    if let Err(e) = spawn_console(&sys.join(POWERSHELL), dir, SW_SHOWNORMAL) { warn(h, &e.to_string()); }
 }
 
 /// cmd or Windows PowerShell as administrator in `dir` (UAC asks), by full path from System32. An elevated System32
@@ -237,7 +257,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], othe
         add(MENU_PROPERTIES, "\u{E946}", properties_label());
         // seldom needed, but only Windows' menu had them
         let more = CreatePopupMenu();
-        menu::item(more, MENU_SHORTCUT as usize, "\u{E71B}", t!("Создать ярлык", "Create shortcut"), false);
+        if can_make_shortcuts(paths, &cur_dir()) { menu::item(more, MENU_SHORTCUT as usize, "\u{E71B}", t!("Создать ярлык", "Create shortcut"), false); }
         let rows = [(MENU_OWNERS, "\u{E72E}"), (MENU_CMD, "\u{E756}"), (MENU_CMD_ADMIN, "\u{E7EF}"), (MENU_PS_ADMIN, "\u{E7EF}")];
         for (id, glyph) in rows {
             // without Terminal "cmd here" is in the menu itself
@@ -314,6 +334,21 @@ fn run_verb(h: HWND, path: &Path, verb: &str) {
     unsafe { ShellExecuteExW(&mut sei) }; // failures and a refused UAC prompt are reported by the Shell itself
 }
 
+/// The folder `item` is worked on in. A search hit lies anywhere, not in `dir`, the folder the search started from. Elsewhere it
+/// stays `dir`: the desktop also shows the public desktop's items, whose own folder needs an administrator.
+fn item_folder<'a>(dir: &'a Path, item: &'a Path, searching: bool) -> &'a Path {
+    if searching { item.parent().unwrap_or(dir) } else { dir }
+}
+
+#[cfg(test)]
+#[test]
+fn a_search_hit_is_worked_on_in_its_own_folder() {
+    let (root, hit) = (Path::new(r"C:\"), Path::new(r"C:\Users\me\Downloads\photos.zip"));
+    assert_eq!(item_folder(root, hit, true), Path::new(r"C:\Users\me\Downloads"));
+    let (desktop, public) = (Path::new(r"C:\Users\me\Desktop"), Path::new(r"C:\Users\Public\Desktop\tool.zip"));
+    assert_eq!(item_folder(desktop, public, false), desktop);
+}
+
 /// The menu for the selection: YRust's own. Windows' menu opens only with Shift, and for a phone.
 pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT>) {
     if zipx::split_zip(dir).is_some() { return zip_menu(h, paths); }
@@ -325,7 +360,9 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     if !paths.is_empty() && code().is_some() && (paths.len() == 1 || paths.iter().all(|p| p.is_file())) {
         extra.insert(1, (MENU_CODE, code_label()));
     }
-    let here = match paths { [p] if p.is_dir() => p.as_path(), _ => dir };
+    let searching = ui::searching();
+    let own = paths.first().map_or(dir, |p| item_folder(dir, p, searching));
+    let here = match paths { [p] if p.is_dir() => p.as_path(), _ => own };
     if console_dir(here) {
         if wt().is_some() { extra.insert(1, (MENU_TERM, term_label())); }
         extra.splice(1..1, [(MENU_CMD_ADMIN, cmd_admin_label()), (MENU_PS_ADMIN, ps_admin_label())]);
@@ -427,11 +464,11 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             }
         },
         Ok(sh::MenuChoice::Custom(MENU_ZIP)) => {
-            let base = if paths.len() == 1 { paths[0].file_stem().unwrap_or_default().to_string_lossy().into_owned() } else { dir.file_name().map_or("Archive".into(), |n| n.to_string_lossy().into_owned()) };
-            let dest = jobs::free_name(dir, &format!("{base}.zip"), false);
+            let base = if paths.len() == 1 { paths[0].file_stem().unwrap_or_default().to_string_lossy().into_owned() } else { own.file_name().map_or("Archive".into(), |n| n.to_string_lossy().into_owned()) };
+            let dest = jobs::free_name(own, &format!("{base}.zip"), false);
             jobs::zip(h as isize, paths.to_vec(), dest);
         }
-        Ok(sh::MenuChoice::Custom(MENU_EXTRACT)) => _ = jobs::extract(h as isize, paths.to_vec(), dir.to_path_buf()),
+        Ok(sh::MenuChoice::Custom(MENU_EXTRACT)) => _ = jobs::extract(h as isize, paths.iter().map(|p| (p.clone(), item_folder(dir, p, searching).to_path_buf())).collect()),
         Ok(sh::MenuChoice::Dismissed) | Err(_) if desk() => {} // keep the desktop selection when no command ran
         _ => reload(h),
     }

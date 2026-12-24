@@ -73,13 +73,13 @@ pub(super) fn rename_entry(path: &Path) -> Option<(fs::File, (u64, [u8; 16]))> {
     Some((file, (info.VolumeSerialNumber, info.FileId.Identifier)))
 }
 
-pub(super) fn rename_file(h: HWND, from: &PathBuf, new: &str) -> sh::Outcome {
+pub(super) fn rename_file(h: HWND, from: &PathBuf, new: &str) -> (sh::Outcome, Option<String>) {
     if !desk() { return sh::rename(h as _, from, new); }
     let was_renaming = RENAMING.swap(true, Relaxed);
     let old = ST.with_borrow(|st| st.rows.iter().find(|r| st.dir.join(&r.name) == *from).map(|r| r.name.clone()))
         .filter(|_| rename_names(from, new) == Some((true, false)));
     let before = old.as_ref().and_then(|_| rename_entry(from));
-    let outcome = sh::rename(h as _, from, new);
+    let (outcome, name) = sh::rename(h as _, from, new);
     let to = from.with_file_name(new);
     if let Some(old) = old.filter(|_| matches!(&outcome, sh::Outcome::Done)
         && rename_names(from, new) == Some((false, true))
@@ -88,7 +88,7 @@ pub(super) fn rename_file(h: HWND, from: &PathBuf, new: &str) -> sh::Outcome {
         layouts::rename_position(h, &old, &stored);
     }
     RENAMING.store(was_renaming, Relaxed);
-    outcome
+    (outcome, name)
 }
 
 /// Where the primary monitor's icon area starts in list pixels. Positions are relative to it, so a monitor plugged in on
@@ -766,7 +766,7 @@ mod tests {
         for (icon, cell) in [(32, 76), (40, 76), (48, 78), (64, 92), (72, 117), (96, 156)] {
             // the list view puts the icon where it is told and centres the tile on it
             let cx = left + super::cell_inset(cell, icon) + icon / 2;
-            let (tile, ..) = crate::desk_alpha::compute_tile_rect(cx, 100, icon, cell, 98, 20, 6, 5, 6, 10_000, 10_000);
+            let (tile, ..) = crate::desk_alpha::compute_tile_rect(cx, 100, icon, cell, 20, 6, 5, 6, 10_000, 10_000);
             assert!(tile.left >= left, "{icon}px icon in a {cell}px cell: tile starts at {}, left of {left}", tile.left);
             assert!(tile.right <= left + cell, "{icon}px icon in a {cell}px cell: tile ends past its cell");
         }

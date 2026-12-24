@@ -208,6 +208,19 @@ fn filter_localized(sym_mode: bool, cat: u8, query: &str, mru: &[&'static str], 
     EMOJIS.iter().filter(|e| e.cat == cat).map(|e| e.ch).collect()
 }
 
+/// Where an arrow key puts the selection among `n` items, and the first row the grid must then show.
+pub(super) fn arrow(key: u16, sel: usize, scroll: usize, visible: usize, n: usize) -> (usize, usize) {
+    let sel = match key {
+        VK_LEFT => sel.saturating_sub(1),
+        VK_UP => sel.saturating_sub(COLS),
+        VK_DOWN => (sel + COLS).min(n - 1),
+        _ => (sel + 1).min(n - 1),
+    };
+    let row = sel / COLS;
+    // the nearest first row that has the selection's row on screen: the wheel may have left it on either side
+    (sel, scroll.clamp(row.saturating_sub(visible.saturating_sub(1)), row))
+}
+
 fn utf16_inputs(s: &str) -> Vec<INPUT> {
     let mut out = Vec::new();
     for code in s.encode_utf16() {
@@ -680,28 +693,10 @@ unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                     let idx = SEL.get().min(n - 1);
                     pick_char(items[idx]);
                 }
-                VK_LEFT if n > 0 => {
-                    SEL.set(SEL.get().saturating_sub(1));
-                    InvalidateRect(hw, null(), 0);
-                }
-                VK_RIGHT if n > 0 => {
-                    SEL.set((SEL.get() + 1).min(n - 1));
-                    InvalidateRect(hw, null(), 0);
-                }
-                VK_UP if n > 0 => {
-                    let s = SEL.get().saturating_sub(COLS);
-                    SEL.set(s);
-                    SCROLL.set(SCROLL.get().min(s / COLS));
-                    InvalidateRect(hw, null(), 0);
-                }
-                VK_DOWN if n > 0 => {
-                    let s = (SEL.get() + COLS).min(n - 1);
-                    SEL.set(s);
-                    let row = s / COLS;
-                    let vis = VISIBLE_ROWS.get();
-                    if row >= SCROLL.get() + vis {
-                        SCROLL.set(row + 1 - vis);
-                    }
+                VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN if n > 0 => {
+                    let (sel, scroll) = arrow(wp as u16, SEL.get(), SCROLL.get(), VISIBLE_ROWS.get(), n);
+                    SEL.set(sel);
+                    SCROLL.set(scroll);
                     InvalidateRect(hw, null(), 0);
                 }
                 _ => {}
@@ -845,6 +840,21 @@ mod tests {
             push_mru(&mut v, EMOJIS[i].ch);
         }
         assert_eq!(v.len(), MRU_CAP);
+    }
+
+    #[test]
+    fn an_arrow_key_keeps_the_selected_emoji_in_view() {
+        // seven to a row, five rows on screen: key, (selection, first row) before and after
+        for (key, from, to) in [
+            (VK_RIGHT, (34, 0), (35, 1)), // past the last visible row
+            (VK_RIGHT, (33, 0), (34, 0)),
+            (VK_LEFT, (7, 3), (6, 0)),    // the wheel had scrolled below the selection
+            (VK_UP, (42, 0), (35, 1)),    // the wheel had scrolled above it
+            (VK_DOWN, (14, 6), (21, 3)),
+            (VK_DOWN, (28, 0), (35, 1)),
+        ] {
+            assert_eq!(arrow(key, from.0, from.1, 5, 200), to, "key {key:#x} from {from:?}");
+        }
     }
 
     #[test]

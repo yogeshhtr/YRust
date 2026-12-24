@@ -130,10 +130,14 @@ impl Parser {
         }
         Some(v)
     }
+    /// Brackets end a function's argument: in "sin(30)^2" the power belongs to the sine, not to the angle.
+    fn argument(&mut self) -> Option<f64> {
+        if self.s.get(self.i) == Some(&'(') { self.atom() } else { self.unary() }
+    }
     fn atom(&mut self) -> Option<f64> {
         for f in FUNCS {
             if self.eat(f) {
-                let x = self.unary()?;
+                let x = self.argument()?;
                 return Some(match f {
                     "sqrt" => x.sqrt(),
                     // whole multiples of 180 come out as exactly zero
@@ -151,10 +155,10 @@ impl Parser {
             }
         }
         if self.eat("√") {
-            return Some(self.unary()?.sqrt());
+            return Some(self.argument()?.sqrt());
         }
         if self.eat("exp") {
-            return Some(self.unary()?.exp());
+            return Some(self.argument()?.exp());
         }
         if self.eat("pi") || self.eat("π") {
             return Some(std::f64::consts::PI);
@@ -223,8 +227,12 @@ pub fn clean(s: &str, programmer: bool) -> String {
     out
 }
 
-/// 15 significant digits, so 0.1+0.2 reads as 0.3. The output parses back with `eval`.
+/// Whole numbers that `int` counts as exact keep every digit. Anything else gets 15 significant digits, so 0.1+0.2 reads as 0.3.
+/// The output parses back with `eval`.
 pub fn show(v: f64) -> String {
+    if let Some(n) = int(v) {
+        return n.to_string();
+    }
     let r: f64 = format!("{v:.14e}").parse().unwrap_or(v);
     if r != 0.0 && !(1e-9..1e15).contains(&r.abs()) {
         let s = format!("{r:e}");
@@ -546,6 +554,14 @@ mod tests {
         assert_eq!(clean("sqrt(9)z", false), "sqrt(9)");
         assert_eq!(clean("sin(90)+0xFF", true), "sin(90)+0xff");
         assert_eq!(clean("0xff", false), "0");
+    }
+
+    #[test]
+    fn what_follows_a_bracketed_argument_applies_to_the_result() {
+        for (s, v) in [("sin(30)^2", "0.25"), ("log(1000)^2", "9"), ("sqrt(16)!", "24"), ("abs(-3)!", "6"), ("√(9)!", "6"), ("exp(0)%", "0.01"), ("-abs(3)^2", "-9"),
+            ("√16", "4"), ("sin -30", "-0.5"), ("√√16", "2")] {
+            assert_eq!(eval(s).map(show).as_deref(), Some(v), "{s}");
+        }
     }
 
     #[test]

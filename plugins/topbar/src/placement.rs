@@ -3,6 +3,9 @@
 
 use super::*;
 
+mod unlock;
+pub(super) use unlock::{UNLOCK_TIMER, listen_unlock, session_changed, unlock_look};
+
 type FitAttempt = (isize, [i32; 4], [i32; 4], [i32; 4]);
 
 thread_local! {

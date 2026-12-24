@@ -74,7 +74,15 @@ pub(crate) fn cfg_file() -> PathBuf {
 }
 
 pub(crate) fn cfg() -> shotcfg::Cfg {
-    shotcfg::parse(&std::fs::read_to_string(cfg_file()).unwrap_or_default())
+    shotcfg::parse(&shotcfg::decode(&std::fs::read(cfg_file()).unwrap_or_default(), ansi))
+}
+
+/// Text in the system's ANSI code page.
+fn ansi(data: &[u8]) -> String {
+    use windows_sys::Win32::Globalization::{CP_ACP, MultiByteToWideChar};
+    let mut wide = vec![0u16; data.len()]; // one unit per byte at most
+    let n = unsafe { MultiByteToWideChar(CP_ACP, 0, data.as_ptr(), data.len() as i32, wide.as_mut_ptr(), wide.len() as i32) };
+    String::from_utf16_lossy(&wide[..n.max(0) as usize])
 }
 
 /// The folder screenshots go to.
@@ -83,7 +91,8 @@ pub(crate) fn folder(c: &shotcfg::Cfg) -> PathBuf {
 }
 
 /// Saves a screen bitmap to the folder, puts it on the clipboard (which then owns it) and uploads it, each as the
-/// settings say. Returns the file's path ("": not saved) when anything worked. `app`: what %window stands for.
+/// settings say. Returns the file's path ("": none wanted) when anything worked, None also when a wanted file was not
+/// written: the bar is told that itself. `app`: what %window stands for.
 pub(crate) unsafe fn save_bitmap(bmp: HBITMAP, app: &str) -> Option<String> {
     use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
     let mut t: SYSTEMTIME = zeroed();
@@ -120,7 +129,11 @@ pub(crate) unsafe fn save_bitmap(bmp: HBITMAP, app: &str) -> Option<String> {
     if !clip {
         DeleteObject(bmp);
     }
-    (!saved.is_empty() || clip || sent).then_some(saved)
+    // posted: the bar says it after whatever the caller says about a None
+    shotcfg::outcome(disk, saved, clip, sent).unwrap_or_else(|on_clipboard| {
+        PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 13, on_clipboard as isize);
+        None
+    })
 }
 
 /// Puts `bmp` directly on the clipboard (`CF_BITMAP`, which takes ownership on success; frees it on failure).
@@ -262,6 +275,15 @@ fn saved_text(path: &str) -> String {
     }
 }
 
+/// The screenshot folder got no file. Said whatever the confirmation setting is: the picture may be gone with the next copy.
+pub(crate) unsafe fn unsaved_notice(bar: HWND, on_clipboard: bool) {
+    let mut msg = t!("Не удалось сохранить снимок в файл", "Could not save the screenshot to a file", ja: "スクリーンショットをファイルに保存できませんでした", pt: "Não foi possível salvar a captura de tela em um arquivo", zh: "无法将截图保存为文件", cs: "Snímek obrazovky se nepodařilo uložit do souboru", es: "No se pudo guardar la captura en un archivo", de: "Der Screenshot konnte nicht als Datei gespeichert werden", fr: "Impossible d’enregistrer la capture d’écran dans un fichier", tr: "Ekran görüntüsü dosyaya kaydedilemedi", tw: "無法將截圖儲存為檔案", ko: "스크린샷을 파일로 저장할 수 없습니다", uk: "Не вдалося зберегти знімок екрана у файл").to_string();
+    if on_clipboard {
+        msg = msg + "\n" + t!("Снимок на буфере обмена", "Copied to the clipboard", ja: "クリップボードにコピーしました", pt: "Copiado para a área de transferência", zh: "已复制到剪贴板", cs: "Zkopírováno do schránky", es: "Copiado al portapapeles", de: "In die Zwischenablage kopiert", fr: "Copié dans le presse-papiers", tr: "Panoya kopyalandı", tw: "已複製到剪貼簿", ko: "클립보드에 복사됨", uk: "Скопійовано до буфера обміну");
+    }
+    say(bar, msg);
+}
+
 /// A screen recording ended (how is left in `rec::DONE`): say so above the bar for a moment.
 pub(crate) unsafe fn rec_notice(bar: HWND) {
     let Some(result) = rec::DONE.lock().ok().and_then(|mut d| d.take()) else { return };
@@ -312,6 +334,7 @@ thread_local! {
     static SHOTS: RefCell<Vec<NoticeShot>> = const { RefCell::new(Vec::new()) }; // the shots the notice's bar still holds, newest first
     static SEL: Cell<usize> = const { Cell::new(0) }; // which of them the bar shows
     static DEADLINE: Cell<Option<std::time::Instant>> = const { Cell::new(None) }; // when the shown one fades away
+    static HELD: Cell<Option<std::time::Duration>> = const { Cell::new(None) }; // what was left when the pointer came onto the bar
 }
 
 const NOTICE_MAX: usize = 5; // the bar keeps the newest five
@@ -363,6 +386,7 @@ unsafe fn notice_as(bar: HWND, path: &str, plain: String, video: bool) {
 unsafe fn arm(bar: HWND) {
     if show_tip(String::new(), crate::barmon::left() + crate::barmon::width() / 2, true) {
         DEADLINE.set(Some(std::time::Instant::now() + std::time::Duration::from_millis(NOTICE_MS)));
+        HELD.set(None);
         SetTimer(bar, 6, 50, None); // timer 6 ticks the fade line (twice a second per cent: it slides, not steps) and, in the end, takes the bar away
     } else {
         forget_notice(); // a fullscreen app holds the tip down: nothing is on screen to hold on to
@@ -419,6 +443,12 @@ pub(crate) fn notice_remaining() -> f32 {
     }
 }
 
+/// A tick with the pointer on the bar: the new deadline, and what was left when the pointer arrived (`left`).
+fn hold(deadline: std::time::Instant, left: Option<std::time::Duration>, now: std::time::Instant) -> (std::time::Instant, std::time::Duration) {
+    let left = left.unwrap_or_else(|| deadline.saturating_duration_since(now));
+    (now + left, left)
+}
+
 /// The shown picture leaves the bar (its fade ran out, or a button took it); the next older one, if any,
 /// takes its place. Returns the file of the one that left.
 fn take_sel() -> Option<PathBuf> {
@@ -457,9 +487,12 @@ pub(crate) unsafe fn notice_tick(bar: HWND) {
     }
     if popups::pointer_on_tip() {
         if let Some(t) = DEADLINE.get() {
-            DEADLINE.set(Some(t + std::time::Duration::from_millis(120))); // the fade holds while the pointer rests on the bar
+            let (t, left) = hold(t, HELD.get(), std::time::Instant::now()); // the fade holds while the pointer rests on the bar
+            DEADLINE.set(Some(t));
+            HELD.set(Some(left));
         }
     } else if let Some(t) = DEADLINE.get() {
+        HELD.set(None);
         if std::time::Instant::now() >= t {
             take_sel();
             if notice_on() {

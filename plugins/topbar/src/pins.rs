@@ -3,6 +3,9 @@
 
 use super::*;
 
+mod store;
+pub(super) use store::{pin_store_app, store_window_id};
+
 /// Taskbar pins the user removed from our bar: Windows still lists them in `FavoritesResolve`, they must not come back.
 pub(super) fn unpinned_file() -> PathBuf {
     appdata_file(r"topbar-taskband\unpinned.txt")
@@ -44,6 +47,23 @@ fn real_dir(dir: &std::path::Path) -> bool {
     })
 }
 
+const LINK_SIGNATURE: [u8; 20] = [0x4C, 0, 0, 0, 0x01, 0x14, 0x02, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
+
+fn has_link_header(mut input: impl std::io::Read) -> bool {
+    let mut header = [0; 0x4c];
+    input.read_exact(&mut header).is_ok() && header.starts_with(&LINK_SIGNATURE)
+}
+
+fn copy_pin(source: &std::path::Path, dest: &std::path::Path) {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+    // Hold the source against writes and renames from the header check until the copy finishes.
+    let Ok(mut file) = std::fs::File::options().read(true).share_mode(FILE_SHARE_READ).open(source) else { return };
+    if has_link_header(&mut file) {
+        let _ = std::fs::copy(source, dest);
+    }
+}
+
 /// Windows keeps every taskbar pin, in order, as serialized shortcuts in `Taskband\FavoritesResolve` (also those with no
 /// .lnk in the TaskBar folder: Steam, Chrome app shortcuts, #93). Each one is written out as a .lnk of our own, named by
 /// target and arguments so the name stays the same between runs. Returns (key = target + args, file) in the taskbar's order.
@@ -59,8 +79,7 @@ pub(super) unsafe fn taskband_links() -> Vec<((String, String), PathBuf)> {
         return vec![];
     }
     // every entry starts with the ShellLink header (size 0x4C + the shell link CLSID)
-    const HEAD: [u8; 20] = [0x4C, 0, 0, 0, 0x01, 0x14, 0x02, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
-    let starts: Vec<usize> = (0..blob.len().saturating_sub(HEAD.len())).filter(|&i| blob[i..i + HEAD.len()] == HEAD).collect();
+    let starts: Vec<usize> = (0..blob.len().saturating_sub(LINK_SIGNATURE.len())).filter(|&i| blob[i..i + LINK_SIGNATURE.len()] == LINK_SIGNATURE).collect();
     let dir = appdata_file("topbar-taskband");
     let _ = std::fs::create_dir_all(&dir);
     // copies from an earlier run: a pin removed in Windows since must not linger
@@ -90,7 +109,7 @@ pub(super) unsafe fn taskband_links() -> Vec<((String, String), PathBuf)> {
             // Windows still lists this pin but its file is gone (deleted by hand or a cleaner): bring back our last copy
             if !real.is_file() {
                 if let Some(bk) = real.file_name().map(|n| appdata_file(r"topbar-taskband\backup").join(n)).filter(|b| b.is_file()) {
-                    let _ = std::fs::copy(bk, &real);
+                    copy_pin(&bk, &real);
                 }
             }
             let rk = pin_key(&wide(&real.to_string_lossy()));
@@ -126,7 +145,7 @@ pub(super) unsafe fn load_pins() {
     let _ = std::fs::create_dir_all(&bk);
     for f in &files {
         if let Some(n) = f.file_name() {
-            let _ = std::fs::copy(f, bk.join(n));
+            copy_pin(f, &bk.join(n));
         }
     }
     files.sort_by_key(|f| std::cmp::Reverse(lnk_uses(f))); // most used first (stable: ties stay alphabetical)
@@ -266,19 +285,67 @@ pub(super) unsafe fn lnk_args(lnk: &[u16]) -> String {
     .unwrap_or_default()
 }
 
-/// What a running process was started with, minus the exe (e.g. `--profile-directory="Profile 2"`).
-pub(super) fn proc_args(pid: u32) -> String {
+/// The arguments a pin of the running program `exe` (lower-case) takes over from its command line: all of them, unless
+/// they are only the document or link the app was opened with.
+fn pin_args<'a>(cl: &'a str, exe: &str) -> &'a str {
+    let rest = match cl.strip_prefix('"') {
+        Some(r) => r.split_once('"').map_or("", |x| x.1),
+        // without quotes the exe's own path may hold spaces
+        None if !exe.is_empty() && cl.get(..exe.len()).is_some_and(|p| p.to_lowercase() == exe) => &cl[exe.len()..],
+        None => cl.split_once(' ').map_or("", |x| x.1),
+    };
+    let rest = rest.trim();
+    if only_opened(rest) { "" } else { rest }
+}
+
+/// Whether `args` are one existing document, as Windows hands it over on a double click, or one web address from a link
+/// (Chrome and Edge get it after `--single-argument`, Firefox after `-osint -url`). Anything else may be what the program
+/// needs to be this app, so it does not count: a script, an unknown file type, an address without those switches.
+fn only_opened(args: &str) -> bool {
+    const DOCS: [&str; 30] = ["txt", "log", "md", "csv", "rtf", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp",
+        "jpg", "jpeg", "png", "gif", "bmp", "webp", "tif", "tiff", "mp3", "wav", "flac", "mp4", "mkv", "avi", "mov"];
+    let link = ["--single-argument ", "-osint -url "].iter().find_map(|p| args.strip_prefix(p));
+    let one = link.unwrap_or(args).trim();
+    let one = one.strip_prefix('"').and_then(|a| a.strip_suffix('"')).unwrap_or(one);
+    let scheme = one.split_once("://").map_or("", |x| x.0);
+    if ["http", "https"].iter().any(|s| scheme.eq_ignore_ascii_case(s)) {
+        return link.is_some() && !one.contains([' ', '"']);
+    }
+    let path = std::path::Path::new(one);
+    let doc = path.extension().is_some_and(|e| DOCS.iter().any(|d| e.eq_ignore_ascii_case(d)));
+    doc && path.is_absolute() && path.is_file() // two paths in a row are no file
+}
+
+/// What a running process was started with, minus the exe (e.g. `--profile-directory="Profile 2"`) and what it opened.
+pub(super) fn proc_args(pid: u32, exe: &str) -> String {
     if pid == 0 {
         return String::new();
     }
     // the PEB first (microseconds); WMI only for a process that cannot be opened for reading
     let cl = yrust_common::proc::cmdline(pid).or_else(|| wmi::string(r"root\cimv2", &format!("SELECT CommandLine FROM Win32_Process WHERE ProcessId={pid}"), "CommandLine"));
     let cl = cl.map(|c| c.trim().to_string()).unwrap_or_default();
-    let rest = match cl.strip_prefix('"') {
-        Some(r) => r.split_once('"').map_or("", |x| x.1),
-        None => cl.split_once(' ').map_or("", |x| x.1),
-    };
+    let rest = pin_args(&cl, exe);
     rest.trim().to_string()
+}
+
+/// The pin of a shortcut just put in the pin folder, with the app id it carries, as `load_pin_files` reads it at the next start.
+unsafe fn new_pin(lnk: Vec<u16>, exe: &str, args: String, file_manager: bool) -> Pin {
+    let aumid = lnk_aumid(&lnk).to_lowercase();
+    let icon = lnk_icon(&lnk, exe);
+    Pin { lnk, target: exe.to_string(), args, aumid, icon, file_manager }
+}
+
+/// A free name: two pins of one exe with different arguments (two browser profiles) must not overwrite each other.
+fn free_pin_file(name: &str) -> Option<PathBuf> {
+    (1..).map(|n| pin_dir().join(if n == 1 { format!("{name}.lnk") } else { format!("{name} ({n}).lnk") })).find(|p| !p.exists())
+}
+
+/// Pinned again: no longer on the unpinned list.
+fn forget_unpinned(key: &(String, String)) {
+    let line = key_line(key);
+    if let Ok(t) = std::fs::read_to_string(unpinned_file()) {
+        let _ = std::fs::write(unpinned_file(), t.lines().filter(|l| *l != line).map(|l| format!("{l}\n")).collect::<String>());
+    }
 }
 
 /// Pins an app: a shortcut to its exe (with `args`) in the folder where Windows keeps taskbar pins.
@@ -307,8 +374,7 @@ pub(super) unsafe fn pin_exe(path: &str, args: &str) {
     let stem = std::path::Path::new(if is_lnk { path } else { exe }).file_stem().unwrap_or_default().to_string_lossy().to_string();
     let name: String = stem.chars().enumerate().map(|(i, c)| if i == 0 { c.to_ascii_uppercase() } else { c }).collect();
     let _ = std::fs::create_dir_all(pin_dir());
-    // a free name: two pins of one exe with different arguments (two browser profiles) must not overwrite each other
-    let Some(file) = (1..).map(|n| pin_dir().join(if n == 1 { format!("{name}.lnk") } else { format!("{name} ({n}).lnk") })).find(|p| !p.exists()) else { return };
+    let Some(file) = free_pin_file(&name) else { return };
     let lnk = wide(&file.to_string_lossy());
     let ok = if is_lnk && std::fs::copy(path, &file).is_ok() {
         Some(())
@@ -323,13 +389,9 @@ pub(super) unsafe fn pin_exe(path: &str, args: &str) {
         })()
     };
     if ok.is_some() {
-        // pinned again: no longer on the unpinned list
-        let line = key_line(&(exe.to_string(), args.to_lowercase()));
-        if let Ok(t) = std::fs::read_to_string(unpinned_file()) {
-            let _ = std::fs::write(unpinned_file(), t.lines().filter(|l| *l != line).map(|l| format!("{l}\n")).collect::<String>());
-        }
-        let icon = lnk_icon(&lnk, exe);
-        PINS.with_borrow_mut(|p| p.push(Pin { lnk, target: exe.to_string(), args, aumid: String::new(), icon, file_manager: manager.is_some() }));
+        forget_unpinned(&(exe.to_string(), args.to_lowercase()));
+        let pin = new_pin(lnk, exe, args, manager.is_some());
+        PINS.with_borrow_mut(|p| p.push(pin));
     }
 }
 

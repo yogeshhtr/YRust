@@ -209,7 +209,7 @@ pub(super) fn finish_move(h: HWND) {
         Err(_) => record_unsupported(),
     }
     if job.close { unsafe { PostMessageW(h, WM_CLOSE, 0, 0) }; }
-    else if cur_dir() == job.dest { reload(h); }
+    else if cur_dir() == job.dest { after_job(h); }
 }
 
 /// Pastes that arrived while a job was running: one job at a time (see `paste`).
@@ -271,8 +271,13 @@ pub(super) fn paste(h: HWND, dir: &PathBuf) {
 pub(super) fn paste_shortcuts(h: HWND, dir: &PathBuf) -> Vec<PathBuf> {
     if zipx::split_zip(dir).is_some() { return Vec::new(); } // an archive is read-only here
     let Some((paths, _)) = sh::clip_get() else { return Vec::new() };
+    make_shortcuts(h, &paths, dir)
+}
+
+/// A shortcut in `dir` to each of `paths` ("Paste shortcut", "Create shortcut"). Returns the ones made.
+pub(crate) fn make_shortcuts(h: HWND, paths: &[PathBuf], dir: &Path) -> Vec<PathBuf> {
     let mut made = Vec::new();
-    for p in &paths {
+    for p in paths {
         match sh::create_shortcut(p, dir) {
             Ok(lnk) => made.push(lnk),
             Err(e) => {
@@ -282,6 +287,17 @@ pub(super) fn paste_shortcuts(h: HWND, dir: &PathBuf) -> Vec<PathBuf> {
         }
     }
     made
+}
+
+/// Whether "Create shortcut" can work on `paths`, shown in `dir`: a drive, This PC and the Recycle Bin have no file to
+/// point a `.lnk` at, and This PC is no folder to put one in.
+pub(crate) fn can_make_shortcuts(paths: &[PathBuf], dir: &Path) -> bool {
+    !this_pc(dir) && !paths.is_empty() && paths.iter().all(|p| p.is_absolute() && p.file_name().is_some() && !is_bin(p))
+}
+
+/// Whether to run the default verb after "open" returned `r`, with the thread's last `error`.
+pub(crate) fn try_default_verb(r: isize, error: u32) -> bool {
+    r <= 32 && error != windows_sys::Win32::Foundation::ERROR_CANCELLED // declined UAC prompt: no means no
 }
 
 pub(super) fn paste_shortcut_label() -> &'static str {
@@ -404,8 +420,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
             let (file, dir) = (w(&path.to_string_lossy()), path.parent().map(|d| w(&d.to_string_lossy())));
             let dir_ptr = dir.as_ref().map_or(ptr::null(), |d| d.as_ptr());
             let r = ShellExecuteW(hw as HWND, w("open").as_ptr(), file.as_ptr(), ptr::null(), dir_ptr, SW_SHOWNORMAL);
-            // declined UAC prompt: no means no
-            if (r as isize) <= 32 && windows_sys::Win32::Foundation::GetLastError() != windows_sys::Win32::Foundation::ERROR_CANCELLED {
+            if try_default_verb(r as isize, windows_sys::Win32::Foundation::GetLastError()) {
                 // a type that has no "open" verb keeps the default one
                 ShellExecuteW(hw as HWND, ptr::null(), file.as_ptr(), ptr::null(), dir_ptr, SW_SHOWNORMAL);
             }
@@ -431,6 +446,17 @@ mod tests {
         assert!(!folder_merge(&[], dest));
         from.push(PathBuf::from(r"\\server\share\other"));
         assert!(!folder_merge(&from, dest));
+    }
+
+    #[test]
+    fn shortcuts_are_offered_for_files_and_folders_only() {
+        let dir = Path::new(r"C:\work");
+        let (file, folder) = (dir.join("a.txt"), dir.join("sub"));
+        assert!(can_make_shortcuts(&[file.clone(), folder], dir));
+        assert!(!can_make_shortcuts(&[], dir));
+        assert!(!can_make_shortcuts(&[PathBuf::from(r"D:\")], dir), "a drive has no name to give the shortcut");
+        assert!(!can_make_shortcuts(&[file.clone(), PathBuf::from(BIN)], dir));
+        assert!(!can_make_shortcuts(&[file], Path::new(THIS_PC)));
     }
 
     #[test]
