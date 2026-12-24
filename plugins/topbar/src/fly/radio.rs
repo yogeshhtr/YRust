@@ -91,7 +91,7 @@ pub(super) fn set_brightness(v: i32) {
     static WANT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
     static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     WANT.store(v.clamp(0, 100), std::sync::atomic::Ordering::SeqCst);
-    std::thread::spawn(move || {
+    crate::shared::spawn(move || {
         let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
         let v = WANT.swap(-1, std::sync::atomic::Ordering::SeqCst);
         if v < 0 { return; } // an earlier writer already took the newest level
@@ -293,7 +293,7 @@ pub(super) unsafe fn wifi_join(n: &Net, pass: &str) {
 /// A new profile that has not connected within 25 s (a wrong password, mostly) is deleted: Windows would keep it and
 /// the row would never ask for the password again. On its own thread: the flyout may be closed by then.
 fn drop_if_never_connects(ssid: String, g: windows_sys::core::GUID) {
-    thread::spawn(move || unsafe {
+    crate::shared::spawn(move || unsafe {
         for _ in 0..25 {
             thread::sleep(std::time::Duration::from_secs(1));
             if connected_to(&g, &ssid) {

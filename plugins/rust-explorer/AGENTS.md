@@ -19,7 +19,7 @@ The file manager, Recycle Bin and desktop. `main.rs` holds types, shared state, 
 | `folders.rs` | what is remembered about each folder: its sort order and how often it is opened (`folders.txt`). |
 | `handlers.rs` | the big arms of the window procedure |
 | `jobs.rs` | Background file jobs, faster than the shell's: copying (several files at once on SSDs, unbuffered I/O for big |
-| `listing.rs` | reading a folder into rows, sorting and grouping them. |
+| `listing.rs`, `listing/` | reading a folder into rows, sorting and grouping them; `listing/reader.rs` reads away from the UI thread (`go` = browse to a folder, the 1.5 s poll), `load` reads at once. |
 | `menu.rs` | YRust menu drawing on top of native, keyboard-accessible popup menus. Desktop item menus reuse it without re |
 | `menus.rs` | the context menus and "open terminal here". |
 | `navigate.rs` | going to folders, the address bar, tabs and drive names. |

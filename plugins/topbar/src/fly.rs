@@ -845,6 +845,7 @@ pub fn close() {
         close_pin_group(h, true);
         cancel_pin_drag(true);
     }
+    draw::release_canvas();
     match FLY.replace(None) {
         Some(Kind::Start) => start_changed(),
         Some(Kind::Menu) => { MPICK.take(); } // release a pin's shell context menu even on dismissal
@@ -932,6 +933,8 @@ unsafe fn anim_step(hw: HWND) {
         SetWindowPos(hw, null_mut(), gpos.0, gpos.1 + (q * sc(10) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         if t >= 1.0 {
             kill_ghost();
+        } else {
+            yrust_common::frames::next(hw, 3);
         }
     } else if hw == FH.get() {
         let p = opening_opacity(now);
@@ -940,6 +943,8 @@ unsafe fn anim_step(hw: HWND) {
         SetWindowPos(hw, null_mut(), x, y + ((1.0 - p) * sc(14) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         if now.saturating_sub(T0.get()) >= 220 {
             KillTimer(hw, 3);
+        } else {
+            yrust_common::frames::next(hw, 3);
         }
     } else {
         KillTimer(hw, 3);
@@ -1287,7 +1292,7 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
                 let stale = now_ms().saturating_sub(LAST_APPS_LOAD.load(Relaxed)) >= 60_000;
                 if catalog.is_none() && (empty || stale) {
                     // refresh at most once a minute, never blocking Start open and not while it slides in
-                    std::thread::spawn(move || {
+                    crate::shared::spawn(move || {
                         if !empty {
                             std::thread::sleep(std::time::Duration::from_millis(400));
                         }
@@ -1626,7 +1631,7 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             // YRust Settings takes a moment to switch it: not on the panel's thread
             menu(pt.x, None, items, |i| {
                 let k = i.checked_sub(1).and_then(|i| crate::quick::NIGHT_STEPS.get(i).copied()).unwrap_or(0);
-                std::thread::spawn(move || crate::quick::set_night_kelvin(k));
+                crate::shared::spawn(move || _ = crate::quick::set_night_kelvin(k));
             });
         }
         Act::VpnQuit => crate::quick::quit_vpn(),
@@ -1849,7 +1854,7 @@ unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                 }
                 1 => {
                     // on its own thread: the call returns only after wake-up
-                    std::thread::spawn(sleep_now);
+                    crate::shared::spawn(sleep_now);
                 }
                 // the macOS style with a Windows update waiting: the buttons say "Update and ...", and do that
                 2 if update_at_power() && crate::mac::power_with_update(true) => {}
@@ -2767,7 +2772,7 @@ fn night_step_label(k: u32) -> String {
 /// without the focus, so it never lost it and stayed on screen with no way to close it: once its window shows, the bar
 /// brings it to the front, and a click anywhere else then hides it as from its own tray icon.
 fn focus_when_shown(title: &'static str) {
-    std::thread::spawn(move || unsafe {
+    crate::shared::spawn(move || unsafe {
         for _ in 0..40 {
             std::thread::sleep(std::time::Duration::from_millis(100));
             let w = FindWindowW(wide("Chrome_WidgetWin_1").as_ptr(), wide(title).as_ptr());

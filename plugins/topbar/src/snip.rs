@@ -24,7 +24,7 @@ fn matching_process_in_session(session: u32, matches: impl Fn(&str) -> bool) -> 
 
 /// The low-level keyboard hook must not enumerate processes on a key press.
 pub(crate) fn watch_external_capture() {
-    std::thread::spawn(|| {
+    crate::shared::spawn(|| {
         let Some(session) = session_of(std::process::id()) else { return };
         loop {
             EXTERNAL_CAPTURE.store(matching_process_in_session(session, is_external_capture_exe), Relaxed);

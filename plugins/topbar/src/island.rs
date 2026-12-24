@@ -362,13 +362,7 @@ pub(crate) unsafe fn update() {
 
 /// Reads the media session on a worker thread (WinRT calls wait); one at a time.
 fn poll_media() {
-    if POLLING.swap(true, Relaxed) {
-        return;
-    }
-    std::thread::spawn(|| {
-        crate::quick::read_media();
-        POLLING.store(false, Relaxed);
-    });
+    crate::shared::spawn_one(&POLLING, crate::quick::read_media);
 }
 
 /// Windows' media events: a new track, play / pause, or another player taking over are read and shown at once
@@ -378,7 +372,7 @@ fn watch_media() {
     if WATCHING.swap(true, Relaxed) {
         return;
     }
-    std::thread::spawn(|| {
+    let started = crate::shared::spawn(|| {
         use windows::Foundation::TypedEventHandler;
         use windows::Media::Control::{GlobalSystemMediaTransportControlsSession as Session, GlobalSystemMediaTransportControlsSessionManager as Manager};
         unsafe {
@@ -428,6 +422,9 @@ fn watch_media() {
             let _ = &mgr;
         }
     });
+    if !started {
+        WATCHING.store(false, Relaxed);
+    }
 }
 
 /// A maximized window is under the island (on this screen, in front). Our own menus and the bar do not count:
@@ -596,7 +593,7 @@ unsafe fn step(fs: bool) -> bool {
         if animate {
             (s.w, s.vw) = spring(s.w, s.vw, tw, dt);
             (s.h, s.vh) = spring(s.h, s.vh, th, dt);
-            s.alpha += (ta - s.alpha) * 0.3;
+            s.alpha += (ta - s.alpha) * (1.0 - 0.7f32.powf(dt / speed() / 0.016)); // 0.3 per 16 ms, at any frame rate
             if (s.alpha - ta).abs() < 0.01 {
                 s.alpha = ta;
             }
@@ -1119,6 +1116,8 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             }
             if !on() && alpha == 0.0 {
                 KillTimer(h, TIMER); // switched off: nothing runs until update() is called again
+            } else if ms == FRAME_MS {
+                yrust_common::frames::next(h, TIMER);
             } else {
                 SetTimer(h, TIMER, ms, None);
             }
@@ -1140,7 +1139,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                     // Lock keys switch after the hook has let the key through. A thread's own picture of the keys is
                     // taken when its queue is made, so a fresh thread reads the new state for certain.
                     let hw = h as isize;
-                    std::thread::spawn(move || {
+                    crate::shared::spawn(move || {
                         std::thread::sleep(std::time::Duration::from_millis(40));
                         PostMessageW(hw as HWND, WM_LOCK_STATE, wp, (GetKeyState(wp as i32) & 1) as isize);
                     });

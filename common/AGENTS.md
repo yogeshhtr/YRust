@@ -26,6 +26,8 @@ Use it with `#[macro_use] extern crate yrust_common;` at the crate root.
 | `search.rs`, `content.rs`, `extract.rs` | client of the rust-search pipe, search inside files, text extraction |
 | `launch.rs`, `settings.rs`, `power.rs`, `desktop.rs`, `fg.rs`, `place.rs` | shell-less versions of what Explorer normally does |
 | `window_list.rs`, `bar_displays.rs` | which windows and displays the bar and Alt+Tab use (pure rules) |
+| `frames.rs` | `frames::next(h, id)`: one `WM_TIMER` after the next screen frame. Use it for animation instead of a 15 / 16 ms `SetTimer`; move by elapsed time |
+| `crash.rs` | `log_panics(name)`, first in `main`: writes a panic to `%LOCALAPPDATA%\YRust\<name>-crash.log` |
 | `files.rs`, `wallpaper.rs` | file-manager commands subset, the desktop wallpaper bitmap |
 | `mem.rs`, `eco.rs`, `audio.rs`, `utf16.rs` | memory lists, efficiency mode, Core Audio (feature `audio`), UTF-16 rules |
 | `dwrite.rs` | shared DirectWrite + Direct2D text rendering and measurement onto GDI DCs (feature `dwrite`), with GDI fallback |

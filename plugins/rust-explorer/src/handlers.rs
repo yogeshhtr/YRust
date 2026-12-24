@@ -139,7 +139,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             3 => tab_new(),
             4 => nav(h, true),
             5 => nav(h, false),
-            6 => { if let Some(p) = up_target(&cur_dir()) { load(h, p) } }
+            6 => { if let Some(p) = up_target(&cur_dir()) { go(h, p) } }
             7 => { clear_shares(); ui::nav_refresh(); reload(h) }
             8 => viewmode::drop_down(h),
             9 => search_focus(),
@@ -190,7 +190,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             27 => tab_move((lp as usize) & 0xffff, ((lp as usize) >> 16) & 0xffff), // a tab was dragged to a new place on the bar
             28 => tab_detach(h, lp as usize), // a tab was dragged out of the bar: open it in a new window
             29 => tab_give(h, lp as usize), // a tab was dropped on another explorer window: remove it, or close this window if it was the last
-            21 => { if let Some(p) = ui::crumb_path(lp as usize) { load(h, p); } } // a part of the path in the address pill
+            21 => { if let Some(p) = ui::crumb_path(lp as usize) { go(h, p); } } // a part of the path in the address pill
             _ => {}
         }
         0
@@ -502,7 +502,7 @@ unsafe fn list_menu(h: HWND, i: isize, at: POINT) {
             menu::item(menu, 3, "\u{E8A7}", open_tab_label(), false);
             menu::item(menu, 2, "\u{E946}", t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості"), false);
             if ejectable(&drive) { menu::item(menu, 4, "\u{F847}", eject_label(), false); }
-            match menu::track_at(h, menu, Some(at)) { 4 => { eject(h, &drive); reload(h); } 1 => load(h, drive), 3 => tab_open(drive), 2 => properties(&drive), _ => {} }
+            match menu::track_at(h, menu, Some(at)) { 4 => { eject(h, &drive); reload(h); } 1 => go(h, drive), 3 => tab_open(drive), 2 => properties(&drive), _ => {} }
         } else { bg_menu(h, Some(at)); }
         return;
     }
@@ -606,7 +606,7 @@ pub(super) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     }
     if let Some(act) = resolve_explorer_shortcut(&sc::snapshot(), vk, mods, desk(), this_pc(&dir)) {
         match act {
-            Action::ExplorerParent => if let Some(p) = up_target(&dir) { load(h, p); }
+            Action::ExplorerParent => if let Some(p) = up_target(&dir) { go(h, p); }
             Action::ExplorerQuickLook => match paths.first().filter(|p| quicklook::can_show(p)) {
                 Some(p) => unsafe { quicklook::toggle(h, p) },
                 None => _ = unsafe { quicklook::close() },

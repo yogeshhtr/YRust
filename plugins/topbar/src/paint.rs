@@ -738,6 +738,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     SelectObject(dc, f_txt);
     BTNS.with_borrow(|btns| {
         let n = btns.len().min(PRIMARY_N.get());
+        glide_frame();
         let keys: Vec<Option<DragButton>> = (0..n).map(|i| if i == 0 { None } else { key_for_button(&btns[i]) }).collect();
         let mut order: Vec<usize> = (0..n).collect();
         if let Some((d, _)) = &dragging {
@@ -915,7 +916,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     }
     SelectObject(dc, of);
     if BUSY.get() {
-        SetTimer(hwnd, 4, 16, None); // next animation frame
+        yrust_common::frames::next(hwnd, 4); // next animation frame
     } else {
         KillTimer(hwnd, 4);
     }

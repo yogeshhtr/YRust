@@ -1,5 +1,5 @@
 //! The UI style shared by the YRust programs: %ProgramData%\YRust\style.txt holds its name (the topbar settings window writes it).
-//! Programs re-read it at most once a second and repaint at once on the broadcast `set_style` sends (`msg()`).
+//! Programs re-read it within a second of a change and repaint at once on the broadcast `set_style` sends (`msg()`).
 use std::{
     io,
     path::{Path, PathBuf},
@@ -136,7 +136,7 @@ fn rename_or_cleanup(tmp: &Path, target: &Path) -> io::Result<()> {
 }
 
 /// Writes `bytes` to `path` via a unique sibling temp file and replaces it atomically with `rename`.
-pub(crate) fn write_atomic_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn write_atomic_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let (dir, name) = split_atomic_target(path)?;
     if path.parent().is_some_and(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
@@ -260,7 +260,64 @@ fn store(s: Style) {
     READ_AT.store(now_ms().max(1), Relaxed);
 }
 
-/// A 0/1 switch in %ProgramData%\YRust\<file>, read again at most once a second. No file = the caller's default.
+/// The folder's own write time as last seen: it moves whenever a file in it is replaced, which is how `write_file` writes.
+struct Folder {
+    checked: AtomicU64, // ms
+    wrote: AtomicU64,   // its write time, ns
+    moved: AtomicU64,   // ms: when a new write time was noticed
+}
+
+impl Folder {
+    const fn new() -> Folder {
+        Folder { checked: AtomicU64::new(0), wrote: AtomicU64::new(0), moved: AtomicU64::new(0) }
+    }
+    /// A value read at `at` (ms) has to be read again. One look at the folder a second stands in for opening every
+    /// settings file each second (15 files, 3 to 9 ms on the bar's thread).
+    fn stale(&self, at: u64, now: u64, wrote: impl FnOnce() -> u64) -> bool {
+        let age = now.saturating_sub(at);
+        if at == 0 || age > 10_000 {
+            return true; // a file edited in place does not move the folder's time
+        }
+        if age <= 1000 {
+            return false;
+        }
+        if now.saturating_sub(self.checked.load(Relaxed)) > 1000 {
+            self.checked.store(now, Relaxed);
+            let t = wrote();
+            if self.wrote.swap(t, Relaxed) != t {
+                self.moved.store(now, Relaxed);
+            }
+        }
+        self.moved.load(Relaxed) >= at
+    }
+}
+
+/// Whether a value of %ProgramData%\YRust read at `at` may have changed on the disk.
+fn stale(at: u64) -> bool {
+    static DATA: Folder = Folder::new();
+    DATA.stale(at, now_ms(), || {
+        let t = data_dir().and_then(|d| d.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok());
+        t.map_or(0, |d| d.as_nanos() as u64)
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn a_value_is_read_again_only_after_the_folder_changed_or_ten_seconds() {
+    let f = Folder::new();
+    let t = 1_000_000;
+    assert!(f.stale(0, t, || 5)); // never read
+    assert!(!f.stale(t, t + 900, || unreachable!()));
+    assert!(f.stale(t, t + 1100, || 5)); // the first look at the folder: nothing to compare with
+    let read = t + 1100;
+    assert!(!f.stale(read + 1, read + 2200, || 5));
+    assert!(f.stale(read + 1, read + 3300, || 6)); // a file was replaced
+    assert!(f.stale(read + 2, read + 3400, || unreachable!())); // another value, the same change, no second look
+    assert!(!f.stale(read + 3400, read + 5000, || 6));
+    assert!(f.stale(read + 3400, read + 13_500, || 6));
+}
+
+/// A 0/1 switch in %ProgramData%\YRust\<file>, read again when it changed (`stale`). No file = the caller's default.
 struct Flag {
     file: &'static str,
     val: AtomicU8, // 0 off, 1 on, MAX not read yet
@@ -272,7 +329,7 @@ impl Flag {
         Flag { file, val: AtomicU8::new(u8::MAX), at: AtomicU64::new(0) }
     }
     fn get_in(&self, dir: Option<&Path>, default: impl FnOnce() -> bool) -> bool {
-        if self.val.load(Relaxed) == u8::MAX || now_ms().saturating_sub(self.at.load(Relaxed)) > 1000 {
+        if self.val.load(Relaxed) == u8::MAX || stale(self.at.load(Relaxed)) {
             let on = read_file_in(dir, self.file).map_or_else(default, |s| s.trim() == "1");
             self.val.store(on as u8, Relaxed);
             self.at.store(now_ms().max(1), Relaxed);
@@ -304,7 +361,7 @@ impl Flag {
     }
 }
 
-/// A small integer setting in %ProgramData%\YRust\<file>, read again at most once a second.
+/// A small integer setting in %ProgramData%\YRust\<file>, read again when it changed (`stale`).
 struct CachedU8 {
     file: &'static str,
     val: AtomicU8,
@@ -316,7 +373,7 @@ impl CachedU8 {
         CachedU8 { file, val: AtomicU8::new(init), at: AtomicU64::new(0) }
     }
     fn get_in(&self, dir: Option<&Path>, parse: impl FnOnce(Option<String>) -> u8) -> u8 {
-        if self.at.load(Relaxed) == 0 || now_ms().saturating_sub(self.at.load(Relaxed)) > 1000 {
+        if stale(self.at.load(Relaxed)) {
             self.val.store(parse(read_file_in(dir, self.file)), Relaxed);
             self.at.store(now_ms().max(1), Relaxed);
         }
@@ -339,7 +396,7 @@ impl CachedU8 {
     }
 }
 
-/// A structured setting in %ProgramData%\YRust\<file>, read again at most once a second.
+/// A structured setting in %ProgramData%\YRust\<file>, read again when it changed (`stale`).
 struct Cached<T> {
     file: &'static str,
     val: std::sync::Mutex<T>,
@@ -352,8 +409,7 @@ impl<T: Clone> Cached<T> {
     }
     fn get_in(&self, dir: Option<&Path>, parse: impl FnOnce(Option<&str>) -> T) -> T {
         let mut slot = self.val.lock().unwrap_or_else(|e| e.into_inner());
-        let at = self.at.load(Relaxed);
-        if at == 0 || now_ms().saturating_sub(at) > 1000 {
+        if stale(self.at.load(Relaxed)) {
             *slot = parse(read_file_in(dir, self.file).as_deref());
             self.at.store(now_ms().max(1), Relaxed);
         }
@@ -398,10 +454,10 @@ fn reload_manual_style() {
     store(Style::parse(&name.unwrap_or_default()));
 }
 
-/// The current style. The file is read again at most once a second, so a program that missed the broadcast still follows.
+/// The current style. The file is read again within a second of a change, so a program that missed the broadcast still follows.
 pub fn style() -> Style {
     if let Some(look) = windows_looks::active() { return look.style; }
-    if CUR.load(Relaxed) == u8::MAX || now_ms().saturating_sub(READ_AT.load(Relaxed)) > 1000 {
+    if CUR.load(Relaxed) == u8::MAX || stale(READ_AT.load(Relaxed)) {
         reload_manual_style();
     }
     ALL[CUR.load(Relaxed) as usize % ALL.len()]

@@ -296,7 +296,7 @@ pub(crate) unsafe fn step_desktops(by: isize) {
 /// The Windows "Run" box. `rundll32 shell32.dll,#61` cannot do it: ordinal 61 is RunFileDlg(hwnd, icon, dir, title,
 /// prompt, flags) and rundll32 passes other arguments. Its own thread: the box runs a modal loop until closed.
 pub(crate) fn run_dialog() {
-    std::thread::spawn(|| unsafe {
+    crate::shared::spawn(|| unsafe {
         let sh = LoadLibraryW(wide("shell32.dll").as_ptr());
         if let Some(f) = GetProcAddress(sh, 61 as *const u8) {
             type RunFileDlg = unsafe extern "system" fn(HWND, HICON, *const u16, *const u16, *const u16, u32);
@@ -596,7 +596,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
                         eat_win();
                         let need_win = cur & sc::MOD_WIN == 0;
-                        std::thread::spawn(move || switch_desktop(if id == usize::MAX { PREV_DESKTOP.load(Relaxed) } else { id }, need_win));
+                        crate::shared::spawn(move || switch_desktop(if id == usize::MAX { PREV_DESKTOP.load(Relaxed) } else { id }, need_win));
                     }
                     return 1;
                 }
@@ -620,11 +620,11 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                         if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
                             eat_win();
                             match act {
-                                ShellHook::Files => { std::thread::spawn(|| unsafe { open(&wide(yrust_common::THIS_PC)); }); }
+                                ShellHook::Files => { crate::shared::spawn(|| unsafe { open(&wide(yrust_common::THIS_PC)); }); }
                                 // Show desktop: the shortcut alone may be primary-only (setting read on each press)
-                                ShellHook::Desktop => { std::thread::spawn(yrust_common::desktop::toggle_shortcut); }
-                                ShellHook::Settings => { std::thread::spawn(|| yrust_common::settings::open("ms-settings:")); }
-                                ShellHook::Terminal => { std::thread::spawn(|| unsafe { open_terminal(); }); }
+                                ShellHook::Desktop => { crate::shared::spawn(yrust_common::desktop::toggle_shortcut); }
+                                ShellHook::Settings => { crate::shared::spawn(|| yrust_common::settings::open("ms-settings:")); }
+                                ShellHook::Terminal => { crate::shared::spawn(|| unsafe { open_terminal(); }); }
                             }
                         }
                         return 1;

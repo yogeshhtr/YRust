@@ -42,6 +42,7 @@ pub(crate) const WM_TAB_MOVE: u32 = WM_APP + 45; // wp = Box<(slot, folder)>: th
 pub(crate) const WM_LOOK: u32 = WM_APP + 46; // pictures are missing on screen: tell thumbq.rs which rows those are (wp: one of them)
 pub(crate) const WM_PREVIEW: u32 = WM_APP + 47; // details preview worker -> pane: picture or icon waiting in PREVIEW_DONE
 pub(crate) const WM_LOOKED: u32 = WM_APP + 48; // quick look reader -> its window: wp = request number, the answer waits in quicklook::DONE
+pub(crate) const WM_ROWS: u32 = WM_APP + 49; // folder reader -> UI: wp = Box<listing::Answer>
 
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
 pub(crate) struct Msg<T> {
@@ -98,6 +99,7 @@ pub(crate) const SEARCH: Msg<crate::finding::SearchStep> = Msg::new(WM_SEARCH);
 pub(crate) const GONE: Msg<std::collections::HashSet<PathBuf>> = Msg::new(WM_GONE);
 pub(crate) const LABEL_FULL: Msg<(Vec<u16>, usize)> = Msg::new(WM_LABEL_FULL);
 pub(crate) const NET: Msg<(u32, PathBuf, std::io::Result<()>)> = Msg::new(WM_NET);
+pub(crate) const ROWS: Msg<crate::listing::Answer> = Msg::new(WM_ROWS);
 pub(crate) const DESTHUMB: Msg<crate::desk_thumbs::ThumbResult> = Msg::new(WM_DESTHUMB);
 
 /// Wrapping generation counter shared between UI state and background workers.
@@ -123,7 +125,7 @@ impl Epoch {
 
 /// Active folder listing epoch; bumped on every new listing or window destroy so stale workers drop their results.
 pub(crate) static LISTING: Epoch = Epoch::new();
-/// Independent of thumbnail refresh: only a navigation supersedes a pending UNC open.
+/// Independent of thumbnail refresh: only a navigation supersedes a folder still being opened.
 pub(crate) static NETWORK_NAV: Epoch = Epoch::new();
 
 #[cfg(test)]
@@ -163,6 +165,7 @@ mod tests {
             ("WM_LOOK", WM_LOOK),
             ("WM_PREVIEW", WM_PREVIEW),
             ("WM_LOOKED", WM_LOOKED),
+            ("WM_ROWS", WM_ROWS),
         ];
         let mut seen = HashSet::new();
         for &(name, id) in ids {

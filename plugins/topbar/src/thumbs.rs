@@ -123,7 +123,7 @@ unsafe fn ask_exe_icon(host: HWND, key: ExeIcon) {
     static WORK: OnceLock<mpsc::Sender<(isize, ExeIcon)>> = OnceLock::new();
     let tx = WORK.get_or_init(|| {
         let (tx, rx) = mpsc::channel::<(isize, ExeIcon)>();
-        thread::spawn(move || {
+        crate::shared::spawn(move || {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             for (host, key) in rx {
                 let icon = item_icon(&key.0, key.1);
@@ -826,7 +826,7 @@ unsafe fn show_preview_inner(btn: i32, cx: i32, pinned: bool) -> bool {
     SetTimer(pv, 1, if pinned { 50 } else { 150 }, None); // hides it once the pointer has left (or the user clicks away when pinned)
     // Refresh SMTC in the background so media controls work even when Dynamic Island / Quick Settings haven't polled yet.
     let pv_raw = pv as usize;
-    std::thread::spawn(move || {
+    crate::shared::spawn(move || {
         crate::quick::read_media();
         unsafe { PostMessageW(pv_raw as HWND, PV_MEDIA_REFRESH, 0, 0); }
     });

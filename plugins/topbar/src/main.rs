@@ -45,6 +45,7 @@ mod shotcfg; // screenshot settings, names, upload arguments (pure: host-tested)
 mod shot;
 mod lang;
 mod settings;
+mod surface; // the pictures and fonts a panel keeps between its frames
 mod shared; // the look files other programs may write
 mod second; // a bar on every other monitor
 mod drop_target; // files dropped on the bar as an OLE drop target: a file opens with the app under the button
@@ -252,7 +253,7 @@ const WIN_MIN: u32 = WM_APP + 25; // posted by the keyboard hook with no explore
 const WIN_EMOJI: u32 = WM_APP + 23; // not 22: that is START_CHANGED // posted by the keyboard hook: Win+. / Win+; with no explorer (#581)
 const EXPLORER_GONE: u32 = WM_APP + 24; // posted by watch_explorer: the process of explorer's taskbar ended
 const CLOSE_HOST: u32 = WM_APP + 27; // sent by close_bar: wp 0 = release host for Explorer, 1 = restore after rollback
-const HOST_TIMER: usize = 45; // tray host gone with explorer: is the new explorer the shell yet (host_back)
+pub(crate) const HOST_TIMER: usize = 49; // tray host gone with explorer: is the new explorer the shell yet (host_back)
 const SNIP: u32 = WM_APP + 13; // posted by the keyboard hook: PrtSc / Win+Shift+S with no explorer to handle them
 static EXPLORER_UP: AtomicBool = AtomicBool::new(true); // explorer's taskbar exists (it handles PrtSc itself then); refreshed by the bar
 
@@ -696,7 +697,7 @@ unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Option<ToggleP
             let items = vec![fly::MItem::new(t!("Очистить корзину", "Empty Recycle Bin", ja: "ごみ箱を空にする", pt: "Esvaziar Lixeira", zh: "清空回收站", es: "Vaciar la Papelera", de: "Papierkorb leeren", fr: "Vider la Corbeille", tr: "Geri Dönüşüm Kutusunu boşalt", tw: "清理資源回收筒", ko: "휴지통 비우기", uk: "Очистити Кошик"))];
             fly::menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), TRASH), None, items, |_| {
                 // Windows asks before it deletes; its own thread, a big bin takes a while
-                std::thread::spawn(|| unsafe { windows_sys::Win32::UI::Shell::SHEmptyRecycleBinW(null_mut(), null(), 0) });
+                crate::shared::spawn(|| _ = unsafe { windows_sys::Win32::UI::Shell::SHEmptyRecycleBinW(null_mut(), null(), 0) });
             });
         }
         // YRust Settings, as asked (#852); the bar's own settings are on right-click. Without it: the bar's.
@@ -1504,6 +1505,7 @@ pub(crate) unsafe fn apply_main_scale(s: f32) -> bool {
 }
 
 fn main() {
+    yrust_common::crash::log_panics("topbar");
     unsafe {
         // `topbar --activate <app id>`: the short-lived helper of an elevated bar (see activate_app); no bar, no hooks
         let argv: Vec<String> = std::env::args().collect();
@@ -2529,5 +2531,18 @@ mod announce_tests {
         assert_eq!(super::bar_click_axis(false, 0, 240, 20), 240);
         assert_eq!(super::bar_click_axis(false, 560, 240, 20), 800);
         assert_eq!(super::bar_click_axis(true, 1860, 20, 310), 310);
+    }
+}
+
+/// The first arm that matches takes a tick: HOST_TIMER was once 45, a number the bar uses for a drag, and never ran.
+#[cfg(test)]
+#[test]
+fn named_bar_timers_do_not_reuse_a_number_of_the_bar() {
+    let used: Vec<usize> = include_str!("main.rs").split("WM_TIMER if wp == ").skip(1)
+        .filter_map(|s| s.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).collect();
+    assert!(used.contains(&45));
+    let named = [HOST_TIMER, UNLOCK_TIMER, FLASH_TIMER, LANG_TIMER, tray::hover::TIMER];
+    for (i, t) in named.iter().enumerate() {
+        assert!(!used.contains(t) && !named[..i].contains(t), "{t}");
     }
 }

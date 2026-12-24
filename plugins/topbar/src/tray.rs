@@ -37,11 +37,15 @@ pub(super) unsafe fn watch_explorer(bar: HWND, tray: HWND) {
         return;
     }
     let (p, bar) = (p as usize, bar as usize);
-    thread::spawn(move || unsafe {
+    let started = crate::shared::spawn(move || unsafe {
         WaitForSingleObject(p as HANDLE, INFINITE);
         CloseHandle(p as HANDLE);
         PostMessageW(bar as HWND, EXPLORER_GONE, 0, 0);
     });
+    if !started {
+        CloseHandle(p as HANDLE);
+        WATCHED.set(0); // tried again on the next look
+    }
 }
 
 /// Explorer's process ended, and Winlogon starts a new one at once. That one becomes the shell only in part when it finds
@@ -596,7 +600,7 @@ pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
         let other = find_other("Shell_TrayWnd");
         if !other.is_null() {
             let mut r = 0usize;
-            SendMessageTimeoutW(other, msg, wp, lp, SMTO_ABORTIFHUNG, 2000, &mut r);
+            SendMessageTimeoutW(other, msg, wp, lp, SMTO_ABORTIFHUNG, 300, &mut r);
             return r as LRESULT;
         }
         if c.dw == 0 && c.cb >= 0x34 && !c.p.is_null() {

@@ -97,13 +97,7 @@ pub fn running() -> bool {
 
 /// `video`: opened to record (Win+Shift+R).
 pub fn start(video: bool) {
-    if BUSY.swap(true, Relaxed) {
-        return;
-    }
-    std::thread::spawn(move || {
-        unsafe { run(video) };
-        BUSY.store(false, Relaxed);
-    });
+    crate::shared::spawn_one(&BUSY, move || unsafe { run(video) });
 }
 
 fn sound_on() -> bool {
@@ -1008,6 +1002,8 @@ unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             });
             if done {
                 KillTimer(hw, ANIM_TIMER);
+            } else {
+                yrust_common::frames::next(hw, ANIM_TIMER);
             }
             for r in dirty.into_iter().flatten() {
                 InvalidateRect(hw, &r, 0);

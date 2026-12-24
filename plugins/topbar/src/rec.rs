@@ -51,7 +51,7 @@ pub(crate) fn start(r: Rt, sound: bool) {
     }
     STOP.store(false, Relaxed);
     TIME.store(0, Relaxed);
-    thread::spawn(move || {
+    let started = crate::shared::spawn(move || {
         let result = unsafe { session(r, sound) };
         if let Ok(mut d) = DONE.lock() {
             *d = Some(result);
@@ -59,6 +59,9 @@ pub(crate) fn start(r: Rt, sound: bool) {
         RUNNING.store(false, Relaxed);
         unsafe { PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 7, 0) };
     });
+    if !started {
+        RUNNING.store(false, Relaxed);
+    }
 }
 
 /// Videos\Screen Recordings, where Windows' own recorder puts them.

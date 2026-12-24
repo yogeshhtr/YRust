@@ -226,6 +226,9 @@ fn tick(h: HWND) {
                     }
                 });
                 unsafe { InvalidateRect(h, null(), 0) };
+                unsafe { SetTimer(h, 1, 15, None) }; // the countdown line needs no frame pacing
+            } else {
+                unsafe { yrust_common::frames::next(h, 1) };
             }
         }
         Phase::Shown => {
@@ -246,6 +249,8 @@ fn tick(h: HWND) {
             place(t * t * 28.0, 1.0 - t);
             if t >= 1.0 {
                 unsafe { DestroyWindow(h) };
+            } else {
+                unsafe { yrust_common::frames::next(h, 1) };
             }
         }
     }
@@ -508,7 +513,10 @@ fn toggle_quiet(h: HWND) {
 
 fn knob_step(h: HWND) {
     let target = if quiet() { 1.0 } else { 0.0 };
-    let step = if anim::enabled() { 15.0 / 160.0 } else { 1.0 };
+    // by elapsed time: the whole way in 160 ms (a first frame counts as 15)
+    thread_local!(static LAST: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) });
+    let ms = LAST.replace(Some(std::time::Instant::now())).map_or(15.0, |t| t.elapsed().as_secs_f32() * 1000.0);
+    let step = if anim::enabled() { (if ms > 50.0 { 15.0 } else { ms }) / 160.0 } else { 1.0 };
     let k = KNOB.get();
     let k = if target > k { (k + step).min(target) } else { (k - step).max(target) };
     KNOB.set(k);
@@ -517,6 +525,8 @@ fn knob_step(h: HWND) {
         InvalidateRect(h, &area, 0);
         if k == target {
             KillTimer(h, 3);
+        } else {
+            yrust_common::frames::next(h, 3);
         }
     }
 }

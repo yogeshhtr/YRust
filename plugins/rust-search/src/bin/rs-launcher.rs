@@ -144,6 +144,8 @@ struct St {
     run: bool,              // Run mode (Win+R through the topbar): rows are commands, Enter starts the selected one
     run_src: Vec<run::Src>, // where each row of `results` comes from, in Run mode
     programs: Vec<String>,  // what Run can start by name (PATH, App Paths): read when Run mode opens
+    folder: run::Folder,    // the entries of the folder typed last into Run
+    folder_asked: String,   // the folder being read, or read last
     pins: Vec<String>,      // results pinned to the top of search (right-click menu), re-read on every open
     ime: Option<(i32, i32, i32)>, // (caret x, composition y, candidate y) for the TSF fallback, see `place_ime`
 }
@@ -271,6 +273,71 @@ fn refresh_programs(h: HWND) {
     }).is_err() { BUSY.store(false, Relaxed); }
 }
 
+const WM_FOLDER: u32 = WM_APP + 12;
+static FOLDERS: std::sync::Mutex<Vec<run::Folder>> = std::sync::Mutex::new(Vec::new());
+
+/// Reads the folder typed into Run on a worker, once: the letters typed after it only filter its entries. A server that
+/// does not answer holds a thread, not the card.
+fn read_typed_folder(h: HWND) {
+    let new = st(|s| {
+        let text = String::from_utf16_lossy(&s.text);
+        let dir = run::typed_folder(&text)?.0;
+        (s.folder_asked != dir).then(|| { s.folder_asked = dir.into(); s.folder_asked.clone() })
+    });
+    let Some(dir) = new else { return };
+    let hw = h as isize;
+    let _ = std::thread::Builder::new().spawn(move || {
+        let read = run::read_folder(dir);
+        FOLDERS.lock().unwrap().push(read);
+        unsafe { PostMessageW(hw as HWND, WM_FOLDER, 0, 0); }
+    });
+}
+
+unsafe fn folder_read(h: HWND) {
+    let read = std::mem::take(&mut *FOLDERS.lock().unwrap());
+    // an answer for a folder the user has typed past is not wanted
+    let wanted = st(|s| read.into_iter().find(|f| f.dir == s.folder_asked).map(|f| s.folder = f).is_some());
+    if wanted { suggest_again(h); }
+}
+
+/// The rows once more, now that more is known; never moves a selection or changes the command under an open menu.
+unsafe fn suggest_again(h: HWND) {
+    if st(|s| s.run && s.ta > 0.0 && s.menu.is_none() && s.sel == 0 && !s.all && !s.text.is_empty()) { text_changed(h); }
+}
+
+const WM_GONE: u32 = WM_APP + 13;
+static GONE: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// The recent files are shown at once; the ones that are gone leave the list when the disks have answered.
+fn check_recent(h: HWND) {
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    let paths = st(|s| if s.recent { s.results.clone() } else { vec![] });
+    if paths.is_empty() || BUSY.swap(true, Relaxed) { return; }
+    let hw = h as isize;
+    if std::thread::Builder::new().spawn(move || {
+        let gone = recent::gone(paths);
+        BUSY.store(false, Relaxed);
+        if gone.is_empty() { return; }
+        *GONE.lock().unwrap() = gone;
+        unsafe { PostMessageW(hw as HWND, WM_GONE, 0, 0); }
+    }).is_err() { BUSY.store(false, Relaxed); }
+}
+
+unsafe fn drop_gone(h: HWND) {
+    let gone = std::mem::take(&mut *GONE.lock().unwrap());
+    let changed = st(|s| {
+        // not under an open menu or a name box: they belong to a row
+        if !s.recent || s.menu.is_some() || s.rename.is_some() || s.purge.is_some() { return false; }
+        s.sel = recent::drop_gone(&mut s.results, s.sel, &gone);
+        s.top = s.top.min(s.results.len().saturating_sub(MAX_ROWS)).min(s.sel);
+        s.recent = !s.results.is_empty();
+        s.th = target_height(s);
+        true
+    });
+    if changed { start_anim(h); }
+}
+
 unsafe fn show(h: HWND, run: bool) {
     let (x, y) = {
         let mut pt: POINT = zeroed();
@@ -290,8 +357,9 @@ unsafe fn show(h: HWND, run: bool) {
         s.pins = pins;
         s.all = false;
         s.run = run;
+        (s.folder, s.folder_asked) = Default::default(); // read again: it may have changed since
         // Run mode opens on the recent history; search opens on the recently opened files
-        (s.results, s.run_src) = if run { run::suggest("", &run::history(), &[]).into_iter().unzip() } else { (recent::paths(), vec![]) };
+        (s.results, s.run_src) = if run { run::suggest("", &run::history(), &[], None).into_iter().unzip() } else { (recent::paths(), vec![]) };
         s.recent = !run && !s.results.is_empty();
         (s.rename, s.menu) = (None, None);
         s.set_stale(!run && !s.text.is_empty());
@@ -314,6 +382,7 @@ unsafe fn show(h: HWND, run: bool) {
     place_ime(h); // before the first keystroke: an IME turned on inside the card must not fall back to (0, 0)
     SetTimer(h, T_CARET, 530, None);
     start_anim(h);
+    check_recent(h);
     if run { refresh_programs(h); }
 }
 
@@ -367,6 +436,8 @@ unsafe fn step(h: HWND) {
         KillTimer(h, T_CARET);
     } else if !moving {
         KillTimer(h, T_ANIM);
+    } else if yrust_common::motion::enabled() {
+        yrust_common::frames::next(h, T_ANIM);
     }
 }
 
@@ -452,7 +523,7 @@ unsafe fn apply_results(h: HWND, res: Vec<String>) {
     start_anim(h);
 }
 
-/// Empty query: the files opened most recently, read again so the list is current.
+/// Empty query: the files opened most recently.
 unsafe fn apply_recent(h: HWND) {
     st(|s| {
         s.results = recent::paths();
@@ -463,6 +534,7 @@ unsafe fn apply_recent(h: HWND) {
         s.th = target_height(s);
     });
     start_anim(h);
+    check_recent(h);
 }
 
 unsafe fn open(h: HWND, reveal: bool) {
@@ -781,8 +853,9 @@ unsafe fn text_changed(h: HWND) {
     if st(|s| s.rename.is_some()) {
         // editing a file name: the results must stay put
     } else if st(|s| s.run) {
-        // Run mode: history and folder entries are local and quick, no service to ask
-        let (res, src): (Vec<_>, Vec<_>) = st(|s| run::suggest(&String::from_utf16_lossy(&s.text), &run::history(), &s.programs)).into_iter().unzip();
+        // Run mode: the history is local and quick; the entries of a typed folder come later (WM_FOLDER)
+        read_typed_folder(h);
+        let (res, src): (Vec<_>, Vec<_>) = st(|s| run::suggest(&String::from_utf16_lossy(&s.text), &run::history(), &s.programs, Some(&s.folder))).into_iter().unzip();
         apply_results(h, res);
         st(|s| s.run_src = src);
     } else if st(|s| s.text.is_empty()) {
@@ -1045,15 +1118,13 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LR
         WM_PROGRAMS => {
             let names = PROGRAMS.lock().unwrap().take();
             if let Some(names) = names {
-                let update = st(|s| {
-                    s.programs = names;
-                    // Never move a selection or change the command under an open menu.
-                    s.run && s.ta > 0.0 && s.menu.is_none() && s.sel == 0 && !s.all && !s.text.is_empty()
-                });
-                if update { text_changed(h); }
+                st(|s| s.programs = names);
+                suggest_again(h);
             }
             0
         }
+        WM_FOLDER => { folder_read(h); 0 }
+        WM_GONE => { drop_gone(h); 0 }
         WM_RESULTS => {
             let a = ANSWER.lock().unwrap().take();
             // drop answers to queries the user has typed past, or that arrive after the card closed

@@ -1170,7 +1170,7 @@ fn decode_name(b: &[u8], flags: u16, code_page: u32) -> String {
 }
 
 /// The path of an entry under `out`, or None for one that would land outside it (zip-slip) or has no name.
-fn safe_path(out: &Path, name: &str) -> Result<Option<PathBuf>, String> {
+pub fn safe_path(out: &Path, name: &str) -> Result<Option<PathBuf>, String> {
     let mut p = out.to_path_buf();
     let mut any = false;
     for c in name.replace('\\', "/").split('/') {

@@ -427,7 +427,7 @@ pub(crate) unsafe fn init(bar: HWND) {
     let (tx, rx) = mpsc::channel();
     LANG_WORK.lock().unwrap_or_else(|e| e.into_inner()).replace(tx);
     let bar = bar as isize;
-    thread::spawn(move || {
+    crate::shared::spawn(move || {
         while let Ok(target) = rx.recv() {
             let target = target as HWND;
             let layout = GetKeyboardLayout(GetWindowThreadProcessId(target, null_mut()));

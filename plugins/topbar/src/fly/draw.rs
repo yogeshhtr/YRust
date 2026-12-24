@@ -85,6 +85,11 @@ pub(super) unsafe fn fill_outline_alpha(dc: HDC, rc: RECT, fill_argb: u32, strok
     GdipDeleteGraphics(g);
 }
 
+// The open panel's picture and fonts, kept between its frames; released when it closes.
+thread_local! { static CANVAS: RefCell<crate::surface::Surface> = RefCell::default(); }
+
+pub(super) fn release_canvas() { CANVAS.take(); }
+
 pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     let _t = crate::liquid::Span::new("panel-frame");
     let mut ps: PAINTSTRUCT = zeroed();
@@ -98,15 +103,14 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     BUSY.set(false);
     // Keep the many antialiased GDI+ writes in a CPU-accessible DIB.
     let needs_dib = matches!(k, Kind::Start | Kind::Menu) || style().glass();
-    let (bmp, bits) = if needs_dib { crate::mac::dib(wdc, cr.right, cr.bottom) } else { (CreateCompatibleBitmap(wdc, cr.right, cr.bottom), null_mut()) };
-    let dc = CreateCompatibleDC(wdc);
-    if dc.is_null() || bmp.is_null() || (needs_dib && bits.is_null()) {
-        if !bmp.is_null() { DeleteObject(bmp); }
-        if !dc.is_null() { DeleteDC(dc); }
+    let mut canvas = CANVAS.take();
+    if !canvas.resize(wdc, cr.right, cr.bottom, needs_dib) {
         EndPaint(hw, &ps);
         return;
     }
-    let old = SelectObject(dc, bmp);
+    let (dc, bits) = (canvas.dc, canvas.bits);
+    let clean = SaveDC(dc); // a painter may leave a clip or colours behind
+    PatBlt(dc, 0, 0, cr.right, cr.bottom, BLACKNESS); // the smooth corners blend with what is under them
     let _frame = style().glass().then(|| crate::liquid::frame(dc, bits, cr.right, cr.bottom));
     let _pb = crate::liquid::Span::new("  p-base");
     if style().glass() {
@@ -121,11 +125,11 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     drop(_pb);
     let _pc = crate::liquid::Span::new("  p-content");
     SetBkMode(dc, TRANSPARENT as i32);
-    let (face, gface) = (wide(ui_face()), wide(yrust_common::style::icon_face()));
+    let (face, gface) = (ui_face(), yrust_common::style::icon_face());
     // the island's month alone is drawn larger, its text too (mz() leaves every other panel as it is)
-    let font = |f: &[u16], px: i32, wt: i32| CreateFontW(-sc(if k == Kind::Cal { mz(px) } else { px }), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
-    let (f_txt, f_small, f_glyph, f_title, f_big) = (font(&face, 13, 400), font(&face, 12, 400), font(&gface, 16, 400), font(&face, 15, 600), font(&face, 34, 600));
-    let (f_semi, f_head, f_gs, f_label, f_tiny) = (font(&face, 13, 600), font(&face, 18, 700), font(&gface, 11, 400), font(&face, 12, 600), font(&face, 11, 400));
+    let mut font = |f, px, wt| canvas.font(f, sc(if k == Kind::Cal { mz(px) } else { px }), wt);
+    let (f_txt, f_small, f_glyph, f_title) = (font(face, 13, 400), font(face, 12, 400), font(gface, 16, 400), font(face, 15, 600));
+    let (f_semi, f_gs, f_label, f_tiny) = (font(face, 13, 600), font(gface, 11, 400), font(face, 12, 600), font(face, 11, 400));
     let of = SelectObject(dc, f_txt);
     let (w, h) = size(k);
     // hover highlight that fades; the key is the element's position (flyout keys start at 1_000_000)
@@ -152,14 +156,10 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
     }
     SelectObject(dc, of);
-    for f in [f_txt, f_small, f_glyph, f_title, f_big, f_semi, f_head, f_gs, f_label, f_tiny] {
-        DeleteObject(f);
-    }
-    SelectObject(dc, old);
-    DeleteObject(bmp);
-    DeleteDC(dc);
+    RestoreDC(dc, clean);
+    if hw == FH.get() { CANVAS.set(canvas); } // not for a panel that fades out: nothing would release it
     if BUSY.get() {
-        SetTimer(hw, 2, 16, None); // next animation frame
+        yrust_common::frames::next(hw, 2); // next animation frame
     } else {
         KillTimer(hw, 2);
     }

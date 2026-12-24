@@ -718,6 +718,7 @@ unsafe fn on_dpi_changed(hwnd: HWND, dpi: i32, r: &RECT) {
 }
 
 fn main() {
+    yrust_common::crash::log_panics("rust-settings");
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("--sec") {
         std::process::exit(security::run_cli(&args[2..])); // elevated helper for system security writes

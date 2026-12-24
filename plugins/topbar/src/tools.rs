@@ -215,7 +215,7 @@ unsafe fn plain_paste(bar: HWND) {
         return;
     }
     let key = i18n::shortcuts::cached(i18n::shortcuts::Action::BarPlainPaste).vk as i32;
-    std::thread::spawn(move || unsafe {
+    crate::shared::spawn(move || unsafe {
         let held = || [VK_SHIFT as i32, VK_CONTROL as i32, VK_MENU as i32, VK_LWIN as i32, VK_RWIN as i32, key].iter().any(|&k| GetAsyncKeyState(k) < 0);
         for _ in 0..200 {
             if !held() {

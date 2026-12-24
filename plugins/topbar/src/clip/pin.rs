@@ -8,7 +8,7 @@ const PASS: u32 = WM_APP + 2;
 
 pub(crate) unsafe fn global(command: usize) {
     if command == 6 {
-        std::thread::spawn(|| unsafe { paste() });
+        crate::shared::spawn(|| unsafe { paste() });
         return;
     }
     let windows = WINDOWS.lock().unwrap().clone();
@@ -205,7 +205,7 @@ struct PinState {
 /// Drag edges/corners or scroll wheel to resize; right-click for actions; double-click, or Esc closes it and frees its bitmap.
 pub(super) fn spawn_pinned_window(bmp: HBITMAP, x: i32, y: i32, w: i32, h: i32) {
     let bmp_raw = bmp as isize;
-    std::thread::spawn(move || unsafe {
+    crate::shared::spawn(move || unsafe {
         windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _);
         let (cls, hi) = (crate::wide("YRustSnipPin"), GetModuleHandleW(null()));
         let mut wc: WNDCLASSW = zeroed();

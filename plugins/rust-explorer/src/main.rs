@@ -535,12 +535,13 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_APP => { reload(h); 0 }
             WM_RETRY => { retry_rename(h); 0 }
             WM_RENAMED => { show_renamed(wm::RENAMED.take(wp)); 0 }
+            wm::WM_ROWS => { listing::answered(h, wm::ROWS.take(wp)); 0 }
             WM_SELECT => { select_row(&wm::SELECT.take(wp)); 0 }
             WM_NET => {
                 let (request, p, result) = wm::NET.take(wp);
                 if !wm::NETWORK_NAV.is_live(request) { return 0; }
                 match result {
-                    Ok(()) => load(h, p),
+                    Ok(()) => go(h, p),
                     Err(e) if e.raw_os_error() == Some(ERROR_CANCELLED as i32) => (),
                     Err(e) => {
                         let header = tf!("Не удалось открыть «{}»", "Couldn't open \u{201C}{}\u{201D}", ja: "「{}」を開けませんでした", pt: "Não foi possível abrir \u{201C}{}\u{201D}", zh: "无法打开「{}」", es: "No se pudo abrir «{}»", de: "„{}“ konnte nicht geöffnet werden", fr: "Impossible d’ouvrir « {} »", tr: "\u{201C}{}\u{201D} açılamadı", tw: "無法開啟「{}」", uk: "Не вдалося відкрити «{}»", p.to_string_lossy());
@@ -566,15 +567,14 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             }
             WM_NAV => {
                 match wp {
-                    1 => nav(h, true),
-                    2 => nav(h, false),
+                    1 | 2 => nav(h, wp == 1),
                     3 if showing_drives() => {
                         let list = ST.with_borrow(|s| s.list);
                         if let Some(drive) = drive_at(put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize)) { properties(&drive); }
                     }
                     3 => { let (_, dir, sel) = selected(); properties(&sel.first().cloned().unwrap_or(dir)); }
                     5 => address_focus(),
-                    _ => if let Some(p) = up_target(&cur_dir()) { load(h, p) },
+                    _ => if let Some(p) = up_target(&cur_dir()) { go(h, p) },
                 }
                 0
             }
@@ -826,6 +826,7 @@ unsafe fn folder_wheel(msg: &MSG) -> bool {
 }
 
 fn main() {
+    yrust_common::crash::log_panics("rust-explorer");
     // Windows' PDF and Office filters read a file for the quick look in a process of their own
     if yrust_common::extract::serve_filter() {
         return;

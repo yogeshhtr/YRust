@@ -284,6 +284,7 @@ pub(super) unsafe fn bar_step(hwnd: HWND) {
         }
     } else {
         BAR_SLIDE.set(Some(slide));
+        yrust_common::frames::next(hwnd, 5);
     }
 }
 

@@ -231,7 +231,7 @@ pub(crate) unsafe fn update() {
         }
     });
     if v < 1.0 && p <= 0.0 {
-        SetTimer(hwnd, 1, 15, None);
+        yrust_common::frames::next(hwnd, 1);
     } else {
         KillTimer(hwnd, 1);
     }
@@ -264,6 +264,8 @@ unsafe fn fade_step() {
         if k >= 256 {
             s.fade = None;
             KillTimer(s.hwnd, 2);
+        } else {
+            yrust_common::frames::next(s.hwnd, 2);
         }
     });
 }
