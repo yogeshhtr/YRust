@@ -185,8 +185,9 @@ pub struct App {
     pub icon_big: nwg::Icon,
     pub data: RefCell<Data>,
     pub ui: RefCell<Ui>,
-    pub fonts: Fonts,
-    pub scale: f64,
+    pub fonts: RefCell<Fonts>,
+    pub scale: Cell<f64>, // of the monitor the window is on
+    pub input_font: Cell<isize>, // the text fields' font once the scale is not the one nwg made them at
     pub edit_brush: Cell<isize>,
     pub search_rect: Cell<R>,
     pub run_rect: Cell<R>,
@@ -374,7 +375,8 @@ impl App {
                 let mem = winapi::um::wingdi::CreateCompatibleDC(hdc);
                 let bmp = winapi::um::wingdi::CreateCompatibleBitmap(hdc, w, h);
                 let old = winapi::um::wingdi::SelectObject(mem, bmp as *mut _);
-                let g = G { dc: mem, s: self.scale, th: ui.th, fonts: &self.fonts };
+                let fonts = self.fonts.borrow();
+                let g = G { dc: mem, s: self.scale.get(), th: ui.th, fonts: &fonts };
                 let lay = self.compute_layout(&g, &ui, &d, w, h);
                 // прокрутка не должна выходить за содержимое
                 let area_h = self.scroll_area_h(&ui, &lay);
@@ -397,7 +399,7 @@ impl App {
                 winapi::um::wingdi::DeleteDC(mem);
                 if let Some(path) = layout_log_path() {
                     // только для автотестов: где лежат кнопки, шапка и первая строка (физические пиксели клиентской области)
-                    let mut t = format!("scale={}\nrow0={:?}\nheader={:?}\n", self.scale, (lay.rows_area.l, lay.rows_area.t, lay.rows_area.r, lay.rows_area.b), (lay.header.l, lay.header.t, lay.header.r, lay.header.b));
+                    let mut t = format!("scale={}\nrow0={:?}\nheader={:?}\n", self.scale.get(), (lay.rows_area.l, lay.rows_area.t, lay.rows_area.r, lay.rows_area.b), (lay.header.l, lay.header.t, lay.header.r, lay.header.b));
                     for (r, b, _, _) in &lay.buttons {
                         t += &format!("{:?}={},{},{},{}\n", b, r.l, r.t, r.r, r.b);
                     }
@@ -425,18 +427,46 @@ impl App {
         self.place_run_input();
     }
 
+    /// The window is on a monitor with this DPI now: fonts, text fields and spacing follow.
+    pub fn set_dpi(&self, dpi: i32) {
+        let (old, s) = (self.scale.get(), dpi as f64 / 96.0);
+        if dpi <= 0 || (s - old).abs() < 0.001 {
+            return;
+        }
+        self.scale.set(s);
+        self.fonts.replace(Fonts::new(s));
+        let face = wide("Segoe UI"); // the same font nwg gave the fields
+        let font = unsafe { winapi::um::wingdi::CreateFontW((17.0 * s).round() as i32, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr()) } as isize;
+        for field in [&self.search, &self.run_input] {
+            if let Some(h) = field.handle.hwnd() {
+                unsafe { SendMessageW(h, WM_SETFONT, font as usize, 1) };
+            }
+        }
+        let was = self.input_font.replace(font);
+        if was != 0 {
+            unsafe { winapi::um::wingdi::DeleteObject(was as _) };
+        }
+        if let Ok(mut ui) = self.ui.try_borrow_mut() {
+            ui.scroll *= s / old;
+        }
+        // placed again by the next paint
+        self.search_rect.set(R::new(0, 0, 0, 0));
+        self.run_rect.set(R::new(0, 0, 0, 0));
+        self.invalidate();
+    }
+
     /// Ставит поле поиска в шапку (оно настоящее, а рамка вокруг нарисована).
     pub fn place_search(&self) {
         let ui = self.ui.borrow();
         let Some(lay) = &ui.lay else { return };
         let show = ui.page_has_search() && !ui.run; // окно «Запустить новую задачу» убирает поиск
-        let s = self.scale;
+        let (s, n) = (self.scale.get(), nwg::scale_factor()); // nwg multiplies by the main monitor's scale
         let r = lay.search;
         if self.search_rect.get() != r || self.search.visible() != show {
             self.search_rect.set(r);
-            let lg = |v: i32| (v as f64 / s).round() as i32;
-            self.search.set_position(lg(r.l) + 10, lg(r.t) + 7);
-            self.search.set_size((lg(r.w()) - 44).max(40) as u32, 20);
+            let lg = |v: i32, add: f64| ((v as f64 + add * s) / n).round() as i32;
+            self.search.set_position(lg(r.l, 10.0), lg(r.t, 7.0));
+            self.search.set_size(lg(r.w(), -44.0).max(40) as u32, lg(0, 20.0) as u32);
             self.search.set_visible(show);
         }
     }
@@ -505,13 +535,13 @@ impl App {
         let ui = self.ui.borrow();
         let Some(lay) = &ui.lay else { return };
         let show = ui.run;
-        let s = self.scale;
+        let (s, n) = (self.scale.get(), nwg::scale_factor());
         let r = lay.run_input;
         if self.run_rect.get() != r || self.run_input.visible() != show {
             self.run_rect.set(r);
-            let lg = |v: i32| (v as f64 / s).round() as i32;
-            self.run_input.set_position(lg(r.l) + 2, lg(r.t) + 4);
-            self.run_input.set_size((lg(r.w()) - 4).max(40) as u32, 22);
+            let lg = |v: i32, add: f64| ((v as f64 + add * s) / n).round() as i32;
+            self.run_input.set_position(lg(r.l, 2.0), lg(r.t, 4.0));
+            self.run_input.set_size(lg(r.w(), -4.0).max(40) as u32, lg(0, 22.0) as u32);
             self.run_input.set_visible(show);
         }
     }
@@ -544,7 +574,7 @@ impl App {
         }
         match ui.page {
             Page::Performance => {
-                if lay.perf_content_h > lay.perf_main.h() as f64 && lay.vbar.contains(x, y) && x >= lay.vbar.r - (12.0 * self.scale) as i32 {
+                if lay.perf_content_h > lay.perf_main.h() as f64 && lay.vbar.contains(x, y) && x >= lay.vbar.r - (12.0 * self.scale.get()) as i32 {
                     return Hit::VBar;
                 }
                 lay.perf_items.iter().position(|r| r.contains(x, y)).map_or(Hit::None, Hit::PerfItem)
@@ -554,7 +584,7 @@ impl App {
                 if lay.header.contains(x, y) {
                     let cols = columns(ui.page);
                     // сначала границы колонок: попасть в них должно быть проще, чем в заголовок (сортировку)
-                    let tol = (5.0 * self.scale) as i32;
+                    let tol = (5.0 * self.scale.get()) as i32;
                     for i in 1..lay.col_x.len() {
                         if cols[i - 1].w == 0.0 {
                             continue; // гибкая колонка занимает остаток — тянуть её границу нечего
@@ -566,19 +596,19 @@ impl App {
                     return (0..cols.len()).find(|&i| x >= lay.col_x[i] && x < lay.col_x[i + 1]).map_or(Hit::None, Hit::Header);
                 }
                 if lay.rows_area.contains(x, y) {
-                    let content = ui.rows.len() as f64 * (ROW_H * self.scale).round();
-                    if content > lay.rows_area.h() as f64 && x >= lay.rows_area.r - (10.0 * self.scale) as i32 {
+                    let content = ui.rows.len() as f64 * (ROW_H * self.scale.get()).round();
+                    if content > lay.rows_area.h() as f64 && x >= lay.rows_area.r - (10.0 * self.scale.get()) as i32 {
                         return Hit::VBar;
                     }
-                    let i = ((y - lay.rows_area.t) as f64 + ui.scroll) / (ROW_H * self.scale).round();
+                    let i = ((y - lay.rows_area.t) as f64 + ui.scroll) / (ROW_H * self.scale.get()).round();
                     let i = i.floor() as usize;
                     if i < ui.rows.len() {
                         let r = &ui.rows[i];
                         if r.header {
                             return Hit::None; // a section heading is no row to select
                         }
-                        let chev_x = lay.col_x[0] + (12.0 * self.scale) as i32 + r.depth as i32 * (22.0 * self.scale) as i32;
-                        if matches!(ui.page, Page::Processes | Page::Users) && r.expandable && x >= chev_x - (4.0 * self.scale) as i32 && x < chev_x + (22.0 * self.scale) as i32 {
+                        let chev_x = lay.col_x[0] + (12.0 * self.scale.get()) as i32 + r.depth as i32 * (22.0 * self.scale.get()) as i32;
+                        if matches!(ui.page, Page::Processes | Page::Users) && r.expandable && x >= chev_x - (4.0 * self.scale.get()) as i32 && x < chev_x + (22.0 * self.scale.get()) as i32 {
                             return Hit::Chevron(i);
                         }
                         return Hit::Row(i);
@@ -609,7 +639,7 @@ impl App {
         // тянем границу колонки: ширина = начальная + сдвиг мыши
         if let Some((i, x0, w0)) = ui.col_drag {
             if let Some(lay) = ui.lay.clone() {
-                let s = self.scale;
+                let s = self.scale.get();
                 let j = i - 1;
                 // не даём колонке уехать за правый край таблицы
                 let max_w = (((lay.body.r - lay.col_x[j]) as f64) / s - 8.0).clamp(COL_MIN, COL_MAX);
@@ -637,10 +667,10 @@ impl App {
                 let (content, area) = if ui.page == Page::Performance {
                     (lay.perf_content_h, lay.perf_main.h() as f64)
                 } else {
-                    (ui.rows.len() as f64 * (ROW_H * self.scale).round(), lay.rows_area.h() as f64)
+                    (ui.rows.len() as f64 * (ROW_H * self.scale.get()).round(), lay.rows_area.h() as f64)
                 };
                 if content > area && area > 0.0 {
-                    let thumb = ((area / content) * area).max(24.0 * self.scale).min(area);
+                    let thumb = ((area / content) * area).max(24.0 * self.scale.get()).min(area);
                     ui.scroll = (s0 + (y - sy) as f64 * (content - area) / (area - thumb).max(1.0)).clamp(0.0, content - area);
                     redraw = true;
                 }
@@ -727,7 +757,7 @@ impl App {
                 {
                     let mut ui = self.ui.borrow_mut();
                     if let Some(lay) = &ui.lay {
-                        let w0 = (lay.col_x[i] - lay.col_x[i - 1]) as f64 / self.scale;
+                        let w0 = (lay.col_x[i] - lay.col_x[i - 1]) as f64 / self.scale.get();
                         ui.col_drag = Some((i, x, w0));
                     }
                 }
@@ -832,7 +862,7 @@ impl App {
 
     pub fn on_wheel(&self, delta: i16) {
         let mut ui = self.ui.borrow_mut();
-        ui.scroll -= delta as f64 / 120.0 * 3.0 * (ROW_H * self.scale).round();
+        ui.scroll -= delta as f64 / 120.0 * 3.0 * (ROW_H * self.scale.get()).round();
         ui.tip = None;
         drop(ui);
         self.invalidate();
@@ -926,7 +956,7 @@ impl App {
             }
         }
         if page == Page::Performance {
-            let step = (ROW_H * 2.0 * self.scale).round();
+            let step = (ROW_H * 2.0 * self.scale.get()).round();
             let mut ui = self.ui.borrow_mut();
             let (area, max_scroll) = ui.lay.as_ref().map_or((0.0, 0.0), |l| (l.perf_main.h() as f64, (l.perf_content_h - l.perf_main.h() as f64).max(0.0)));
             let page_step = (area * 0.85).max(step);
@@ -953,7 +983,7 @@ impl App {
             let ui = self.ui.borrow();
             ui.sel.as_ref().and_then(|k| ui.rows.iter().position(|r| &r.key == k))
         };
-        let step = ((self.ui.borrow().lay.as_ref().map_or(10, |l| l.rows_area.h()) as f64 / (ROW_H * self.scale).round()) as usize).max(1);
+        let step = ((self.ui.borrow().lay.as_ref().map_or(10, |l| l.rows_area.h()) as f64 / (ROW_H * self.scale.get()).round()) as usize).max(1);
         let target = match vk as i32 {
             VK_DOWN => Some(cur.map_or(0, |c| (c + 1).min(n - 1))),
             VK_UP => Some(cur.map_or(0, |c| c.saturating_sub(1))),
@@ -980,7 +1010,7 @@ impl App {
             ui.sel = Some(ui.rows[t].key.clone());
             // держим выбранную строку в видимой области
             if let Some(lay) = ui.lay.clone() {
-                let rh = (ROW_H * self.scale).round();
+                let rh = (ROW_H * self.scale.get()).round();
                 let (top, bot) = (t as f64 * rh, (t as f64 + 1.0) * rh);
                 if top < ui.scroll {
                     ui.scroll = top;
@@ -1161,8 +1191,8 @@ impl App {
         let Some((id, r)) = id else { return };
         match id {
             SettingId::Theme => {
-                let ctl_l = r.r - (200.0 * self.scale) as i32;
-                let seg = ((x - ctl_l) / (((200.0 * self.scale) as i32 - (16.0 * self.scale) as i32) / 3).max(1)).clamp(0, 2);
+                let ctl_l = r.r - (200.0 * self.scale.get()) as i32;
+                let seg = ((x - ctl_l) / (((200.0 * self.scale.get()) as i32 - (16.0 * self.scale.get()) as i32) / 3).max(1)).clamp(0, 2);
                 self.do_act(Act::SetTheme(seg as u8));
             }
             SettingId::Tray => self.do_act(Act::ToggleTray),

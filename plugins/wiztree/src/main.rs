@@ -12,7 +12,7 @@ use windows_sys::Win32::{
     Graphics::Gdi::*,
     Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives},
     System::LibraryLoader::GetModuleHandleW,
-    UI::{HiDpi::GetDpiForSystem, Input::KeyboardAndMouse::*, Shell::{IsUserAnAdmin, ShellExecuteW}, WindowsAndMessaging::*},
+    UI::{Input::KeyboardAndMouse::*, Shell::{IsUserAnAdmin, ShellExecuteW}, WindowsAndMessaging::*},
 };
 
 const WM_DONE: u32 = WM_APP + 1; // lparam = Box<Result<Tree, String>>, wparam = the scan it answers
@@ -313,6 +313,17 @@ fn up(hwnd: HWND) {
     unsafe { InvalidateRect(hwnd, null(), 0) };
 }
 
+/// Text and spacing at the scaling of the monitor the window is on.
+fn set_dpi(dpi: i32) {
+    if dpi <= 0 { return; }
+    let f = unsafe { CreateFontW(-(15 * dpi / 96), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(yrust_common::style::sans_face()).as_ptr()) } as isize;
+    let old = APP.with_borrow_mut(|a| {
+        a.dpi = dpi;
+        std::mem::replace(&mut a.font, f)
+    });
+    if old != 0 { unsafe { DeleteObject(old as _) }; }
+}
+
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if msg == yrust_common::style::msg() {
@@ -324,13 +335,18 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         match msg {
             WM_CREATE => {
-                let dpi = GetDpiForSystem() as i32;
-                let f = CreateFontW(-(15 * dpi / 96), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(yrust_common::style::sans_face()).as_ptr());
-                APP.with_borrow_mut(|a| (a.dpi, a.font) = (dpi, f as isize));
+                set_dpi(yrust_common::place::window_dpi(hwnd));
                 0
             }
             WM_PAINT => {
                 paint(hwnd);
+                0
+            }
+            WM_DPICHANGED => {
+                set_dpi((wp & 0xffff) as i32);
+                let r = &*(lp as *const RECT); // the place and size Windows suggests on the new monitor
+                SetWindowPos(hwnd, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                InvalidateRect(hwnd, null(), 0);
                 0
             }
             WM_ERASEBKGND => 1,
@@ -497,7 +513,7 @@ fn main() {
             ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&exe).as_ptr(), wide(&format!("{mode} --elevated")).as_ptr(), null(), SW_SHOWNORMAL);
             return;
         }
-        SetProcessDPIAware();
+        yrust_common::place::per_monitor();
         let (inst, class) = (GetModuleHandleW(null()), wide("YRustDisk"));
         let wc = WNDCLASSW { style: 0, lpfnWndProc: Some(proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: LoadIconW(inst, 1 as _), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
         RegisterClassW(&wc);

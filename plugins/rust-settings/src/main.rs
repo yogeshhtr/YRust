@@ -64,7 +64,7 @@ use windows_sys::Win32::{
         Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE},
         SystemInformation::*,
     },
-    UI::{HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, GetDpiForSystem, MDT_EFFECTIVE_DPI, SetProcessDpiAwarenessContext}, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+    UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
 const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
@@ -702,16 +702,6 @@ fn start_page(arg: Option<&str>) -> Option<usize> {
     (!a.is_empty() && !a.eq_ignore_ascii_case("ms-settings:")).then(|| page_for(a))
 }
 
-/// The scaling (DPI) of the monitor under the pointer: the window opens there (`place::centered`).
-unsafe fn pointer_dpi() -> i32 {
-    unsafe {
-        let mut p = POINT { x: 0, y: 0 };
-        GetCursorPos(&mut p);
-        let (mut x, mut y) = (0u32, 0u32);
-        if GetDpiForMonitor(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &mut x, &mut y) >= 0 && x != 0 { x as i32 } else { GetDpiForSystem() as i32 }
-    }
-}
-
 /// The window moved to a monitor with other scaling, or the scaling changed: new fonts, and the size Windows suggests.
 unsafe fn on_dpi_changed(hwnd: HWND, dpi: i32, r: &RECT) {
     unsafe {
@@ -780,8 +770,8 @@ fn main() {
         input.GdiplusVersion = 1;
         windows_sys::Win32::Graphics::GdiPlus::GdiplusStartup(&mut token, &input, null_mut()); // for the smooth rounded shapes
         // sharp on every monitor: drawn at the scaling of the one it is on, not stretched by Windows
-        if SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) == 0 { SetProcessDPIAware(); }
-        let dpi = pointer_dpi();
+        yrust_common::place::per_monitor();
+        let dpi = yrust_common::place::pointer_dpi();
         let apply_ver = arg1.and_then(yrust_common::install::parse_apply_uri);
         let (pg, lay) = (pages(), display::layout()); // read before the borrow: COM calls inside can run the window procedure
         APP.with_borrow_mut(|a| (a.pages, a.page, a.dpi, a.layout) = (pg, start.unwrap_or(0), dpi, lay));

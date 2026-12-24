@@ -323,6 +323,7 @@ fn toast(title: &str, body: &str, open: Option<String>) {
         unsafe { GetWindowRect(other, &mut r) };
         highest = Some(highest.map_or(r.top, |t| t.min(r.top)));
     }
+    set_dpi(yrust_common::place::system_dpi()); // the card shows on the main monitor, wherever the pointer is
     let geo = geometry(body, open.is_some());
     let h = window("wintools-toast", title, WIDTH, 100, toast_proc, WS_POPUP, WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED);
     let p = pal();

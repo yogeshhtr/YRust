@@ -4,6 +4,7 @@ use crate::theme::{self, ui_font};
 use std::{
     cell::Cell,
     ptr::{null, null_mut},
+    sync::atomic::{AtomicI32, AtomicIsize, Ordering::Relaxed},
 };
 pub use windows_sys::Win32::{
     Foundation::*,
@@ -12,7 +13,7 @@ pub use windows_sys::Win32::{
 use windows_sys::Win32::{
     Graphics::Gdi::*,
     System::LibraryLoader::GetModuleHandleW,
-    UI::{Controls::Dialogs::*, HiDpi::GetDpiForSystem},
+    UI::Controls::Dialogs::*,
 };
 
 /// Resource id of this tool's icon (app.rc), set once by main.
@@ -28,7 +29,50 @@ pub fn from_w(b: &[u16]) -> String {
 
 /// Logical (96 dpi) pixels to physical.
 pub fn px(v: i32) -> i32 {
-    v * unsafe { GetDpiForSystem() } as i32 / 96
+    v * dpi() / 96
+}
+
+/// The DPI the tool draws at (0: not asked yet) and its main window, the one that follows a change of monitor.
+static DPI: AtomicI32 = AtomicI32::new(0);
+static MAIN_WND: AtomicIsize = AtomicIsize::new(0);
+
+fn dpi() -> i32 {
+    if DPI.load(Relaxed) == 0 {
+        DPI.store(yrust_common::place::pointer_dpi(), Relaxed); // `window` opens on that monitor
+    }
+    DPI.load(Relaxed)
+}
+
+/// Draw at this DPI from now on.
+pub fn set_dpi(v: i32) {
+    DPI.store(v, Relaxed);
+}
+
+/// Posted to the main window after it moved to another scaling: RichEdit takes its font once Windows is done with it.
+/// wparam = the old DPI, lparam = the new one.
+pub const RESCALED: u32 = WM_APP + 90;
+
+/// WM_DPICHANGED: fonts, columns, menu and size for the new monitor. A dialog keeps its size: it belongs to the main
+/// window, whose scaling the tool draws at.
+pub fn dpi_changed(h: HWND, new: i32, r: &RECT) {
+    let old = dpi();
+    if h as isize != MAIN_WND.load(Relaxed) || new <= 0 || new == old {
+        return;
+    }
+    set_dpi(new);
+    theme::rescale(h, old, new);
+    unsafe {
+        let bar = GetMenu(h);
+        if !bar.is_null() {
+            // set again: Windows measures its items only then
+            SetMenu(h, null_mut());
+            SetMenu(h, bar);
+        }
+        SetWindowPos(h, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        send(h, WM_SIZE, 0, 0); // also when the size stayed the same
+        InvalidateRect(h, null(), 1);
+        PostMessageW(h, RESCALED, old as usize, new as isize);
+    }
 }
 
 pub fn send(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
@@ -150,6 +194,7 @@ pub fn apply_icon(h: HWND) {
 
 /// Shows the window and pumps messages. `keys`: (Ctrl held, virtual key, command id) sent to the window as WM_COMMAND.
 pub fn run(main: HWND, keys: &[(bool, u16, usize)]) {
+    MAIN_WND.store(main as isize, Relaxed);
     set_identity(main);
     theme::attach(main);
     crate::anim::open(main);

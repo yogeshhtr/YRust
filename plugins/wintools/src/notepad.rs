@@ -204,6 +204,24 @@ fn apply_font(e: HWND) {
     send(e, EM_SETMODIFY, dirty as usize, 0);
 }
 
+fn margins(e: HWND) {
+    send(e, 0xD3 /* EM_SETMARGINS */, 3, (px(14) | px(14) << 16) as isize);
+}
+
+/// The window moved to a monitor with another scaling: the picked font keeps its size to the eye.
+fn rescaled(old: i32, new: i32) {
+    FACE.with_borrow_mut(|f| {
+        if let Some(lf) = f {
+            lf.lfHeight = lf.lfHeight * new / old.max(1);
+        }
+    });
+    for d in DOCS.with_borrow(Clone::clone) {
+        apply_font(d.edit as HWND);
+        margins(d.edit as HWND);
+    }
+    layout();
+}
+
 // tabs on top, then the menu row, the text, the status line
 const STRIP: i32 = 42;
 const ROW: i32 = 34;
@@ -319,7 +337,7 @@ fn new_tab() {
     send(e, EM_EXLIMITTEXT, 0, 0x7FFF_FFFE);
     send(e, EM_SETUNDOLIMIT, 1000, 0);
     send(e, EM_SETEVENTMASK, 0, (ENM_CHANGE | ENM_SELCHANGE) as isize);
-    send(e, 0xD3 /* EM_SETMARGINS */, 3, (px(14) | px(14) << 16) as isize);
+    margins(e);
     apply_font(e); // sets the colour too, after the font
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(200);
     let tab = ctl(h, "BUTTON", "", BS_PUSHBUTTON as u32, 0, NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
@@ -971,6 +989,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             unsafe { DragAcceptFiles(h, 1) };
         }
         WM_SIZE => layout(),
+        RESCALED => rescaled(wp as i32, lp as i32),
         WM_PAINT => paint(h),
         WM_NOTIFY if unsafe { (*(lp as *const NMHDR)).code } == RE_SELCHANGE => status_redraw(),
         WM_SETFOCUS if DOCS.with_borrow(|d| !d.is_empty()) => {

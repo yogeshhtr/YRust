@@ -260,13 +260,17 @@ fn main() {
         icon_big,
         data: RefCell::new(Data::new(cfg.clone())),
         ui: RefCell::new(ui),
-        fonts: Fonts::new(scale),
-        scale,
+        fonts: RefCell::new(Fonts::new(scale)),
+        scale: Cell::new(scale),
+        input_font: Cell::new(0),
         edit_brush: Cell::new(0),
         search_rect: Cell::new(R::new(0, 0, 0, 0)),
         run_rect: Cell::new(R::new(0, 0, 0, 0)),
         last_tick: Cell::new(Instant::now()),
     });
+    if let Some(h) = app.win.handle.hwnd() {
+        app.set_dpi(yrust_common::place::window_dpi(h as _)); // opened on a monitor with its own scaling
+    }
     app.apply_theme();
     {
         let mut d = app.data.borrow_mut();
@@ -301,7 +305,13 @@ fn main() {
             WM_ERASEBKGND => Some(1),
             WM_GETMINMAXINFO => unsafe {
                 let mmi = &mut *(l as *mut MINMAXINFO);
-                mmi.ptMinTrackSize = winapi::shared::windef::POINT { x: (860.0 * a.scale) as i32, y: (560.0 * a.scale) as i32 };
+                mmi.ptMinTrackSize = winapi::shared::windef::POINT { x: (860.0 * a.scale.get()) as i32, y: (560.0 * a.scale.get()) as i32 };
+                Some(0)
+            },
+            WM_DPICHANGED => unsafe {
+                a.set_dpi((w & 0xFFFF) as i32);
+                let r = &*(l as *const winapi::shared::windef::RECT); // the place and size Windows suggests there
+                SetWindowPos(hwnd, std::ptr::null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
                 Some(0)
             },
             WM_DISPLAYCHANGE => {

@@ -156,6 +156,70 @@ unsafe extern "system" fn swap_font(h: HWND, lp: LPARAM) -> i32 {
     1
 }
 
+struct Scale {
+    ui_old: isize,
+    ui_new: isize,
+    old: i32,
+    new: i32,
+}
+
+/// The window moved to a monitor with another scaling: every control gets its font and measures at the new one.
+/// RichEdit is left to its tool (gui::RESCALED).
+pub fn rescale(main: HWND, old: i32, new: i32) {
+    let ui_old = FONT.replace(0);
+    let s = Scale { ui_old, ui_new: ui_font() as isize, old, new };
+    unsafe {
+        EnumChildWindows(main, Some(scale_child), &s as *const Scale as isize);
+        if ui_old != 0 {
+            DeleteObject(ui_old as HFONT);
+        }
+    }
+}
+
+unsafe extern "system" fn scale_child(h: HWND, lp: LPARAM) -> i32 {
+    let s = unsafe { &*(lp as *const Scale) };
+    let to = |v: isize| (v as i64 * s.new as i64 / s.old.max(1) as i64) as isize;
+    let mut name = [0u16; 64];
+    unsafe { GetClassNameW(h, name.as_mut_ptr(), 64) };
+    let class = from_w(&name).to_ascii_lowercase();
+    if class == "richedit50w" {
+        return 1;
+    }
+    let font = send(h, WM_GETFONT, 0, 0);
+    if font != 0 && font == s.ui_old {
+        send(h, WM_SETFONT, s.ui_new as usize, 1);
+    } else if font != 0 && font != s.ui_new && class == "edit" {
+        // a field with a font of its own (the calculator's display)
+        unsafe {
+            let mut lf: LOGFONTW = std::mem::zeroed();
+            if GetObjectW(font as _, size_of::<LOGFONTW>() as i32, (&mut lf as *mut LOGFONTW).cast()) != 0 {
+                lf.lfHeight = to(lf.lfHeight as isize) as i32;
+                send(h, WM_SETFONT, CreateFontIndirectW(&lf) as usize, 1);
+                DeleteObject(font as HFONT);
+            }
+        }
+    }
+    match class.as_str() {
+        "syslistview32" => {
+            let header = send(h, LVM_GETHEADER, 0, 0) as HWND;
+            for i in 0..send(header, HDM_GETITEMCOUNT, 0, 0).max(0) as usize {
+                send(h, LVM_SETCOLUMNWIDTH, i, to(send(h, LVM_GETCOLUMNWIDTH, i, 0)));
+            }
+        }
+        "listbox" => {
+            send(h, LB_SETHORIZONTALEXTENT, to(send(h, LB_GETHORIZONTALEXTENT, 0, 0)) as usize, 0);
+            // rows of a list the tool draws itself are measured only when they are added
+            if unsafe { GetWindowLongW(h, GWL_STYLE) } & LBS_OWNERDRAWVARIABLE != 0 {
+                for i in 0..send(h, LB_GETCOUNT, 0, 0).max(0) as usize {
+                    send(h, LB_SETITEMHEIGHT, i, to(send(h, LB_GETITEMHEIGHT, i, 0)));
+                }
+            }
+        }
+        _ => {}
+    }
+    1
+}
+
 /// (Re)colours the window, its title bar, menu and controls.
 fn apply(main: HWND) {
     let p = pal();
@@ -337,6 +401,10 @@ unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
     }
     unsafe {
         match msg {
+            WM_DPICHANGED => {
+                dpi_changed(h, (wp & 0xffff) as i32, &*(lp as *const RECT));
+                return 0;
+            }
             WM_ERASEBKGND => {
                 let mut r: RECT = std::mem::zeroed();
                 GetClientRect(h, &mut r);

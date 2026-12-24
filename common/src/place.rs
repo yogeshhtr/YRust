@@ -10,7 +10,8 @@ use std::mem::size_of;
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
     Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL},
-    UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect, IsWindowVisible, IsZoomed, SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER},
+    UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, GetDpiForSystem, GetDpiForWindow, MDT_EFFECTIVE_DPI, SetProcessDpiAwarenessContext},
+    UI::WindowsAndMessaging::{GetCursorPos, SetProcessDPIAware, GetWindowRect, IsWindowVisible, IsZoomed, SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER},
 };
 
 /// A rectangle for `CreateWindowExW`: the size after fitting, and the place that centres it.
@@ -27,6 +28,43 @@ impl Place {
     pub fn rect(self) -> (i32, i32, i32, i32) {
         (self.x, self.y, self.w, self.h)
     }
+}
+
+/// The program draws at the scaling of the monitor its window is on, instead of Windows stretching it on the others.
+/// Call before the first window; the window then follows WM_DPICHANGED. No effect where the manifest says the same.
+pub fn per_monitor() {
+    unsafe {
+        if SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) == 0 {
+            SetProcessDPIAware();
+        }
+    }
+}
+
+/// The DPI of the monitor `centered` puts a new window on: the one under the pointer.
+pub fn pointer_dpi() -> i32 {
+    unsafe {
+        let mut p = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut p);
+        let (mut x, mut y) = (0u32, 0u32);
+        if GetDpiForMonitor(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &mut x, &mut y) >= 0 && x != 0 {
+            x as i32
+        } else {
+            system_dpi()
+        }
+    }
+}
+
+/// The DPI `hwnd` is drawn at.
+pub fn window_dpi(hwnd: HWND) -> i32 {
+    match unsafe { GetDpiForWindow(hwnd) } {
+        0 => system_dpi(),
+        d => d as i32,
+    }
+}
+
+/// The main monitor's DPI.
+pub fn system_dpi() -> i32 {
+    unsafe { GetDpiForSystem() as i32 }
 }
 
 /// The work area of the monitor under the pointer: a window is usually asked for from where the user clicked, and before
