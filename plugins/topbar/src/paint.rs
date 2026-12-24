@@ -103,7 +103,7 @@ pub(super) unsafe fn battery_level(dc: HDC, b: RECT, pct: i32, ac: bool, col: u3
     }
     fill(dc, RECT { left, top, right: left + (w * pct / 100).max(sc(1)), bottom }, col, sc(2));
     if ac {
-        bolt(dc, RECT { top: b.top - sc(4), bottom: b.bottom + sc(4), ..b });
+        bolt(dc, RECT { top: b.top - sc(2), bottom: b.bottom + sc(2), ..b });
     }
 }
 
@@ -111,7 +111,7 @@ pub(super) unsafe fn battery_level(dc: HDC, b: RECT, pct: i32, ac: bool, col: u3
 pub(super) unsafe fn bolt(dc: HDC, r: RECT) {
     use windows_sys::Win32::Graphics::Gdi as g;
     let (h, cx) = (r.bottom - r.top, (r.left + r.right) / 2);
-    let w = h * 2 / 3;
+    let w = h / 2;
     // corners in tenths of the bolt's box
     let pts = [(6, 0), (0, 6), (4, 6), (3, 10), (10, 4), (6, 4), (8, 0)].map(|(x, y)| POINT { x: cx - w / 2 + w * x / 10, y: r.top + h * y / 10 });
     let (pen, brush) = (g::CreatePen(g::PS_SOLID, sc(1).max(1), pal().bg), g::CreateSolidBrush(pal().text));
@@ -416,10 +416,15 @@ unsafe fn replace_dc_bitmap(dc: HDC, old: HBITMAP, next: HBITMAP) -> HBITMAP {
 
 /// The bar's background for this size, side and style, redrawn only when one of them changes.
 pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
+    BG.with(|slot| bg_layer_in(slot, wdc, cr))
+}
+
+/// `bg_layer` kept in a slot of the caller's: the bars of the other monitors have their own sizes and scales.
+pub(super) unsafe fn bg_layer_in(slot: &Cell<(HDC, HBITMAP, u64)>, wdc: HDC, cr: RECT) -> HDC {
     let h = cr.bottom;
     let p = pal();
     let key = key_of((cr.right, h, vert(), at_top(), i18n::style::side() == i18n::style::Side::Left, style().light(), format!("{:?}", style()), [p.bg, p.text, p.line, p.accent], SCALE.get().to_bits()));
-    let (mut dc, mut bmp, k) = BG.get();
+    let (mut dc, mut bmp, k) = slot.get();
     if k == key && !dc.is_null() {
         return dc;
     }
@@ -429,7 +434,7 @@ pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
     let next = CreateCompatibleBitmap(wdc, cr.right, h);
     if !next.is_null() {
         bmp = replace_dc_bitmap(dc, bmp, next);
-        BG.set((dc, bmp, key));
+        slot.set((dc, bmp, key));
     }
     if style().glass() {
         // clear glass: DWM shows its blur where the bar is black, and draws the rim

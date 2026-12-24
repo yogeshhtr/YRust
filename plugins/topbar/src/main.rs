@@ -215,7 +215,7 @@ const BELL: i32 = -30; // the macOS style's notification bell, left of the clock
 // percentage. layout() adds these up and paint() draws them at the same offsets, so the group is as wide as it draws.
 const SYS_LANG: i32 = 42; // the language label's slot
 const SYS_WIFI: i32 = 32; // the wifi icon's slot
-const SYS_VOL: i32 = 22; // the volume glyph
+const SYS_VOL: i32 = 26; // the volume glyph, with air before the battery
 const SYS_BAT_W: i32 = 22; // the battery itself
 const SYS_BAT_PCT: i32 = 40; // the percentage next to it
 const SYS_BAT: i32 = SYS_BAT_W + 8 + SYS_BAT_PCT; // 70: the battery and the percentage
@@ -2422,10 +2422,25 @@ mod fullscreen_hold_tests {
 
     #[test]
     fn work_on_another_monitor_keeps_the_fullscreen_one() {
-        assert!(keeps_fullscreen(false, false, false)); // a window clicked on the other screen
-        assert!(keeps_fullscreen(false, true, true)); // the desktop spans every screen
-        assert!(keeps_fullscreen(true, false, true));
-        assert!(!keeps_fullscreen(false, false, true)); // another window brought up over it
+        assert!(keeps_fullscreen(false, false, false, false)); // a window clicked on the other screen
+        assert!(keeps_fullscreen(false, true, true, false)); // the desktop spans every screen
+        assert!(!keeps_fullscreen(false, false, true, false)); // another window brought up over it
+    }
+
+    #[test]
+    fn alt_esc_to_desktop_releases_a_covered_game() {
+        assert!(!keeps_fullscreen(false, true, true, true));
+    }
+
+    #[test]
+    fn alt_esc_to_another_monitor_releases_a_covered_game() {
+        assert!(!keeps_fullscreen(false, false, false, true));
+    }
+
+    #[test]
+    fn foreground_game_keeps_fullscreen_even_when_covered() {
+        assert!(keeps_fullscreen(true, false, true, false));
+        assert!(keeps_fullscreen(true, false, true, true));
     }
 }
 

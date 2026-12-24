@@ -64,7 +64,7 @@ pub(super) fn rename_many(h: HWND, paths: &[PathBuf]) {
     }
     let (mut done, mut failed) = (vec![], vec![]);
     for (a, b) in plan.take() {
-        match undo::move_no_replace(&a, &b) {
+        match recycle::move_no_replace(&a, &b) {
             Ok(()) => done.push((a, b)),
             Err(e) => failed.push(format!("{}: {e}", a.display())),
         }

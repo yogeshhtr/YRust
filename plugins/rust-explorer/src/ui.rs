@@ -900,7 +900,11 @@ unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
         CDDS_POSTPAINT => {
             let (list, dc) = (cd.nmcd.hdr.hwndFrom, cd.nmcd.hdc);
             let hot = HDRHOT.get();
+            let mut cr: RECT = std::mem::zeroed();
+            GetClientRect(list, &mut cr);
             for (b, band, folded) in icon_heading_bands(list) {
+                // Windows' own arrow for the group sits in the margin right of our heading
+                fill(dc, rc(band.right, band.top, cr.right, band.bottom), listbg(), 0);
                 draw_group_heading(dc, band, bucket_name(b), folded, hot == b as isize);
             }
             CDRF_DODEFAULT as isize

@@ -798,6 +798,7 @@ unsafe fn paint(h: HWND) {
             TextKind::Caption => {
                 if let Some(line) = b.lines.first() {
                     let text: String = b.chars.iter().collect();
+                    SelectObject(dc, layout.fonts[TextKind::Caption as usize]); // else the font of the block above: the first caption was cut
                     ui::text(dc, &text, RECT { left: b.x, top: line.y, right: layout.right, bottom: line.y + line_h(TextKind::Caption) }, pal().dim, DT_LEFT);
                 }
             }

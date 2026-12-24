@@ -17,6 +17,7 @@ thread_local! {
     // icon caches of the other scales (scale in percent): the shared ones hold icons rendered at the main bar's pixel size,
     // and a 24 px icon stretched over 42 px is jagged, so each scale gets icons rendered at its own size
     static ICONS: RefCell<HashMap<i32, HashMap<String, HICON>>> = RefCell::new(HashMap::new());
+    static BACK: Cell<(HDC, HBITMAP, u64)> = const { Cell::new((null_mut(), null_mut(), 0)) }; // the drawn background and its key
     static HOT: Cell<(HWND, i32)> = const { Cell::new((null_mut(), NONE)) };
     static HIDDEN: RefCell<(u64, String)> = const { RefCell::new((0, String::new())) }; // (read at, the displays without a bar)
     static APPLIED: RefCell<Option<String>> = const { RefCell::new(None) }; // the list the bars and taskbars follow now
@@ -675,14 +676,18 @@ unsafe fn paint(hwnd: HWND) {
     let [f_txt, f_small, _, f_bold] = bar_fonts();
     let of = SelectObject(dc, f_txt);
     let p = pal();
-    if crate::win7() {
-        crate::paint::aero_layer(dc, cr); // the same aero pane as the main bar's, hairline included
+    if !vert() {
+        // the main bar's own background: the style's gradient and pattern, not a plain fill
+        BitBlt(dc, 0, 0, cr.right, cr.bottom, BACK.with(|slot| crate::paint::bg_layer_in(slot, wdc, cr)), 0, 0, SRCCOPY);
+    } else if crate::win7() {
+        crate::paint::aero_layer(dc, cr);
     } else {
         fill(dc, cr, p.bg, 0);
         let edge = if at_top() { cr.bottom - 1 } else { 0 };
         fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, p.line, 0);
     }
     let bg = background(bits, cr.right, cr.bottom);
+    let _pm = yrust_common::dwrite::premultiplied_scope(alpha < 255); // text blends with the desktop behind, as on the main bar
 
     let (top, bot) = (bar_btn_inset(), cr.bottom - bar_btn_inset());
     let mid = (top + bot) / 2;
