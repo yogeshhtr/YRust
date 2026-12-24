@@ -135,7 +135,7 @@ pub fn poll() {
         let new = LIST.lock().unwrap().as_ref().map(|v| fresh(&mut SEEN.lock().unwrap(), v));
         if let Some(new) = new {
             let mut quns = 0;
-            let free = unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) } < 0 || quns == 5; // QUNS_ACCEPTS_NOTIFICATIONS
+            let free = unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) } < 0 || matches!(quns, 0 | 5); // unknown, or QUNS_ACCEPTS_NOTIFICATIONS
             if !new.is_empty() && free {
                 FRESH.lock().unwrap().extend(new.into_iter().take(ROWS));
                 unsafe { windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(super::BAR.load(Relaxed) as _, super::TOAST, 0, 0) };

@@ -577,6 +577,7 @@ thread_local! {
 
 // ITaskbarList3::SetOverlayIcon on the Windows task band. Keep a copy; callers own the original.
 const SET_OVERLAY: u32 = WM_USER + 79;
+const SET_OVERLAY_TEXT: u32 = WM_USER + 85; // its description follows; blocked, SetOverlayIcon failed for every app without admin rights
 // Explorer sends this to the first Shell_TrayWnd (ours) on each touchpad four-finger desktop switch. Answered or not, it must
 // arrive: while UIPI dropped it at the elevated bar, the swipe switched nothing (Ctrl+Win+arrows, which skip it, still did).
 const DESKTOP_SWIPE: u32 = WM_USER + 449;

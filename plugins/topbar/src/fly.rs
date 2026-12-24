@@ -134,6 +134,16 @@ static BT_NOTE: Mutex<Option<String>> = Mutex::new(None);
 static READ_TARGET: AtomicIsize = AtomicIsize::new(0);
 const ROWS: usize = 10;
 const WM_APP_ICON: u32 = WM_APP + 20;
+const MENU_TIMER: usize = 0x4D45; // see menu_settles
+/// Windows hands the focus on when a window goes away, and that can arrive just after a menu took it: for this long (ms) a
+/// menu that loses the focus without a click takes it back instead of closing unseen.
+const MENU_SETTLE: u64 = 400;
+
+unsafe fn menu_settles() -> bool {
+    let pressed = [VK_LBUTTON, VK_MBUTTON].iter().any(|&b| GetAsyncKeyState(b as i32) < 0);
+    !pressed && now_ms().saturating_sub(T0.get()) < MENU_SETTLE
+}
+
 const ICON_TIMER: usize = 7; // icons that finished loading are shown together, not with a repaint each
 const RECLAIM_TIMER: usize = 8; // reclaims focus from stock Start when it briefly steals activation
 const WM_APP_APPS: u32 = WM_APP + 21;
@@ -1977,9 +1987,21 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             {
                 RECLAIM_TRIES.set(8);
                 SetTimer(hw, RECLAIM_TIMER, 15, None);
+            } else if k == Kind::Menu && menu_settles() {
+                SetTimer(hw, MENU_TIMER, 30, None);
             } else {
                 DEACT.set((Some(k), now_ms()));
                 close();
+            }
+        }
+        WM_TIMER if wp == MENU_TIMER => {
+            if FH.get() != hw || GetForegroundWindow() == hw {
+                KillTimer(hw, MENU_TIMER);
+            } else if menu_settles() {
+                force_fg(hw);
+            } else {
+                KillTimer(hw, MENU_TIMER);
+                close(); // the other window keeps the focus: nothing would close the menu later
             }
         }
         WM_TIMER if wp == 6 => {

@@ -28,7 +28,9 @@ fn quiet_for(m: &fs::Metadata, days: u64) -> bool {
 
 /// A dir is idle when it and its direct children (release/, debug/, .package-lock.json...) are quiet for `days`.
 fn idle(p: &Path, days: u64) -> bool {
-    p.metadata().is_ok_and(|m| quiet_for(&m, days)) && fs::read_dir(p).into_iter().flatten().flatten().all(|e| e.metadata().is_ok_and(|m| quiet_for(&m, days)))
+    // a folder that cannot be read counts as busy: an error must not make it deletable
+    p.metadata().is_ok_and(|m| quiet_for(&m, days))
+        && fs::read_dir(p).is_ok_and(|mut d| d.all(|e| e.is_ok_and(|e| e.metadata().is_ok_and(|m| quiet_for(&m, days)))))
 }
 
 fn subdirs(base: &Path, pred: impl Fn(&str) -> bool) -> Vec<PathBuf> {
@@ -88,6 +90,7 @@ fn projects(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char) -> V
     let marks: HashSet<(u32, String)> = recs.values().filter(|r| !r.dir && parents.contains(&r.parent) && (r.name.eq_ignore_ascii_case("Cargo.toml") || r.name.eq_ignore_ascii_case("package.json"))).map(|r| (r.parent, r.name.to_ascii_lowercase())).collect();
     let ok = |r: &Rec| marks.contains(&(r.parent, if r.name.eq_ignore_ascii_case("target") { "cargo.toml" } else { "package.json" }.into()));
     let cands: HashSet<u32> = recs.iter().filter(|(_, r)| is_cand(r) && ok(r)).map(|(&i, _)| i).collect();
+    let me = env::var("USERPROFILE").map(|h| h.to_lowercase() + "\\").unwrap_or_default();
     let mut out = vec![];
     for &id in &cands {
         let (mut p, mut nested) = (recs[&id].parent, false);
@@ -98,6 +101,7 @@ fn projects(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char) -> V
         // installed apps ship their own node_modules (VS Code, Discord, Node, Unity...): deleting those breaks them
         let low = path.to_lowercase();
         if low.contains("\\appdata\\") || low[3..].starts_with("program files") || low[3..].starts_with("windows") { continue; }
+        if low[3..].starts_with("users\\") && !in_profile(&low, &me) { continue; } // somebody else's project
         let p = PathBuf::from(path);
         if !idle(&p, 30) { continue; } // still being built or installed into: somebody is working here
         out.push((p, tot.get(&id).copied().unwrap_or(0)));
@@ -255,10 +259,10 @@ pub fn restore(drive: char) {
 
 pub fn clean(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char, apply: bool, ask: bool, all: bool, safe_only: bool) {
     let mut items = rules();
-    // Portable programs ship node_modules next to package.json too and cannot be told from a project: never picked by default.
+    // Portable programs ship node_modules or target next to package.json or Cargo.toml too and cannot be told from a project: never picked by default.
     let (node, target): (Vec<_>, Vec<_>) = projects(recs, tot, drive).into_iter().partition(|(p, _)| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("node_modules")));
     for (risk, list, label, note) in [
-        (Risk::Rebuild, target, t!("Папки сборки Rust (target)", "Rust build folders (target)", tw: "Rust 建置資料夾 (target)", uk: "Теки збірки Rust (target)"), t!("Пересоберутся при следующей сборке.", "They are rebuilt on the next build.", tw: "下次建置時會自動重新產生。", uk: "Перезберуться під час наступної збірки.")),
+        (Risk::Ask, target, t!("Папки сборки Rust (target)", "Rust build folders (target)", tw: "Rust 建置資料夾 (target)", uk: "Теки збірки Rust (target)"), t!("Пересоберутся при следующей сборке.", "They are rebuilt on the next build.", tw: "下次建置時會自動重新產生。", uk: "Перезберуться під час наступної збірки.")),
         (Risk::Ask, node, t!("Папки node_modules", "node_modules folders", tw: "node_modules 資料夾", uk: "Теки node_modules"), t!("Проекты восстановят их через npm install, а переносные программы с такими папками перестанут работать.", "Projects get them back with npm install, portable programs that carry such folders stop working.", tw: "專案可透過 npm install 還原，但內含此資料夾的可攜式程式將會無法運作。", uk: "Проєкти відновлять їх через npm install, а портативні програми з такими теками перестануть працювати.")),
     ] {
         items.push(Item { risk, how: How::Remove, label: label.into(), note, min_age: Duration::ZERO, bytes: list.iter().map(|x| x.1).sum(), paths: list.into_iter().map(|x| x.0).collect() });

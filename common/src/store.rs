@@ -369,11 +369,20 @@ pub fn url_encode(s: &str) -> String {
 /// True when `project` is safe to use as a folder name under `%LOCALAPPDATA%\YRust\store`:
 /// ASCII letters, digits, space, `.`, `_` and `-` only, not empty, not `.` or `..`.
 pub fn safe_project_name(project: &str) -> bool {
-    let n = project.trim();
-    !n.is_empty()
-        && n != "."
-        && n != ".."
+    let n = project;
+    safe_file_name(n) // "..." or "app." too: Windows reads those as the store folder itself or as "app"
+        && n.len() <= 64
+        && !n.starts_with(['.', ' '])
         && n.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-'))
+}
+
+/// A name Windows takes literally: it drops trailing dots and spaces, reads `:` as a drive or a stream, and `CON`,
+/// `com1.txt` and the like are devices.
+fn safe_file_name(n: &str) -> bool {
+    let stem = n.split('.').next().unwrap_or(n).trim_end().to_ascii_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.ends_with(|c: char| c.is_ascii_digit()));
+    !n.is_empty() && !device && !n.ends_with(['.', ' ']) && !n.contains(|c: char| c.is_control() || "<>:\"/\\|?*".contains(c))
 }
 
 /// Per-user install folder for an approved project (never under Program Files).
@@ -398,22 +407,19 @@ pub fn remove_project(project: &str) -> Result<(), String> {
     let Some(d) = install_dir(project) else {
         return Err("unsafe project name".into());
     };
-    if d.exists() {
-        std::fs::remove_dir_all(&d).map_err(|e| e.to_string())?;
+    match std::fs::symlink_metadata(&d) {
+        Err(_) => Ok(()),
+        Ok(m) if m.file_type().is_symlink() => std::fs::remove_dir(&d).map_err(|e| e.to_string()), // a link: never what it points at
+        Ok(_) => std::fs::remove_dir_all(&d).map_err(|e| e.to_string()),
     }
-    Ok(())
 }
 
 /// The file name a download URL writes to when it is not a zip: the last path segment,
 /// with any directory part stripped, falling back to `app.bin`.
 pub fn download_file_name(url: &str) -> String {
-    let last = url.rsplit('/').next().unwrap_or("");
-    std::path::Path::new(last)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .filter(|n| !n.is_empty() && *n != "." && *n != "..")
-        .unwrap_or("app.bin")
-        .to_string()
+    let path = url.split(['?', '#']).next().unwrap_or("");
+    let last = path.rsplit(['/', '\\']).next().unwrap_or("");
+    if safe_file_name(last) { last.to_string() } else { "app.bin".to_string() }
 }
 
 /// Fetch the raw manifest text from a repository at a pinned commit. None on failure.
@@ -499,7 +505,7 @@ pub fn install_project(entry: &IndexEntry) -> Result<std::path::PathBuf, String>
         return Err("download hash does not match the manifest".into());
     }
     let dir = install_dir(&entry.name).ok_or_else(|| "unsafe project name".to_string())?;
-    let _ = remove_project(&entry.name);
+    remove_project(&entry.name)?; // left in place, a link inside the old copy could send the new files elsewhere
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     if bytes.starts_with(b"PK") {
         extract_zip(&bytes, &dir)?;
@@ -678,12 +684,12 @@ permissions = ["network"]
 
     #[test]
     fn project_names_cannot_escape_the_store_folder() {
-        for bad in ["", "   ", ".", "..", "../evil", "a/b", "a\\b", "C:evil", "a:b", "a\0b"] {
+        for bad in ["", "   ", ".", "..", "...", "app.", "app ", " app", "CON", "com1.txt", "../evil", "a/b", "a\\b", "C:evil", "a:b", "a\0b"] {
             assert!(!safe_project_name(bad), "accepted {bad:?}");
             assert!(install_dir(bad).is_none(), "install_dir accepted {bad:?}");
             assert!(remove_project(bad).is_err(), "remove_project accepted {bad:?}");
         }
-        for good in ["Deskpet", "my app", "app_v2", "app-2.0"] {
+        for good in ["Deskpet", "my app", "app_v2", "app-2.0", "CONSOLE", "com10"] {
             assert!(safe_project_name(good), "rejected {good:?}");
             assert!(install_dir(good).is_some());
         }
@@ -692,6 +698,10 @@ permissions = ["network"]
     #[test]
     fn download_file_name_strips_directories() {
         assert_eq!(download_file_name("https://host/app.zip"), "app.zip");
+        assert_eq!(download_file_name("https://host/app.zip?dl=1"), "app.zip");
+        for bad in ["https://host/CON", "https://host/app.", "https://host/a.txt:evil"] {
+            assert_eq!(download_file_name(bad), "app.bin", "{bad}");
+        }
         assert_eq!(download_file_name("https://host/"), "app.bin");
         assert_eq!(download_file_name("https://host/.."), "app.bin");
         assert_eq!(download_file_name("https://host/dir/"), "app.bin");
