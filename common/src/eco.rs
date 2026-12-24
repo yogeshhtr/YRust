@@ -172,7 +172,7 @@ const AWAY: Duration = Duration::from_secs(5 * 60);
 
 /// Programs in front now or lately keep their memory; `seen` = when each was last in front.
 fn gone_away(name: &str, front: &str, seen: &HashMap<String, std::time::Instant>, now: std::time::Instant) -> bool {
-    !exempt(name, front) && seen.get(name).is_some_and(|t| now.duration_since(*t) >= AWAY)
+    !exempt(name, front, "") && seen.get(name).is_some_and(|t| now.duration_since(*t) >= AWAY)
 }
 
 /// The priority of a process's pages: when memory runs short, Windows takes the low ones first.
