@@ -64,7 +64,7 @@ use windows_sys::Win32::{
         Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE},
         SystemInformation::*,
     },
-    UI::{HiDpi::GetDpiForSystem, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+    UI::{HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, GetDpiForSystem, MDT_EFFECTIVE_DPI, SetProcessDpiAwarenessContext}, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
 const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
@@ -457,6 +457,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 InvalidateRect(hwnd, null(), 0); // a changed theme repaints in it
                 0
             }
+            WM_DPICHANGED => {
+                on_dpi_changed(hwnd, (wp & 0xffff) as i32, &*(lp as *const RECT));
+                0
+            }
             WM_COMMAND if wp & 0xffff == APP_SEARCH as usize && wp >> 16 == EN_CHANGE as usize && lp != 0 && GetDlgItem(hwnd, APP_SEARCH) == lp as HWND => {
                 let text = edit_text(lp);
                 APP.with_borrow_mut(|a| filter_apps(a, &text));
@@ -698,6 +702,31 @@ fn start_page(arg: Option<&str>) -> Option<usize> {
     (!a.is_empty() && !a.eq_ignore_ascii_case("ms-settings:")).then(|| page_for(a))
 }
 
+/// The scaling (DPI) of the monitor under the pointer: the window opens there (`place::centered`).
+unsafe fn pointer_dpi() -> i32 {
+    unsafe {
+        let mut p = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut p);
+        let (mut x, mut y) = (0u32, 0u32);
+        if GetDpiForMonitor(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &mut x, &mut y) >= 0 && x != 0 { x as i32 } else { GetDpiForSystem() as i32 }
+    }
+}
+
+/// The window moved to a monitor with other scaling, or the scaling changed: new fonts, and the size Windows suggests.
+unsafe fn on_dpi_changed(hwnd: HWND, dpi: i32, r: &RECT) {
+    unsafe {
+        if dpi <= 0 { return; }
+        APP.with_borrow_mut(|a| a.dpi = dpi);
+        refresh_fonts();
+        let (edit, font) = APP.with_borrow(|a| (a.edit, a.fonts[0]));
+        for field in [edit as HWND, GetDlgItem(hwnd, APP_SEARCH)] {
+            if !field.is_null() { SendMessageW(field, WM_SETFONT, font as usize, 0); }
+        }
+        SetWindowPos(hwnd, null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE); // WM_SIZE places the fields
+        InvalidateRect(hwnd, null(), 0);
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("--sec") {
@@ -750,8 +779,9 @@ fn main() {
         let (mut token, mut input): (usize, windows_sys::Win32::Graphics::GdiPlus::GdiplusStartupInput) = (0, std::mem::zeroed());
         input.GdiplusVersion = 1;
         windows_sys::Win32::Graphics::GdiPlus::GdiplusStartup(&mut token, &input, null_mut()); // for the smooth rounded shapes
-        SetProcessDPIAware();
-        let dpi = GetDpiForSystem() as i32;
+        // sharp on every monitor: drawn at the scaling of the one it is on, not stretched by Windows
+        if SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) == 0 { SetProcessDPIAware(); }
+        let dpi = pointer_dpi();
         let apply_ver = arg1.and_then(yrust_common::install::parse_apply_uri);
         let (pg, lay) = (pages(), display::layout()); // read before the borrow: COM calls inside can run the window procedure
         APP.with_borrow_mut(|a| (a.pages, a.page, a.dpi, a.layout) = (pg, start.unwrap_or(0), dpi, lay));

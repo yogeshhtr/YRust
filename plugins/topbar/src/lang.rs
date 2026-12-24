@@ -394,8 +394,19 @@ fn chinese_mode(query: impl Fn(WPARAM) -> Option<usize>) -> Option<&'static str>
     Some(if conversion & IME_CMODE_NATIVE as usize != 0 { "中" } else { "英" })
 }
 
+fn is_chinese(layout: HKL) -> bool {
+    layout as usize & 0x3ff == LANG_CHINESE as usize // PRIMARYLANGID
+}
+
+/// LANG_TIMER's period. Shift switches a Chinese IME between 中 and 英 without changing the layout or the focus, and the
+/// drag hover of `drop_target::poll` follows the mouse: both need the fast tick. Everybody else only waits for a new layout.
+pub(crate) const LANG_FAST_MS: u32 = 80;
+fn poll_ms(chinese: bool, drag_poll: bool) -> u32 {
+    if chinese || drag_poll { LANG_FAST_MS } else { 250 }
+}
+
 unsafe fn lang_name(target: HWND, layout: HKL) -> Option<String> {
-    if layout as usize & 0x3ff == LANG_CHINESE as usize { // PRIMARYLANGID
+    if is_chinese(layout) {
         let ime = ImmGetDefaultIMEWnd(target);
         if !ime.is_null() && let Some(label) = chinese_mode(|command| {
             let mut reply = 0;
@@ -456,6 +467,10 @@ pub(crate) unsafe fn lang_ready(bar: HWND) {
     };
     let target = lang_target();
     let layout = GetKeyboardLayout(GetWindowThreadProcessId(target, null_mut()));
+    let ms = poll_ms(is_chinese(layout), drop_target::needs_poll());
+    if LANG_POLL.replace(ms) != ms {
+        SetTimer(bar, LANG_TIMER, ms, None);
+    }
     let source = (result.0, result.1);
     if source != (target as isize, layout as isize) {
         refresh_lang();
@@ -471,6 +486,7 @@ pub(crate) unsafe fn lang_ready(bar: HWND) {
 thread_local! {
     pub(crate) static LANG_LABEL: RefCell<String> = const { RefCell::new(String::new()) };
     static LANG_SOURCE: Cell<Option<(isize, isize)>> = const { Cell::new(None) };
+    static LANG_POLL: Cell<u32> = const { Cell::new(LANG_FAST_MS) }; // the period LANG_TIMER runs at
     static LANG_MISSES: Cell<u32> = const { Cell::new(0) }; // consecutive label-less queries for LANG_SOURCE
     pub(crate) static SIG: Cell<(u64, u32)> = const { Cell::new((0, 0)) }; // (hash of the last painted state, ticks since the last repaint)
 }
@@ -478,6 +494,15 @@ thread_local! {
 #[cfg(test)]
 mod tests {
     use super::{KlidHint, klid_hint, layout_short};
+
+    #[test]
+    fn only_a_chinese_ime_or_a_polled_drag_needs_the_fast_tick() {
+        let hkl = |id: usize| super::is_chinese(id as _);
+        assert!(hkl(0x0804_0804) && hkl(0x0404_0404) && !hkl(0x0409_0409) && !hkl(0x0411_0411));
+        assert_eq!(super::poll_ms(true, false), super::LANG_FAST_MS);
+        assert_eq!(super::poll_ms(false, true), super::LANG_FAST_MS);
+        assert!(super::poll_ms(false, false) > super::LANG_FAST_MS);
+    }
 
     #[test]
     fn klid_hint_uses_layout_half_not_only_language() {

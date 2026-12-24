@@ -163,12 +163,13 @@ pub(super) unsafe fn frame(hwnd: HWND) {
 pub(super) fn refresh_fonts() {
     thread_local! {
         static LAST_FACE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+        static LAST_DPI: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
     }
     let mono = yrust_common::style::style().mono();
     let face = yrust_common::style::ui_face();
     APP.with_borrow_mut(|a| {
         let same_face = LAST_FACE.with_borrow(|f| f.as_str() == face);
-        if a.fonts[0] != 0 && a.mono == mono && same_face {
+        if a.fonts[0] != 0 && a.mono == mono && same_face && LAST_DPI.get() == a.dpi {
             return;
         }
         let font = |h: f32, w: i32, face: &str| unsafe { CreateFontW(-((h * a.dpi as f32 / 96.0).round() as i32), 0, 0, 0, w, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr()) as isize };
@@ -178,6 +179,7 @@ pub(super) fn refresh_fonts() {
             unsafe { DeleteObject(f as _) };
         }
         (a.fonts, a.mono) = (new, mono);
+        LAST_DPI.set(a.dpi);
         LAST_FACE.with_borrow_mut(|f| {
             f.clear();
             f.push_str(face);
