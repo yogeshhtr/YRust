@@ -147,7 +147,7 @@ thread_local! {
 /// Ticks of the "update selected" mode, apart from SELECTED: leaving the mode keeps the install / remove choice as it was.
 static PICK: [std::sync::atomic::AtomicBool; PLUGINS.len()] = [const { std::sync::atomic::AtomicBool::new(false) }; PLUGINS.len()];
 
-/// What "update selected" can refresh: installed components whose files differ from this installer, not the extras (debloat and purge would run again).
+/// What "update selected" can refresh: installed components whose files differ from this installer, not debloat and purge (they would run again).
 fn open_update_page() {
     UPD_ONLY.set(true);
     updatable().for_each(|i| PICK[i].store(STALE[i].load(Relaxed), Relaxed));
@@ -157,12 +157,17 @@ fn open_update_page() {
 }
 
 fn updatable() -> impl Iterator<Item = usize> {
-    ready().filter(|&i| INSTALLED[i].load(Relaxed))
+    rows().filter(|&i| INSTALLED[i].load(Relaxed) && refreshes(PLUGINS[i].name, PLUGINS[i].bulk))
 }
 
 /// Whether an installed component differs from the copy this installer carries: what the Update page offers (#1411).
 fn any_stale() -> bool {
     updatable().any(|i| STALE[i].load(Relaxed))
+}
+
+/// Updating ends a running Notepad, and what was typed there with it.
+fn save_first() -> &'static str {
+    if picked().iter().any(|&i| PLUGINS[i].name == "wintools") { t!("\n\nСначала сохраните текст в Блокноте YRust: он закроется.", "\n\nSave your text in YRust Notepad first: it will be closed.") } else { "" }
 }
 
 /// The picked components, in install order: only those that are really outdated.
@@ -1072,7 +1077,7 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
         (1, ID_MAIN) if UPD_ONLY.get() => {
             ask(hwnd, Dialog {
                 title: t!("Обновить выбранные?", "Update the selected?", ja: "選択したものを更新しますか?", pt: "Atualizar os selecionados?", zh: "更新所选项目？", tw: "要更新所選項目嗎？", uk: "Оновити вибрані?").into(),
-                text: tf!("Будут обновлены из этой версии установщика: {}. Остальные компоненты не трогаются, настройки сохраняются.", "Updated from this installer: {}. The other components are left alone, settings are kept.", ja: "このインストーラーから更新: {}。他のコンポーネントは変更されず、設定は保持されます。", pt: "Atualizados a partir deste instalador: {}. Os outros componentes ficam como estão, as configurações são mantidas.", zh: "将用此安装程序更新：{}。其他组件保持不变，设置会保留。", tw: "將由此安裝程式更新：{}。其他元件保持不變，設定將會保留。", uk: "Буде оновлено з цієї версії інсталятора: {}. Інші компоненти залишаться без змін, налаштування збережуться.", names(&picked())),
+                text: tf!("Будут обновлены из этой версии установщика: {}. Остальные компоненты не трогаются, настройки сохраняются.", "Updated from this installer: {}. The other components are left alone, settings are kept.", ja: "このインストーラーから更新: {}。他のコンポーネントは変更されず、設定は保持されます。", pt: "Atualizados a partir deste instalador: {}. Os outros componentes ficam como estão, as configurações são mantidas.", zh: "将用此安装程序更新：{}。其他组件保持不变，设置会保留。", tw: "將由此安裝程式更新：{}。其他元件保持不變，設定將會保留。", uk: "Буде оновлено з цієї версії інсталятора: {}. Інші компоненти залишаться без змін, налаштування збережуться.", names(&picked())) + save_first(),
                 ok: t!("Обновить", "Update", ja: "更新", pt: "Atualizar", zh: "更新", tw: "更新", uk: "Оновити").into(),
                 danger: false,
                 act: Act::UpdatePicked,

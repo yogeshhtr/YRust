@@ -71,7 +71,7 @@ fn targets(name: &str) -> Vec<PathBuf> {
     }
 }
 
-/// The payload exes each updatable (`bulk: true`) plugin installs, with the paths they live at.
+/// The payload exes each updatable plugin (see `refreshes`) installs, with the paths they live at.
 /// Used to tell whether an installed component differs from the copy this installer carries (the Update page).
 fn plugin_files(plugin: &str) -> Vec<(&'static str, PathBuf)> {
     match plugin {
@@ -82,6 +82,8 @@ fn plugin_files(plugin: &str) -> Vec<(&'static str, PathBuf)> {
         "wiztree" => vec![("wiztree.exe", wz_dir().join("wiztree.exe"))],
         "photoview" => vec![("photoview.exe", pv_dir().join("photoview.exe"))],
         "rust-settings" => vec![("rust-settings.exe", st_dir().join("rust-settings.exe")), ("rs-wallpaper.exe", st_dir().join("rs-wallpaper.exe")), ("yrust-picker.exe", st_dir().join("yrust-picker.exe"))],
+        "wintools" => vec![("wintools.exe", wt_dir().join("wintools.exe"))],
+        "rust-explorer-app" => vec![("rust-explorer.exe", files_dir().join(FILES_EXE))],
         "rust-shortcuts" => vec![("rust-shortcuts.exe", ks_dir().join("rust-shortcuts.exe"))],
         _ => vec![],
     }

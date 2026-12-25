@@ -42,9 +42,15 @@ pub(crate) fn linked(name: &str, on: bool) -> Option<(&'static str, bool)> {
     }
 }
 
-/// Which installed plugins `update all` refreshes: bulk components only, never extras (debloat/purge would re-apply).
+/// Whether an installed plugin is brought up to date with the others: the bulk components, and the extras that installing
+/// again only gives new files. Not debloat and purge, which would clean up again.
+pub(crate) fn refreshes(name: &str, bulk: bool) -> bool {
+    bulk || matches!(name, "wintools" | "rust-explorer-app")
+}
+
+/// Which installed plugins `update all` refreshes, from (index, has actions, `refreshes`, installed).
 pub(crate) fn updatable_all(plugins: impl IntoIterator<Item = (usize, bool, bool, bool)>) -> Vec<usize> {
-    plugins.into_iter().filter(|&(_, has_actions, bulk, installed)| has_actions && bulk && installed).map(|(i, ..)| i).collect()
+    plugins.into_iter().filter(|&(_, has_actions, refreshes, installed)| has_actions && refreshes && installed).map(|(i, ..)| i).collect()
 }
 
 /// Whether `update <plugin>` must require `--yes` and print the plugin's warning first.
@@ -160,6 +166,8 @@ mod tests {
             (3, true, false, true),   // debloat / purge installed -> skipped by `update all`
         ];
         assert_eq!(updatable_all(plugins), vec![0]);
+        assert_eq!(["wintools", "rust-explorer-app", "debloat", "purge"].map(|n| refreshes(n, false)), [true, true, false, false]);
+        assert!(refreshes("topbar", true));
         assert!(!update_needs_yes(true));
         assert!(update_needs_yes(false));
     }
