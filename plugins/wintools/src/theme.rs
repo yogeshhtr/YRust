@@ -232,7 +232,9 @@ unsafe extern "system" fn scale_child(h: HWND, lp: LPARAM) -> i32 {
         }
     }
     match class.as_str() {
+        "systreeview32" => roomy(h, true),
         "syslistview32" => {
+            roomy(h, false);
             let header = send(h, LVM_GETHEADER, 0, 0) as HWND;
             for i in 0..send(header, HDM_GETITEMCOUNT, 0, 0).max(0) as usize {
                 send(h, LVM_SETCOLUMNWIDTH, i, to(send(h, LVM_GETCOLUMNWIDTH, i, 0)));

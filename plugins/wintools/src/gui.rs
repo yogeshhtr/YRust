@@ -261,6 +261,21 @@ pub fn menu(h: HWND, items: &[(&str, &[Item])]) {
     }
 }
 
+/// Gives the rows of a list or a tree room to breathe, at the current scaling.
+pub fn roomy(h: HWND, tree: bool) {
+    if tree {
+        send(h, TVM_SETITEMHEIGHT, px(26) as usize, 0);
+        return;
+    }
+    unsafe {
+        // a list's rows are as high as its pictures: empty ones, one pixel wide
+        let old = send(h, LVM_SETIMAGELIST, LVSIL_SMALL as usize, ImageList_Create(1, px(26), ILC_COLOR, 1, 1) as isize);
+        if old != 0 {
+            ImageList_Destroy(old as HIMAGELIST);
+        }
+    }
+}
+
 // ---- list view (report mode) ----
 pub fn list(parent: HWND, id: usize, cols: &[(&str, i32)]) -> HWND {
     let h = ctl(parent, "SysListView32", "", WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, id);
@@ -273,6 +288,7 @@ pub fn list(parent: HWND, id: usize, cols: &[(&str, i32)]) -> HWND {
         c.pszText = t.as_mut_ptr();
         send(h, LVM_INSERTCOLUMNW, i, &c as *const _ as isize);
     }
+    roomy(h, false);
     h
 }
 
@@ -306,7 +322,9 @@ pub fn notification(lp: LPARAM) -> (usize, u32) {
 
 // ---- tree view ----
 pub fn tree(parent: HWND, id: usize) -> HWND {
-    ctl(parent, "SysTreeView32", "", WS_TABSTOP | TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT | TVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, id)
+    let h = ctl(parent, "SysTreeView32", "", WS_TABSTOP | TVS_HASBUTTONS | TVS_FULLROWSELECT | TVS_LINESATROOT | TVS_SHOWSELALWAYS, WS_EX_CLIENTEDGE, id);
+    roomy(h, true);
+    h
 }
 
 /// Adds a node; `has_children` shows the [+] before they are loaded. `parent` 0 = top level.

@@ -86,9 +86,9 @@ pub fn fence_after(t: &[u16], open: Fence) -> Fence {
 fn bullet(t: &[u16]) -> Option<(Range<usize>, usize)> {
     let i = indent(t);
     let digits = t[i..].iter().take_while(|&&u| digit(u)).count();
-    let end = match t.get(i + digits)? {
-        &u if digits == 0 && [c('-'), c('*'), c('+')].contains(&u) => i + 1,
-        &u if (1..10).contains(&digits) && [c('.'), c(')')].contains(&u) => i + digits + 1,
+    let end = match *t.get(i + digits)? {
+        u if digits == 0 && [c('-'), c('*'), c('+')].contains(&u) => i + 1,
+        u if (1..10).contains(&digits) && [c('.'), c(')')].contains(&u) => i + digits + 1,
         _ => return None,
     };
     t.get(end).is_none_or(|&u| space(u)).then(|| (i..end, (end + 1).min(t.len())))
