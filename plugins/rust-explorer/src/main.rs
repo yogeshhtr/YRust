@@ -70,6 +70,7 @@ mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, co
 mod share;
 mod thumbq; // which picture is made next: the rows on screen first
 mod viewmode;
+mod groups; // the headings of "Group by": by name, date, type or size
 mod folders; // each folder's sort order and how often it is opened
 mod wm;
 use wm::{WM_DESKCHANGED, WM_DESTHUMB, WM_DIRSIZE, WM_GO, WM_JOB, WM_LABEL_FULL, WM_LOOK, WM_NAV, WM_NET, WM_RENAMED, WM_RETRY, WM_SEARCH, WM_SELECT, WM_TAB, WM_TAB_DRAG, WM_TAB_DRAG_LEAVE, WM_TAB_MOVE, WM_THUMB};
@@ -135,7 +136,7 @@ const BIN: &str = "::{645FF040-5081-101B-9F08-00AA002F954E}";
 static BIN_FULL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 thread_local! { static BIN_SHOWN: std::cell::Cell<u8> = const { std::cell::Cell::new(0) }; }
 const SIZE_UNKNOWN: u64 = u64::MAX; // a folder whose size the background walk has not found yet
-struct Row { name: String, dir: bool, size: u64, time: u64, icon: i32, thumb: i32, hdr: bool, grp: i8 } // size: SIZE_UNKNOWN = folder size not known yet; time: FILETIME ticks; thumb: -2 not asked, -1 asked, >=0 image-list index; grp: date group 0..7
+struct Row { name: String, dir: bool, size: u64, time: u64, icon: i32, thumb: i32, hdr: bool, grp: i8 } // size: SIZE_UNKNOWN = folder size not known yet; time: FILETIME ticks; thumb: -2 not asked, -1 asked, >=0 image-list index; grp: its group 0..7, see groups.rs
 
 /// Back / forward trail of visited folders (one for the whole window, not per tab).
 #[derive(Default)]
@@ -1315,27 +1316,27 @@ mod tests {
     #[test]
     fn folders_first_then_by_the_chosen_column() {
         let mut v = vec![r("b.txt", false, 5, 1), r("A", true, 0, 2), r("a.txt", false, 9, 3)];
-        sort_rows(&mut v, 0, true, false);
+        sort_rows(&mut v, 0, true, groups::Group::None);
         assert_eq!(names(&v), ["A", "a.txt", "b.txt"]);
-        sort_rows(&mut v, 3, false, false); // biggest first, the folder still on top
+        sort_rows(&mut v, 3, false, groups::Group::None); // biggest first, the folder still on top
         assert_eq!(names(&v), ["A", "a.txt", "b.txt"]);
-        sort_rows(&mut v, 1, true, false); // oldest first
+        sort_rows(&mut v, 1, true, groups::Group::None); // oldest first
         assert_eq!(names(&v), ["A", "b.txt", "a.txt"]);
     }
 
     #[test]
     fn search_hit_paths_sort_by_file_name() {
         let mut v = vec![r("C:\\z\\b.txt", false, 1, 1), r("D:\\a\\a.txt", false, 1, 1)];
-        sort_rows(&mut v, 0, true, false);
+        sort_rows(&mut v, 0, true, groups::Group::None);
         assert_eq!(names(&v), ["D:\\a\\a.txt", "C:\\z\\b.txt"]);
     }
 
     #[test]
     fn numbers_in_names_sort_by_value_like_explorer() {
         let mut v: Vec<Row> = ["10", "2", "1", "100", "11", "01", "1-10", "1-2", "a10", "a2", "a1", "b", "A", "img10", "img2", "file 10", "file 2", "x.txt", "x (1).txt"].iter().map(|n| r(n, false, 0, 0)).collect();
-        sort_rows(&mut v, 0, true, false);
+        sort_rows(&mut v, 0, true, groups::Group::None);
         assert_eq!(names(&v), ["01", "1", "1-2", "1-10", "2", "10", "11", "100", "A", "a1", "a2", "a10", "b", "file 2", "file 10", "img2", "img10", "x (1).txt", "x.txt"]);
-        sort_rows(&mut v, 0, false, false); // newest first: the same order reversed
+        sort_rows(&mut v, 0, false, groups::Group::None); // newest first: the same order reversed
         assert_eq!(names(&v), ["x.txt", "x (1).txt", "img10", "img2", "file 10", "file 2", "b", "a10", "a2", "a1", "A", "100", "11", "10", "2", "1-10", "1-2", "1", "01"]);
     }
 
@@ -1345,14 +1346,14 @@ mod tests {
         let all: Vec<String> = (0..40).flat_map(|i| [format!("{i}.txt"), format!("{i} m².txt"), format!("²{i}.txt"), format!("{i}²{}.txt", 40 - i)]).collect();
         let sorted = |by: usize| {
             let mut v: Vec<Row> = (0..all.len()).map(|i| r(&all[(i * by + by) % all.len()], false, 0, 0)).collect();
-            sort_rows(&mut v, 0, true, false);
+            sort_rows(&mut v, 0, true, groups::Group::None);
             v.into_iter().map(|r| r.name).collect::<Vec<_>>()
         };
         let one = sorted(1);
         assert_eq!(one.len(), 160);
         for by in [3, 7, 11, 13, 17, 19, 23, 159] { assert_eq!(sorted(by), one); } // none shares a factor with 160: every name once
         let mut v: Vec<Row> = ["zoo", "\u{e9}t\u{e9} 10", "eta", "\u{e9}t\u{e9} 2", ""].iter().map(|n| r(n, false, 0, 0)).collect();
-        sort_rows(&mut v, 0, true, false);
+        sort_rows(&mut v, 0, true, groups::Group::None);
         assert_eq!(names(&v), ["", "eta", "\u{e9}t\u{e9} 2", "\u{e9}t\u{e9} 10", "zoo"]);
         let (a, b) = ("a".repeat(5000) + "2", "a".repeat(5000) + "10"); // longer than the first buffer
         assert!(name_key(&a) < name_key(&b) && !name_key(&a).is_empty());

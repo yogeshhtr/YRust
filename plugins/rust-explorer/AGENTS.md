@@ -17,6 +17,7 @@ The file manager, Recycle Bin and desktop. `main.rs` holds types, shared state, 
 | `filetools.rs` | item menu tools: rename several files, smaller copies of pictures, which programs hold a file. |
 | `finding.rs` | search, folder sizes and network drives. |
 | `folders.rs` | what is remembered about each folder: its sort order and how often it is opened (`folders.txt`). |
+| `groups.rs` | the headings of "Group by": name, date, type or size (tested). |
 | `handlers.rs` | the big arms of the window procedure |
 | `jobs.rs` | Background file jobs, faster than the shell's: copying (several files at once on SSDs, unbuffered I/O for big |
 | `listing.rs`, `listing/` | reading a folder into rows, sorting and grouping them; `listing/reader.rs` reads away from the UI thread (`go` = browse to a folder, the 1.5 s poll), `load` reads at once. |

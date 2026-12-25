@@ -2,6 +2,7 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
+use super::groups::Group;
 pub(super) use yrust_common::files::name_key;
 
 mod folder_path;
@@ -22,8 +23,8 @@ pub(super) fn sort_by<T, K: Ord>(v: &mut [T], asc: bool, key: impl Fn(&T) -> K) 
 }
 
 /// Folders first (unless "Folders first" is off in the folder's menu, #162); inside each group by the column (0 name, 1 size, 2 modified), ties by name.
-/// With `grouped` the rows are then ordered by date bucket, so each date heading is followed by its files.
-pub(super) fn sort_rows(rows: &mut [Row], col: usize, asc: bool, grouped: bool) {
+/// The rows are then ordered by their group, so each heading is followed by its files.
+pub(super) fn sort_rows(rows: &mut [Row], col: usize, asc: bool, group: Group) {
     fn key(r: &Row) -> &str { r.name.rsplit('\\').next().unwrap_or("") }
     let mixed = !desk() && mixed_marker().exists();
     // by name first: each later sort keeps the order of the rows that are equal for it
@@ -36,12 +37,10 @@ pub(super) fn sort_rows(rows: &mut [Row], col: usize, asc: bool, grouped: bool) 
     }
     if !mixed { rows.sort_by_key(|r| !r.dir); }
 
-    // grouped by date: the groups are contiguous (the stable sort keeps the order above inside each one)
-    if grouped {
-        bucket_refresh();
-        rows.sort_by(|a, b| bucket(a.time).cmp(&bucket(b.time)));
-    }
-    for r in rows { r.grp = if grouped { bucket(r.time) as i8 } else { -1 }; }
+    // the groups are contiguous (the stable sort keeps the order above inside each one)
+    if group == Group::Date { bucket_refresh(); }
+    for r in rows.iter_mut() { r.grp = group.of(r); }
+    if group != Group::None { rows.sort_by_key(|r| r.grp); }
 }
 
 /// The date headings of "Group by date", in bucket order: shown above the rows of each group.
@@ -72,7 +71,7 @@ pub(super) fn mixed_marker() -> PathBuf { PathBuf::from(env::var_os("APPDATA").u
 
 pub(super) fn group_marker() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join(r"rust-explorer\group-by-date") }
 
-/// The user turned date grouping off in Downloads (the menu switch there): without this Downloads is grouped like Explorer's.
+/// Another grouping than by date was picked in Downloads: without this Downloads is grouped by date like Explorer's.
 pub(super) fn group_off_marker() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join(r"rust-explorer\group-by-date-off") }
 
 pub(super) fn downloads_dir() -> Option<PathBuf> {
@@ -82,25 +81,25 @@ pub(super) fn downloads_dir() -> Option<PathBuf> {
 
 pub(super) fn same_path(a: &str, b: &str) -> bool { a.trim_end_matches(['\\', '/']).eq_ignore_ascii_case(b.trim_end_matches(['\\', '/'])) }
 
-/// Whether the rows of `dir` are shown under date headings: Windows groups the Downloads folder by date out of the box,
-/// and the folder menu can switch grouping on everywhere (or off in Downloads).
-pub(super) fn group_on(dir: &Path) -> bool {
-    if cfg!(test) || desk() || this_pc(dir) || ui::searching() { return false; }
-    if sh::is_portable(&dir.to_path_buf()) { return false; }
-    if is_downloads(dir) { !group_off_marker().exists() } else { group_marker().exists() }
+/// The headings the rows of `dir` are shown under: Windows groups the Downloads folder by date out of the box, the other
+/// folders share what was picked in the folder menu.
+pub(super) fn group_by(dir: &Path) -> Group {
+    if cfg!(test) || desk() || this_pc(dir) || ui::searching() || sh::is_portable(&dir.to_path_buf()) { return Group::None; }
+    let downloads = is_downloads(dir);
+    let marker = if downloads { group_off_marker() } else { group_marker() };
+    groups::parse(fs::read_to_string(marker).ok().as_deref(), downloads)
 }
 
 pub(super) fn is_downloads(dir: &Path) -> bool {
     downloads_dir().is_some_and(|d| same_path(&dir.to_string_lossy(), &d.to_string_lossy()))
 }
 
-/// The "Group by date" switch of the folder menu. Downloads (on by default) and all other folders are switched apart.
-pub(super) fn set_group(dir: &Path, on: bool) {
-    // the marker that has to exist: Downloads records "off", the rest records "on"
-    let (marker, want) = if is_downloads(dir) { (group_off_marker(), !on) } else { (group_marker(), on) };
-    if want {
+/// "Group by" of the folder menu. Downloads (by date unless picked) and all other folders are set apart.
+pub(super) fn set_group(dir: &Path, group: Group) {
+    let (marker, usual) = if is_downloads(dir) { (group_off_marker(), Group::Date) } else { (group_marker(), Group::None) };
+    if group != usual {
         if let Some(d) = marker.parent() { let _ = fs::create_dir_all(d); }
-        let _ = fs::write(marker, "1");
+        let _ = fs::write(marker, group.key());
     } else {
         let _ = fs::remove_file(marker);
     }
@@ -172,8 +171,8 @@ pub(super) fn bucket(time: u64) -> i32 {
     bucket_of_day((time as i64 + c.off) / DAY, &c)
 }
 
-/// Puts the date heading rows before the first row of each group and moves the rows of folded groups into `hidden`.
-/// The rows must already be sorted by bucket (`sort_rows(.., grouped = true)`).
+/// Puts the heading rows before the first row of each group and moves the rows of folded groups into `hidden`.
+/// The rows must already be sorted by group (`sort_rows`).
 pub(super) fn insert_headers(rows: &mut Vec<Row>, collapsed: u8) -> [Vec<Row>; 8] {
     bucket_refresh();
     let mut hidden: [Vec<Row>; 8] = std::array::from_fn(|_| Vec::new());
@@ -184,7 +183,7 @@ pub(super) fn insert_headers(rows: &mut Vec<Row>, collapsed: u8) -> [Vec<Row>; 8
         r.grp = b as i8;
         if b as i32 != last {
             last = b as i32;
-            out.push(Row { name: format!("?{}", bucket_name(b)), dir: false, size: 0, time: 0, icon: -1, thumb: -1, hdr: true, grp: b as i8 });
+            out.push(Row { name: format!("?{}", groups::title(b)), dir: false, size: 0, time: 0, icon: -1, thumb: -1, hdr: true, grp: b as i8 });
         }
         if collapsed & (1 << b) != 0 { hidden[b].push(r); } else { out.push(r); }
     }
@@ -255,10 +254,11 @@ pub(super) fn toggle_icon_group(list: HWND, b: usize) {
 pub(super) fn sort_and_regroup(st: &mut State, col: usize, asc: bool) -> usize {
     for v in st.hidden.iter_mut() { st.rows.append(v); }
     st.rows.retain(|r| !r.hdr);
-    let grouped = group_on(&st.dir);
-    sort_rows(&mut st.rows, col, asc, grouped);
+    let group = group_by(&st.dir);
+    if groups::show(group) { st.collapsed = 0; }
+    sort_rows(&mut st.rows, col, asc, group);
     st.hidden = std::array::from_fn(|_| Vec::new());
-    if grouped { let collapsed = st.collapsed; st.hidden = insert_headers(&mut st.rows, collapsed); }
+    if group != Group::None { let collapsed = st.collapsed; st.hidden = insert_headers(&mut st.rows, collapsed); }
     st.rows.iter_mut().for_each(|r| r.thumb = -2);
     st.rows.len()
 }
@@ -334,19 +334,19 @@ pub(super) fn rows_sorted(dir: &PathBuf, (col, asc): (usize, bool)) -> Option<Ve
     if this_pc(dir) { return Some(ui::drive_rows()); }
     if let Some(server) = unc_server(dir) { // bare \\server: its shares, like Explorer's network computer
         let mut rows: Vec<Row> = shares_of_cached(&server)?.into_iter().map(|name| Row { name, dir: true, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
-        sort_rows(&mut rows, col, asc, false);
+        sort_rows(&mut rows, col, asc, Group::None);
         return Some(rows);
     }
-    let grouped = group_on(dir);
+    let group = group_by(dir);
     if sh::is_portable(dir) {
         let mut rows: Vec<Row> = sh::portable_rows(dir)?.into_iter().map(|(name, folder)| Row { name, dir: folder, size: if folder { SIZE_UNKNOWN } else { 0 }, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
-        sort_rows(&mut rows, col, asc, false);
+        sort_rows(&mut rows, col, asc, Group::None);
         return Some(rows);
     }
     if !desk() {
         if let Some((arc, inner)) = zipx::split_zip(dir) { // inside a .zip: its entries are the rows
             let mut rows: Vec<Row> = zipx::list_dir(&arc, &inner).ok()?.into_iter().map(|i| Row { name: i.name, dir: i.dir, size: i.size, time: zipx::dos_to_filetime(i.time), icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
-            sort_rows(&mut rows, col, asc, grouped);
+            sort_rows(&mut rows, col, asc, group);
             return Some(rows);
         }
     }
@@ -370,7 +370,7 @@ pub(super) fn rows_sorted(dir: &PathBuf, (col, asc): (usize, bool)) -> Option<Ve
         }
     }
     if !desk() { fill_known_sizes(dir, &mut rows); } // sizes found earlier this session: a tab opened again shows them at once
-    sort_rows(&mut rows, col, asc, grouped);
+    sort_rows(&mut rows, col, asc, group);
     Some(rows)
 }
 
@@ -522,7 +522,7 @@ unsafe fn insert_icon_groups(list: HWND, specs: &[(String, i32)], present: [bool
         for b in 0..8usize { put(list, LVM_REMOVEGROUP, b + 1, 0); }
         for b in 0..8usize {
             if !present[b] { continue; }
-            let title = bucket_name(b);
+            let title = groups::title(b);
             let mut hdr = w(title);
             let mut g: LVGROUP = std::mem::zeroed();
             g.cbSize = size_of::<LVGROUP>() as u32;
@@ -584,8 +584,11 @@ fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, mut row
     let from = cur_dir(); // going up from it selects the folder we were in (#879)
     sync_group_state(); // the icon list's own folds are about to be rebuilt or hidden
     let (same, thumbs, prev_collapsed, old_active) = ST.with_borrow(|st| (st.dir == dir, st.thumbs, st.collapsed, st.list));
-    let collapsed = if same { prev_collapsed } else { 0 };
-    let grouped = group_on(&dir);
+    let group = group_by(&dir);
+    let regrouped = groups::show(group);
+    if regrouped { icon_groups_changed(); }
+    let collapsed = if same && !regrouped { prev_collapsed } else { 0 };
+    let grouped = group != Group::None;
     let grouped_icons = thumbs && grouped;
     let mut hidden: [Vec<Row>; 8] = std::array::from_fn(|_| Vec::new());
     if grouped && !grouped_icons { hidden = insert_headers(&mut rows, collapsed); }

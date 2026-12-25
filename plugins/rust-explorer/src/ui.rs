@@ -905,7 +905,7 @@ unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
             for (b, band, folded) in icon_heading_bands(list) {
                 // Windows' own arrow for the group sits in the margin right of our heading
                 fill(dc, rc(band.right, band.top, cr.right, band.bottom), listbg(), 0);
-                draw_group_heading(dc, band, bucket_name(b), folded, hot == b as isize);
+                draw_group_heading(dc, band, crate::groups::title(b), folded, hot == b as isize);
             }
             CDRF_DODEFAULT as isize
         }

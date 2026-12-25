@@ -34,18 +34,27 @@ pub(crate) fn can_switch_user() -> bool {
 
 /// Another account can sign in here, and the administrator did not turn switching off.
 fn other_users() -> bool {
-    use windows_sys::Win32::NetworkManagement::NetManagement::{MAX_PREFERRED_LENGTH, NetApiBufferFree, NetUserEnum, USER_INFO_1};
-    const NORMAL: u32 = 2; // FILTER_NORMAL_ACCOUNT
     if yrust_common::reg::get_dword(r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "HideFastUserSwitching") == Some(1) {
         return false;
     }
+    next_user(&accounts(), &me()).is_some()
+}
+
+fn me() -> String {
+    std::env::var("USERNAME").unwrap_or_default()
+}
+
+/// Names and flags of this PC's accounts. Guest and Windows' own accounts are there too, but disabled.
+fn accounts() -> Vec<(String, u32)> {
+    use windows_sys::Win32::NetworkManagement::NetManagement::{MAX_PREFERRED_LENGTH, NetApiBufferFree, NetUserEnum, USER_INFO_1};
+    const NORMAL: u32 = 2; // FILTER_NORMAL_ACCOUNT
     let (mut buf, mut read, mut total) = (null_mut::<u8>(), 0u32, 0u32);
     unsafe {
         let rc = NetUserEnum(null(), 1, NORMAL, &mut buf, MAX_PREFERRED_LENGTH, &mut read, &mut total, null_mut());
         if buf.is_null() {
-            return false;
+            return Vec::new();
         }
-        let users: Vec<(String, u32)> = if rc == 0 {
+        let users = if rc == 0 {
             std::slice::from_raw_parts(buf as *const USER_INFO_1, read as usize).iter().filter(|u| !u.usri1_name.is_null()).map(|u| {
                 let len = (0..).take_while(|&i| *u.usri1_name.add(i) != 0).count();
                 (String::from_utf16_lossy(std::slice::from_raw_parts(u.usri1_name, len)), u.usri1_flags)
@@ -54,21 +63,65 @@ fn other_users() -> bool {
             Vec::new()
         };
         NetApiBufferFree(buf as _);
-        somebody_else(&users, &std::env::var("USERNAME").unwrap_or_default())
+        users
     }
 }
 
-/// `users`: names and flags. Guest and Windows' own accounts are there too, but disabled.
-fn somebody_else(users: &[(String, u32)], me: &str) -> bool {
+/// Who comes after `me` in the list of names, the first one after the last.
+fn next_user(users: &[(String, u32)], me: &str) -> Option<String> {
     const DISABLED: u32 = 2; // UF_ACCOUNTDISABLE
-    users.iter().any(|(name, flags)| flags & DISABLED == 0 && name.to_lowercase() != me.to_lowercase())
+    let me = me.to_lowercase();
+    let mut others: Vec<&String> = users.iter().filter(|(name, flags)| flags & DISABLED == 0 && name.to_lowercase() != me).map(|(name, _)| name).collect();
+    others.sort_by_key(|name| name.to_lowercase());
+    others.iter().find(|name| name.to_lowercase() > me).or(others.first()).map(|name| name.to_string())
 }
 
-/// The sign-in screen with everybody's accounts; this session and its programs go on. Locks the PC if Windows refuses.
+/// The account's SID as text.
+fn sid_of(name: &str) -> Option<String> {
+    use windows_sys::Win32::{Foundation::LocalFree, Security::{Authorization::ConvertSidToStringSidW, LookupAccountNameW}};
+    let full = wide(&format!(r"{}\{name}", std::env::var("COMPUTERNAME").ok()?)); // a PC may be named like an account
+    let (mut sid, mut domain) = ([0u64; 9], [0u16; 256]); // a SID has 68 bytes at most
+    let (mut sid_len, mut domain_len, mut kind) = (size_of_val(&sid) as u32, domain.len() as u32, 0);
+    let mut text = null_mut::<u16>();
+    unsafe {
+        if LookupAccountNameW(null(), full.as_ptr(), sid.as_mut_ptr() as _, &mut sid_len, domain.as_mut_ptr(), &mut domain_len, &mut kind) == 0 {
+            return None;
+        }
+        if ConvertSidToStringSidW(sid.as_mut_ptr() as _, &mut text) == 0 || text.is_null() {
+            return None;
+        }
+        let len = (0..).take_while(|&i| *text.add(i) != 0).count();
+        let out = String::from_utf16_lossy(std::slice::from_raw_parts(text, len));
+        LocalFree(text as _);
+        Some(out)
+    }
+}
+
+/// The sign-in screen opens on the account that signed in last, so on the one just left: name `user` there instead.
+/// Windows writes these values itself at each sign-in, so there is nothing to put back; the password is asked as ever.
+/// Needs the bar's admin rights: without them the screen opens on the last account, as before.
+fn open_sign_in_on(user: &str) {
+    const KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\LogonUI";
+    let Some(sid) = sid_of(user) else { return };
+    let name = format!(r".\{user}");
+    for (value, text) in [("LastLoggedOnUser", &name), ("LastLoggedOnSAMUser", &name), ("LastLoggedOnUserSID", &sid), ("SelectedUserSID", &sid)] {
+        if !yrust_common::reg::set_text(KEY, value, text) {
+            return;
+        }
+    }
+    yrust_common::reg::delete_value(KEY, "LastLoggedOnDisplayName"); // the name of the one before
+}
+
+/// The sign-in screen, on the next account; this session and its programs go on. Locks the PC if Windows refuses.
 pub(crate) fn switch_user() {
     use windows_sys::Win32::System::RemoteDesktop::WTSDisconnectSession;
     const CURRENT_SESSION: u32 = u32::MAX;
+    let me = me();
+    if let Some(next) = next_user(&accounts(), &me) {
+        open_sign_in_on(&next);
+    }
     if unsafe { WTSDisconnectSession(null_mut(), CURRENT_SESSION, 0) } == 0 {
+        open_sign_in_on(&me);
         let _ = Command::new("rundll32.exe").args(["user32.dll,LockWorkStation"]).creation_flags(NO_WINDOW).spawn();
     }
 }
@@ -741,9 +794,21 @@ mod tests {
     #[test]
     fn switching_needs_another_enabled_account() {
         let u = |n: &str, f: u32| (n.to_string(), f);
-        assert!(!somebody_else(&[u("Me", 0x200), u("Guest", 0x202), u("DefaultAccount", 0x202)], "me"));
-        assert!(somebody_else(&[u("Me", 0x200), u("Sita", 0x200)], "me"));
-        assert!(!somebody_else(&[], "me"));
+        assert_eq!(next_user(&[u("Me", 0x200), u("Guest", 0x202), u("DefaultAccount", 0x202)], "me"), None);
+        assert_eq!(next_user(&[u("Me", 0x200), u("Sita", 0x200)], "me").as_deref(), Some("Sita"));
+        assert_eq!(next_user(&[], "me"), None);
+    }
+
+    #[test]
+    fn switching_goes_round_all_accounts() {
+        let all = ["sita", "Me", "Asha", "Guest"].map(|n| (n.to_string(), if n == "Guest" { 0x202 } else { 0x200 }));
+        assert_eq!(["asha", "ME", "Sita"].map(|me| next_user(&all, me).unwrap()), ["Me", "sita", "Asha"]);
+    }
+
+    #[test]
+    fn an_account_has_a_sid() {
+        assert!(sid_of(&me()).is_none_or(|sid| yrust_common::reg::valid_sid(&sid)));
+        assert_eq!(sid_of("no such account here"), None);
     }
 
     #[test]
