@@ -455,7 +455,7 @@ mod tests {
         assert!(has("see [here](http://a.b/c_(d)).", "](http://a.b/c_(d))", Kind::Mark));
         assert!(has("go https://a.b/x_y, now", "https://a.b/x_y", Kind::Link));
         assert!(has("😀 **жирный**", "жирный", Kind::Bold));
-        for s in ["2*3*4", "snake_case_name", "a * b * c", "**open", "5 < 6 ~ 7", "[x] y", "C:\\Users\\me", "**", "****"] {
+        for s in ["2*3*4", "snake_case_name", "a * b * c", "**open", "5 < 6 ~ 7", "[x] y", "C:\\Users\\me", "**", "a ****"] {
             assert!(plain(s), "{s}: {:?}", read(s));
         }
         assert!(has("\\*no\\*", "\\", Kind::Mark) && !has("\\*no\\*", "no\\", Kind::Italic));
