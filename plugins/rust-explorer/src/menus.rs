@@ -440,7 +440,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             reload(h);
         }
         Ok(sh::MenuChoice::Custom(MENU_LOCATION)) => match link_target(&paths[0]) {
-            _ if searching => return show_in_folder(&paths[0]), // the results stay as they are
+            _ if searching => show_in_folder(&paths[0]), // the results stay as they are
             Some(t) => show_in_folder(&t),
             None => {}
         },
