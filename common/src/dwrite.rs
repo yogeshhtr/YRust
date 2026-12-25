@@ -2,8 +2,12 @@
 //!
 //! Callers keep their existing `HFONT` selection (`SelectObject(dc, f)`); `draw_text`,
 //! `draw_text_clipped`, and `measure_text` read the active `LOGFONTW` from `dc`, render via
-//! `ID2D1DCRenderTarget` + `IDWriteFactory`, and fall back cleanly to GDI `DrawTextW` if
+//! Direct2D + `IDWriteFactory`, and fall back cleanly to GDI `DrawTextW` if
 //! Direct2D/DirectWrite is unavailable or fails.
+//!
+//! The text is drawn by the processor into a bitmap in memory that holds a copy of what is behind it, and copied back.
+//! `ID2D1DCRenderTarget` does the same through the display driver: 30 to 55 ms for every label on a laptop with an AMD and
+//! an NVIDIA card (measured, with nothing drawn too), which froze the bar for over half a second per repaint. This is 0.1 ms.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -12,16 +16,15 @@ use std::mem::{size_of, zeroed};
 use std::ptr::null_mut;
 use std::sync::OnceLock;
 
-use windows::Win32::Foundation::RECT as WRECT;
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D1_ALPHA_MODE, D2D1_ALPHA_MODE_IGNORE, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F,
+    D2D1_ALPHA_MODE_IGNORE, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F,
     D2D1_PIXEL_FORMAT, D2D_RECT_F,
 };
 use windows::Win32::Graphics::Direct2D::{
     D2D1_DRAW_TEXT_OPTIONS, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
     D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_RENDER_TARGET_PROPERTIES,
-    D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE,
-    D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1DCRenderTarget, ID2D1Factory,
+    D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE,
+    D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory, ID2D1Factory, ID2D1RenderTarget,
     ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectWrite::{
@@ -34,13 +37,18 @@ use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
-use windows::Win32::Graphics::Gdi::HDC as WHDC;
-use windows::core::{PCWSTR, w};
+use windows::Win32::Graphics::Imaging::{
+    GUID_WICPixelFormat32bppBGR, GUID_WICPixelFormat32bppPBGRA, IWICBitmap, IWICImagingFactory,
+    WICBitmapCacheOnLoad, WICBitmapLockRead, WICBitmapLockWrite, WICRect,
+};
+use windows::core::{Interface, PCWSTR, w};
 use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::Graphics::Gdi::{
-    DT_CALCRECT, DrawTextW, GetCurrentObject, GetObjectW, HDC, LOGFONTW, OBJ_FONT, SetTextColor,
+    BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DT_CALCRECT, DeleteDC,
+    DeleteObject, DrawTextW, GdiFlush, GetClipBox, GetCurrentObject, GetObjectW, HBITMAP, HDC, HGDIOBJ, IntersectRect,
+    LOGFONTW, OBJ_FONT, SRCCOPY, SelectObject, SetTextColor,
 };
-use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 
 const MAX_CACHED_FORMATS: usize = 128;
 
@@ -125,6 +133,11 @@ struct FormatKey {
     ellipsis: bool,
 }
 
+/// A canvas side: whole steps, so that a slightly longer text finds room in the canvas of the last one.
+fn canvas_side(need: i32, step: i32) -> i32 {
+    (need.max(1) + step - 1) / step * step
+}
+
 impl FormatKey {
     fn new(spec: FontSpec, flags: ParsedFlags) -> Self {
         let face = optical_face(&spec.face, spec.px).to_string();
@@ -149,65 +162,153 @@ fn dwrite_dlls_present() -> bool {
     })
 }
 
+/// The factory of bitmaps in memory. Not through `CoCreateInstance`: a thread that draws text need not have started COM.
+unsafe fn imaging() -> Option<IWICImagingFactory> {
+    const SDK_VERSION: u32 = 0x0236;
+    type Create = unsafe extern "system" fn(u32, *mut *mut c_void) -> i32;
+    let dll: Vec<u16> = "windowscodecs.dll".encode_utf16().chain([0]).collect();
+    unsafe {
+        let module = LoadLibraryExW(dll.as_ptr(), null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if module.is_null() {
+            return None;
+        }
+        let create = std::mem::transmute::<unsafe extern "system" fn() -> isize, Create>(GetProcAddress(module, c"WICCreateImagingFactory_Proxy".as_ptr().cast())?);
+        let mut p = null_mut();
+        (create(SDK_VERSION, &mut p) >= 0 && !p.is_null()).then(|| IWICImagingFactory::from_raw(p))
+    }
+}
+
+/// A bitmap in memory that Direct2D draws text on, and a GDI bitmap of the same size to carry pixels from and to a DC.
+struct Canvas {
+    bmp: IWICBitmap,
+    rt: ID2D1RenderTarget,
+    brush: ID2D1SolidColorBrush,
+    dc: HDC,
+    dib: HBITMAP,
+    old: HGDIOBJ,
+    bits: *mut u32,
+    w: i32,
+    h: i32,
+}
+
+impl Drop for Canvas {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.dc, self.old);
+            DeleteObject(self.dib);
+            DeleteDC(self.dc);
+        }
+    }
+}
+
+impl Canvas {
+    unsafe fn new(factory: &ID2D1Factory, wic: &IWICImagingFactory, w: i32, h: i32, premul: bool) -> Option<Canvas> {
+        let (format, alpha_mode, antialias) = if premul {
+            (GUID_WICPixelFormat32bppPBGRA, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE)
+        } else {
+            (GUID_WICPixelFormat32bppBGR, D2D1_ALPHA_MODE_IGNORE, D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE)
+        };
+        let props = D2D1_RENDER_TARGET_PROPERTIES {
+            r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+            pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: alpha_mode },
+            dpiX: 96.0,
+            dpiY: 96.0,
+            ..Default::default()
+        };
+        unsafe {
+            let bmp = wic.CreateBitmap(w as u32, h as u32, &format, WICBitmapCacheOnLoad).ok()?;
+            let rt = factory.CreateWicBitmapRenderTarget(&bmp, &props).ok()?;
+            rt.SetTextAntialiasMode(antialias);
+            let brush = rt.CreateSolidColorBrush(&D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, None).ok()?;
+            let mut bmi: BITMAPINFO = zeroed();
+            bmi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+            (bmi.bmiHeader.biWidth, bmi.bmiHeader.biHeight) = (w, -h);
+            (bmi.bmiHeader.biPlanes, bmi.bmiHeader.biBitCount) = (1, 32);
+            let mut bits = null_mut();
+            let dc = CreateCompatibleDC(null_mut());
+            if dc.is_null() {
+                return None;
+            }
+            let dib = CreateDIBSection(dc, &bmi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+            if dib.is_null() {
+                DeleteDC(dc);
+                return None;
+            }
+            let old = SelectObject(dc, dib);
+            Some(Canvas { bmp, rt, brush, dc, dib, old, bits: bits.cast(), w, h })
+        }
+    }
+
+    /// Calls `f` with every row of the top left `w` x `h` pixels: the row in Direct2D's bitmap and the one in GDI's.
+    unsafe fn rows(&self, w: i32, h: i32, write: bool, f: impl Fn(&mut [u32], &mut [u32])) -> Option<()> {
+        let flags = if write { WICBitmapLockWrite } else { WICBitmapLockRead };
+        unsafe {
+            let lock = self.bmp.Lock(&WICRect { X: 0, Y: 0, Width: w, Height: h }, flags.0 as u32).ok()?;
+            let stride = lock.GetStride().ok()? as usize;
+            let (mut n, mut p) = (0, null_mut());
+            lock.GetDataPointer(&mut n, &mut p).ok()?;
+            for y in 0..h as usize {
+                let theirs = std::slice::from_raw_parts_mut(p.add(y * stride).cast::<u32>(), w as usize);
+                let ours = std::slice::from_raw_parts_mut(self.bits.add(y * self.w as usize), w as usize);
+                f(theirs, ours);
+            }
+        }
+        Some(())
+    }
+}
+
 struct Engine {
-    rt_opaque: ID2D1DCRenderTarget,
-    brush_opaque: ID2D1SolidColorBrush,
-    rt_alpha: Option<ID2D1DCRenderTarget>,
-    brush_alpha: Option<ID2D1SolidColorBrush>,
+    factory: ID2D1Factory,
+    wic: IWICImagingFactory,
+    canvas: [Option<Canvas>; 2], // for opaque surfaces, for premultiplied ones
     dw: IDWriteFactory,
     formats: HashMap<FormatKey, IDWriteTextFormat>,
 }
 
 impl Engine {
-    unsafe fn create_rt(
-        factory: &ID2D1Factory,
-        alpha_mode: D2D1_ALPHA_MODE,
-        grayscale: bool,
-    ) -> Option<(ID2D1DCRenderTarget, ID2D1SolidColorBrush)> {
-        let props = D2D1_RENDER_TARGET_PROPERTIES {
-            r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT,
-            pixelFormat: D2D1_PIXEL_FORMAT {
-                format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                alphaMode: alpha_mode,
-            },
-            dpiX: 96.0,
-            dpiY: 96.0,
-            ..Default::default()
-        };
-        let rt = unsafe { factory.CreateDCRenderTarget(&props) }.ok()?;
-        unsafe {
-            rt.SetTextAntialiasMode(if grayscale {
-                D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE
-            } else {
-                D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE
-            });
-        }
-        let brush = unsafe {
-            rt.CreateSolidColorBrush(&D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }, None)
-        }
-        .ok()?;
-        Some((rt, brush))
-    }
-
     unsafe fn new() -> Option<Self> {
         if !dwrite_dlls_present() {
             return None;
         }
-        let factory: ID2D1Factory =
-            unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) }.ok()?;
-        let (rt_opaque, brush_opaque) =
-            unsafe { Self::create_rt(&factory, D2D1_ALPHA_MODE_IGNORE, false) }?;
-        let (rt_alpha, brush_alpha) =
-            unsafe { Self::create_rt(&factory, D2D1_ALPHA_MODE_PREMULTIPLIED, true) }.unzip();
-        let dw: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED) }.ok()?;
-        Some(Self {
-            rt_opaque,
-            brush_opaque,
-            rt_alpha,
-            brush_alpha,
-            dw,
-            formats: HashMap::new(),
-        })
+        unsafe {
+            Some(Self {
+                factory: D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?,
+                wic: imaging()?,
+                canvas: [None, None],
+                dw: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?,
+                formats: HashMap::new(),
+            })
+        }
+    }
+
+    /// Draws with `f` over what `area` of `dc` shows now. `f` gets the point of `dc` that is the target's 0, 0.
+    unsafe fn paint(&mut self, dc: HDC, area: RECT, premul: bool, f: impl FnOnce(&ID2D1RenderTarget, &ID2D1SolidColorBrush, (i32, i32))) -> Option<()> {
+        unsafe {
+            // only what can be seen: a long text in a small window need not be drawn whole
+            let (mut seen, mut r): (RECT, RECT) = (zeroed(), area);
+            if GetClipBox(dc, &mut seen) != 0 && IntersectRect(&mut r, &area, &seen) == 0 {
+                return Some(());
+            }
+            let (w, h) = (r.right - r.left, r.bottom - r.top);
+            let slot = &mut self.canvas[premul as usize];
+            if slot.as_ref().is_none_or(|c| c.w < w || c.h < h) {
+                let (cw, ch) = slot.as_ref().map_or((0, 0), |c| (c.w, c.h));
+                *slot = None;
+                *slot = Canvas::new(&self.factory, &self.wic, canvas_side(w.max(cw), 256), canvas_side(h.max(ch), 32), premul);
+            }
+            let c = slot.as_ref()?;
+            if BitBlt(c.dc, 0, 0, w, h, dc, r.left, r.top, SRCCOPY) == 0 {
+                return None;
+            }
+            GdiFlush();
+            c.rows(w, h, true, |theirs, ours| theirs.copy_from_slice(ours))?;
+            c.rt.BeginDraw();
+            f(&c.rt, &c.brush, (r.left, r.top));
+            c.rt.EndDraw(None, None).ok()?;
+            // an opaque surface keeps the alpha it had, as with GDI: some callers tell by it what was drawn
+            c.rows(w, h, false, |theirs, ours| ours.iter_mut().zip(theirs).for_each(|(o, t)| *o = if premul { *t } else { (*o & 0xFF00_0000) | (*t & 0x00FF_FFFF) }))?;
+            (BitBlt(dc, r.left, r.top, w, h, c.dc, 0, 0, SRCCOPY) != 0).then_some(())
+        }
     }
 
     unsafe fn format(&mut self, key: FormatKey) -> Option<&IDWriteTextFormat> {
@@ -349,8 +450,8 @@ pub unsafe fn draw_text(dc: HDC, text: &str, r: RECT, color: u32, flags: u32) ->
     unsafe { draw_text_clipped(dc, text, r, r, color, flags) }
 }
 
-/// Draws `text` into `r` clipped strictly to `clip` via `BindDC` sub-rect (needed when `r` extends
-/// outside a scrolled input field, because `BindDC` does not reliably honor GDI `IntersectClipRect`).
+/// Draws `text` into `r` clipped strictly to `clip` (needed when `r` extends
+/// outside a scrolled input field).
 ///
 /// # Safety
 /// `dc` must be a valid Win32 device context for the duration of the call.
@@ -375,13 +476,6 @@ pub unsafe fn draw_text_clipped(
     let utf16: Vec<u16> = text.encode_utf16().collect();
     let (cr, cg, cb) = colorref_to_rgb(color);
     let d2d_col = D2D1_COLOR_F { r: cr, g: cg, b: cb, a: 1.0 };
-    let wrc = WRECT { left: clip.left, top: clip.top, right: clip.right, bottom: clip.bottom };
-    let dr = D2D_RECT_F {
-        left: (r.left - clip.left) as f32,
-        top: (r.top - clip.top) as f32,
-        right: (r.right - clip.left) as f32,
-        bottom: (r.bottom - clip.top) as f32,
-    };
     let opts = draw_options(parsed.no_clip);
 
     let ok = with_engine(|slot| {
@@ -392,29 +486,17 @@ pub unsafe fn draw_text_clipped(
             Some(f) => f.clone(),
             None => return false,
         };
-        let (rt, brush) = if premul {
-            // Never fall back to opaque ClearType on translucent surfaces (avoids opaque halo).
-            match (&eng.rt_alpha, &eng.brush_alpha) {
-                (Some(rt), Some(br)) => (rt, br),
-                _ => return false,
-            }
-        } else {
-            (&eng.rt_opaque, &eng.brush_opaque)
+        let done = unsafe {
+            eng.paint(dc, clip, premul, |rt, brush, (x, y)| {
+                let dr = D2D_RECT_F { left: (r.left - x) as f32, top: (r.top - y) as f32, right: (r.right - x) as f32, bottom: (r.bottom - y) as f32 };
+                brush.SetColor(&d2d_col);
+                rt.DrawText(&utf16, &fmt, &dr, brush, opts, DWRITE_MEASURING_MODE_NATURAL);
+            })
         };
-        if unsafe { rt.BindDC(WHDC(dc as _), &wrc) }.is_err() {
-            *slot = None;
-            return false;
+        if done.is_none() {
+            *slot = None; // made again for the next text
         }
-        unsafe {
-            rt.BeginDraw();
-            brush.SetColor(&d2d_col);
-            rt.DrawText(&utf16, &fmt, &dr, brush, opts, DWRITE_MEASURING_MODE_NATURAL);
-        }
-        if unsafe { rt.EndDraw(None, None) }.is_err() {
-            *slot = None; // recreate cleanly after GPU reset / RDP reconnect
-            return false;
-        }
-        true
+        done.is_some()
     });
 
     if !ok {
@@ -423,7 +505,7 @@ pub unsafe fn draw_text_clipped(
     ok
 }
 
-/// Draws a batch of strings with a single `BindDC` / `BeginDraw` / `EndDraw` pass (e.g. emoji grids).
+/// Draws a batch of strings in a single pass (e.g. emoji grids).
 /// Each item is `(text, rect, px, colorref)`.
 ///
 /// # Safety
@@ -441,7 +523,6 @@ pub unsafe fn draw_text_batch(
     }
     let parsed = parse_flags(flags);
     let opts = draw_options(parsed.no_clip);
-    let wrc = WRECT { left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom };
 
     with_engine(|slot| {
         let Some(eng) = slot.as_mut() else {
@@ -455,31 +536,21 @@ pub unsafe fn draw_text_batch(
                 None => return false,
             }
         }
-        if unsafe { eng.rt_opaque.BindDC(WHDC(dc as _), &wrc) }.is_err() {
+        let done = unsafe {
+            eng.paint(dc, bounds, false, |rt, brush, (x, y)| {
+                for (&(ch, r, _, col), fmt) in draws.iter().zip(fmts.iter()) {
+                    let (cr, cg, cb) = colorref_to_rgb(col);
+                    let utf16: Vec<u16> = ch.encode_utf16().collect();
+                    let dr = D2D_RECT_F { left: (r.left - x) as f32, top: (r.top - y) as f32, right: (r.right - x) as f32, bottom: (r.bottom - y) as f32 };
+                    brush.SetColor(&D2D1_COLOR_F { r: cr, g: cg, b: cb, a: 1.0 });
+                    rt.DrawText(&utf16, fmt, &dr, brush, opts, DWRITE_MEASURING_MODE_NATURAL);
+                }
+            })
+        };
+        if done.is_none() {
             *slot = None;
-            return false;
         }
-        unsafe { eng.rt_opaque.BeginDraw() };
-        for (&(ch, r, _, col), fmt) in draws.iter().zip(fmts.iter()) {
-            let (cr, cg, cb) = colorref_to_rgb(col);
-            let d2d_col = D2D1_COLOR_F { r: cr, g: cg, b: cb, a: 1.0 };
-            let utf16: Vec<u16> = ch.encode_utf16().collect();
-            let dr = D2D_RECT_F {
-                left: (r.left - bounds.left) as f32,
-                top: (r.top - bounds.top) as f32,
-                right: (r.right - bounds.left) as f32,
-                bottom: (r.bottom - bounds.top) as f32,
-            };
-            unsafe {
-                eng.brush_opaque.SetColor(&d2d_col);
-                eng.rt_opaque.DrawText(&utf16, fmt, &dr, &eng.brush_opaque, opts, DWRITE_MEASURING_MODE_NATURAL);
-            }
-        }
-        if unsafe { eng.rt_opaque.EndDraw(None, None) }.is_err() {
-            *slot = None;
-            return false;
-        }
-        true
+        done.is_some()
     })
 }
 
@@ -521,6 +592,72 @@ pub unsafe fn measure_text(dc: HDC, text: &str, max_w: i32, flags: u32) -> (i32,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows_sys::Win32::Graphics::Gdi::CreateFontW;
+
+    /// A 200 x 40 surface with one colour, text drawn on it by `f`, its pixels before and after.
+    fn drawn(fill: u32, f: impl FnOnce(HDC)) -> Vec<u32> {
+        unsafe {
+            let mut bmi: BITMAPINFO = zeroed();
+            bmi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+            (bmi.bmiHeader.biWidth, bmi.bmiHeader.biHeight, bmi.bmiHeader.biPlanes, bmi.bmiHeader.biBitCount) = (200, -40, 1, 32);
+            let mut bits = null_mut();
+            let dc = CreateCompatibleDC(null_mut());
+            let dib = CreateDIBSection(dc, &bmi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+            let old = SelectObject(dc, dib);
+            let face: Vec<u16> = "Segoe UI".encode_utf16().chain([0]).collect();
+            let font = CreateFontW(-15, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr());
+            let old_font = SelectObject(dc, font);
+            let px = std::slice::from_raw_parts_mut(bits.cast::<u32>(), 200 * 40);
+            px.fill(fill);
+            f(dc);
+            GdiFlush();
+            let out = px.to_vec();
+            SelectObject(dc, old_font);
+            DeleteObject(font);
+            SelectObject(dc, old);
+            DeleteObject(dib);
+            DeleteDC(dc);
+            out
+        }
+    }
+
+    const BOX: RECT = RECT { left: 20, top: 5, right: 120, bottom: 35 };
+
+    fn inside(i: usize) -> bool {
+        (20..120).contains(&(i % 200)) && (5..35).contains(&(i / 200))
+    }
+
+    #[test]
+    fn text_is_drawn_in_its_box_and_keeps_the_alpha_of_an_opaque_surface() {
+        // a thread that never started COM, as most of ours
+        std::thread::spawn(|| {
+            let px = drawn(0x0010_2030, |dc| assert!(unsafe { draw_text(dc, "YRust 12:45", BOX, 0x00FF_FFFF, FLAG_SINGLELINE | FLAG_VCENTER) }));
+            assert!(px.iter().enumerate().filter(|(i, p)| inside(*i) && **p != 0x0010_2030).count() > 50);
+            assert!(px.iter().enumerate().all(|(i, p)| inside(i) || *p == 0x0010_2030));
+            assert!(px.iter().all(|p| p >> 24 == 0));
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn text_on_a_translucent_surface_brings_its_own_alpha() {
+        let px = drawn(0, |dc| {
+            let _pm = premultiplied_scope(true);
+            assert!(unsafe { draw_text(dc, "YRust", BOX, 0x00FF_FFFF, FLAG_SINGLELINE) });
+        });
+        assert!(px.iter().any(|p| p >> 24 > 200));
+        assert!(px.iter().all(|p| (p & 255) <= p >> 24)); // premultiplied
+    }
+
+    #[test]
+    fn a_text_reaching_over_the_surface_is_cut() {
+        let wide = RECT { left: -50, top: -10, right: 900, bottom: 400 };
+        let px = drawn(0, |dc| assert!(unsafe { draw_text(dc, "a long text ".repeat(30).as_str(), wide, 0x00FF_FFFF, FLAG_WORDBREAK) }));
+        assert!(px.iter().any(|p| *p != 0));
+        assert_eq!(canvas_side(1, 256), 256);
+        assert_eq!(canvas_side(257, 256), 512);
+    }
 
     #[test]
     fn optical_face_switches_to_display_at_large_sizes() {

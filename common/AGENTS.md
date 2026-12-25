@@ -30,7 +30,7 @@ Use it with `#[macro_use] extern crate yrust_common;` at the crate root.
 | `crash.rs` | `log_panics(name)`, first in `main`: writes a panic to `%LOCALAPPDATA%\YRust\<name>-crash.log` |
 | `files.rs`, `wallpaper.rs` | file-manager commands subset, the desktop wallpaper bitmap |
 | `mem.rs`, `eco.rs`, `audio.rs`, `utf16.rs` | memory lists, efficiency mode, Core Audio (feature `audio`), UTF-16 rules |
-| `dwrite.rs` | shared DirectWrite + Direct2D text rendering and measurement onto GDI DCs (feature `dwrite`), with GDI fallback |
+| `dwrite.rs` | shared DirectWrite + Direct2D text rendering and measurement onto GDI DCs (feature `dwrite`), with GDI fallback. Drawn in memory and copied over: never use `ID2D1DCRenderTarget`, whose every pass costs 30 to 50 ms on some PCs with two graphics cards |
 
 ## Rules
 
