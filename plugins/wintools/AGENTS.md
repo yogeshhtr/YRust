@@ -13,9 +13,9 @@ registry. Do not run those paths to try a change; test pure logic only. Every re
 |---|---|
 | `main.rs` | argument dispatch; tool order = icon resource ids in `app.rc` |
 | `gui.rs` | the Win32 wrappers every tool uses: window, controls, list, tree, dialogs |
-| `theme.rs`, `anim.rs`, `draw.rs`, `look_order.rs` | painting in the style from `common::style`; motion; hand-painted surfaces; RichEdit look order |
+| `theme.rs`, `anim.rs`, `draw.rs`, `smooth.rs`, `look_order.rs` | painting in the style from `common::style` (or a tool's own `Look`); motion; hand-painted surfaces; anti-aliased shapes; RichEdit look order |
 | `notepad.rs`, `richedit.rs` | tabbed RichEdit editor and the declarations `windows-sys` lacks |
-| `calc.rs` | standard, scientific, programmer, converter |
+| `calc.rs`, `calc/` | the calculator, after Yogi Calc: the window; `engine.rs` (formulas, saved names, equations), `calculus.rs`, `units.rs`, `prog.rs` have no Windows calls |
 | `regedit.rs`, `regsearch.rs`, `regperm.rs` | registry editor, search, permissions |
 | `events.rs` | event log viewer |
 | `devices.rs`, `disks.rs` | Device Manager, Disk Management |

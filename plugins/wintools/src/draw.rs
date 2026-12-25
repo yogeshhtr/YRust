@@ -30,17 +30,9 @@ pub fn fill(dc: HDC, r: &RECT, colour: u32) {
     }
 }
 
-/// A rounded rectangle; `radius` is the corner's diameter, as RoundRect takes it.
+/// A rounded rectangle; `radius` is the corner's diameter.
 pub fn round(dc: HDC, r: &RECT, radius: i32, back: u32, border: Option<u32>) {
-    unsafe {
-        let (pen, brush) = (CreatePen(PS_SOLID, 1, border.unwrap_or(back)), CreateSolidBrush(back));
-        let (op, ob) = (SelectObject(dc, pen), SelectObject(dc, brush));
-        RoundRect(dc, r.left, r.top, r.right, r.bottom, radius, radius);
-        SelectObject(dc, op);
-        SelectObject(dc, ob);
-        DeleteObject(pen);
-        DeleteObject(brush);
-    }
+    crate::smooth::panel(dc, *r, back, border, radius);
 }
 
 pub fn text(dc: HDC, s: &str, r: RECT, colour: u32, f: &Font, format: u32) {

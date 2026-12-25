@@ -17,6 +17,7 @@ mod regedit;
 mod regperm;
 mod regsearch;
 mod richedit;
+mod smooth;
 mod theme;
 
 /// Order = icon resource ids 1.. in app.rc.

@@ -7,12 +7,32 @@ use windows_sys::Win32::{
     Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*},
     UI::Shell::{DefSubclassProc, SetWindowSubclass},
 };
-use yrust_common::style::{self, Style, pal};
+use yrust_common::style::{self, Pal, Style};
 
 thread_local! {
-    static BG: Cell<(u32, isize)> = const { Cell::new((0, 0)) };
+    static BRUSHES: RefCell<Vec<(u32, isize)>> = const { RefCell::new(Vec::new()) };
+    static LOOK: Cell<Option<Look>> = const { Cell::new(None) };
     static FONT: Cell<isize> = const { Cell::new(0) };
     static MENU: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) }; // labels of the owner-drawn menu items
+}
+
+/// A tool with colours of its own (the calculator) instead of the style's.
+#[derive(Clone, Copy)]
+pub struct Look {
+    pub pal: fn() -> &'static Pal,
+    /// behind the text of the fields
+    pub field: fn() -> u32,
+    /// (kind - KIND_KEY, switched on) of a button: what is behind it, its face, its text
+    pub key: fn(usize, bool) -> [u32; 3],
+}
+
+/// Before the window's controls are made.
+pub fn set_look(look: Look) {
+    LOOK.set(Some(look));
+}
+
+fn pal() -> &'static Pal {
+    LOOK.get().map_or_else(style::pal, |l| (l.pal)())
 }
 
 /// The interface face of the current style (for hand-painted text drawn with draw::Font).
@@ -38,17 +58,16 @@ fn face(s: Style) -> &'static str {
     }
 }
 
-/// One brush for the colour in use. Menus keep the handle, so it is replaced only when the colour changes:
-/// the old one is not deleted (a handful per style switch), another window may still paint with it.
-fn brush() -> HBRUSH {
-    let colour = pal().bg;
-    let (made_for, brush) = BG.get();
-    if brush != 0 && made_for == colour {
-        return brush as HBRUSH;
-    }
-    let brush = unsafe { CreateSolidBrush(colour) };
-    BG.set((colour, brush as isize));
-    brush
+/// One brush per colour, never deleted: menus keep the handle, and there are only a handful per style.
+fn brush(colour: u32) -> HBRUSH {
+    BRUSHES.with_borrow_mut(|v| {
+        if let Some(b) = v.iter().find(|b| b.0 == colour) {
+            return b.1 as HBRUSH;
+        }
+        let b = unsafe { CreateSolidBrush(colour) };
+        v.push((colour, b as isize));
+        b
+    })
 }
 
 /// The darker band behind notepad's tabs; the title bar takes it too.
@@ -62,7 +81,7 @@ pub fn menu_bg(m: HMENU) {
     let mut mi: MENUINFO = unsafe { std::mem::zeroed() };
     mi.cbSize = size_of::<MENUINFO>() as u32;
     mi.fMask = MIM_BACKGROUND | MIM_APPLYTOSUBMENUS;
-    mi.hbrBack = brush();
+    mi.hbrBack = brush(pal().bg);
     unsafe { SetMenuInfo(m, &mi) };
 }
 
@@ -92,6 +111,14 @@ pub fn hook(main: HWND) {
     unsafe { SetWindowSubclass(main, Some(window_proc), 1, 0) };
 }
 
+/// Runs a menu made for one use and forgets its labels afterwards.
+pub fn passing_menu<T>(f: impl FnOnce() -> T) -> T {
+    let n = MENU.with_borrow(|m| m.len());
+    let out = f();
+    MENU.with_borrow_mut(|m| m.truncate(n));
+    out
+}
+
 pub fn add_menu_label(s: &str) -> usize {
     MENU.with_borrow_mut(|m| {
         m.push(s.to_string());
@@ -113,7 +140,8 @@ pub fn text_colour(edit: HWND, colour: u32) {
     f.dwMask = CFM_COLOR;
     f.crTextColor = colour;
     let dirty = send(edit, EM_GETMODIFY, 0, 0);
-    for scope in [SCF_DEFAULT, SCF_ALL] {
+    let rich = send(edit, EM_GETTEXTMODE, 0, 0) as u32 & TM_PLAINTEXT == 0;
+    for scope in [SCF_DEFAULT, SCF_ALL].into_iter().take(if rich { 1 } else { 2 }) {
         send(edit, EM_SETCHARFORMAT, scope as usize, &f as *const _ as isize);
     }
     send(edit, EM_SETMODIFY, dirty as usize, 0);
@@ -192,8 +220,8 @@ unsafe extern "system" fn scale_child(h: HWND, lp: LPARAM) -> i32 {
     let font = send(h, WM_GETFONT, 0, 0);
     if font != 0 && font == s.ui_old {
         send(h, WM_SETFONT, s.ui_new as usize, 1);
-    } else if font != 0 && font != s.ui_new && class == "edit" {
-        // a field with a font of its own (the calculator's display)
+    } else if font != 0 && font != s.ui_new && class == "edit" && LOOK.get().is_none() {
+        // a field with a font of its own; a tool with a look of its own does it itself
         unsafe {
             let mut lf: LOGFONTW = std::mem::zeroed();
             if GetObjectW(font as _, size_of::<LOGFONTW>() as i32, (&mut lf as *mut LOGFONTW).cast()) != 0 {
@@ -240,7 +268,7 @@ fn apply(main: HWND) {
             let mut mi: MENUINFO = std::mem::zeroed();
             mi.cbSize = size_of::<MENUINFO>() as u32;
             mi.fMask = MIM_BACKGROUND | MIM_APPLYTOSUBMENUS;
-            mi.hbrBack = brush();
+            mi.hbrBack = brush(pal().bg);
             SetMenuInfo(bar, &mi);
             DrawMenuBar(main);
         }
@@ -261,6 +289,7 @@ fn restyle(main: HWND) {
     }
     apply(main);
     crate::gui::apply_icon(main);
+    unsafe { PostMessageW(main, RESTYLED, 0, 0) };
 }
 
 fn draw_menu(d: &DRAWITEMSTRUCT) {
@@ -342,6 +371,12 @@ fn draw_button(c: &NMCUSTOMDRAW) -> Option<LRESULT> {
             draw::round(c.hdc, &c.rc, radius, mix(p.accent, ink, if pressed { 0.25 } else { level * 0.14 }), None);
             label(c.hdc, &caption, c.rc, ink, DT_CENTER | DT_NOPREFIX);
         }
+        k if k >= KIND_KEY => {
+            let [behind, back, ink] = LOOK.get().map_or([p.bg, p.active, p.text], |l| (l.key)(k - KIND_KEY, active));
+            fill(c.hdc, &c.rc, behind);
+            draw::round(c.hdc, &c.rc, px(16), mix(back, ink, if pressed { 0.28 } else { level * 0.12 }), None);
+            label(c.hdc, &caption, c.rc, ink, DT_CENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        }
         _ => {
             let border = if c.uItemState & CDIS_FOCUS != 0 { p.accent } else { p.line };
             let back = if pressed { p.active } else { mix(p.bg, p.active, level) };
@@ -412,13 +447,14 @@ unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
             WM_ERASEBKGND => {
                 let mut r: RECT = std::mem::zeroed();
                 GetClientRect(h, &mut r);
-                FillRect(wp as HDC, &r, brush());
+                FillRect(wp as HDC, &r, brush(pal().bg));
                 return 1;
             }
             WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC | WM_CTLCOLORLISTBOX | WM_CTLCOLORBTN => {
                 SetTextColor(wp as HDC, pal().text);
-                SetBkColor(wp as HDC, pal().bg);
-                return brush() as LRESULT;
+                let back = LOOK.get().filter(|_| msg == WM_CTLCOLOREDIT).map_or(pal().bg, |l| (l.field)());
+                SetBkColor(wp as HDC, back);
+                return brush(back) as LRESULT;
             }
             WM_MEASUREITEM if (*(lp as *const MEASUREITEMSTRUCT)).CtlType == ODT_MENU => {
                 measure_menu(h, &mut *(lp as *mut MEASUREITEMSTRUCT));

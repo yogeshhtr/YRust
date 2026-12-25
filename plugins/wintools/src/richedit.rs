@@ -14,6 +14,7 @@ pub const EM_SETEVENTMASK: u32 = WM_USER + 69;
 pub const EM_SETUNDOLIMIT: u32 = WM_USER + 82;
 pub const EM_REDO: u32 = WM_USER + 84;
 pub const EM_SETTEXTMODE: u32 = WM_USER + 89;
+pub const EM_GETTEXTMODE: u32 = WM_USER + 90;
 pub const EM_GETTEXTLENGTHEX: u32 = WM_USER + 95;
 pub const EM_FINDTEXTEXW: u32 = WM_USER + 124;
 pub const EM_GETSCROLLPOS: u32 = WM_USER + 221;

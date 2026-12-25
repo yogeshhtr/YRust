@@ -51,6 +51,8 @@ pub fn set_dpi(v: i32) {
 /// Posted to the main window after it moved to another scaling: RichEdit takes its font once Windows is done with it.
 /// wparam = the old DPI, lparam = the new one.
 pub const RESCALED: u32 = WM_APP + 90;
+/// Posted to a window after the style changed and its controls were recoloured.
+pub const RESTYLED: u32 = WM_APP + 91;
 
 /// WM_DPICHANGED: fonts, columns, menu and size for the new monitor. A dialog keeps its size: it belongs to the main
 /// window, whose scaling the tool draws at.
@@ -227,6 +229,14 @@ pub fn place(h: HWND, x: i32, y: i32, cx: i32, cy: i32) {
     unsafe { MoveWindow(h, x, y, cx.max(0), cy.max(0), 1) };
 }
 
+/// Puts text on the clipboard, by way of a field nobody sees.
+pub fn copy_text(owner: HWND, s: &str) {
+    let e = ctl(owner, "EDIT", s, 0, 0, 0);
+    send(e, EM_SETSEL, 0, -1);
+    send(e, WM_COPY, 0, 0);
+    unsafe { DestroyWindow(e) };
+}
+
 pub fn client(h: HWND) -> (i32, i32) {
     let mut r: RECT = unsafe { std::mem::zeroed() };
     unsafe { GetClientRect(h, &mut r) };
@@ -375,14 +385,30 @@ unsafe extern "system" fn prompt_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
 
 /// A modal one-line input box. None = cancelled.
 pub fn prompt(owner: HWND, title: &str, initial: &str) -> Option<String> {
-    let h = window("wintools-prompt", title, 420, 140, prompt_proc, WS_POPUP | WS_CAPTION | WS_SYSMENU, WS_EX_DLGMODALFRAME);
-    // not id 1: that is IDOK, and the edit's focus notice would press it
-    let edit = ctl(h, "EDIT", initial, WS_TABSTOP | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE, 100);
-    send(edit, EM_SETLIMITTEXT, 0x10000, 0);
+    form(owner, title, &[("", initial)])?.pop()
+}
+
+/// A modal box with a line for each (label, first text). None = cancelled.
+pub fn form(owner: HWND, title: &str, fields: &[(&str, &str)]) -> Option<Vec<String>> {
+    let n = fields.len() as i32;
+    let h = window("wintools-prompt", title, 420, 104 + 36 * n, prompt_proc, WS_POPUP | WS_CAPTION | WS_SYSMENU, WS_EX_DLGMODALFRAME);
+    let (cx, cy) = client(h);
+    let left = if fields.iter().all(|f| f.0.is_empty()) { 0 } else { px(100) };
+    let mut edits = Vec::new();
+    for (i, (label, initial)) in fields.iter().enumerate() {
+        let y = px(16 + 36 * i as i32);
+        if left > 0 {
+            place(ctl(h, "STATIC", label, 0, 0, 200 + i), px(12), y + px(4), left - px(8), px(22));
+        }
+        // ids from 100: 1 is IDOK, and the edit's focus notice would press it
+        let edit = ctl(h, "EDIT", initial, WS_TABSTOP | ES_AUTOHSCROLL as u32, WS_EX_CLIENTEDGE, 100 + i);
+        send(edit, EM_SETLIMITTEXT, 0x10000, 0);
+        place(edit, px(12) + left, y, cx - px(24) - left, px(26));
+        edits.push(edit);
+    }
     let ok = ctl(h, "BUTTON", "OK", WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 0, IDOK as usize);
     let no = ctl(h, "BUTTON", yrust_common::t!("Отмена", "Cancel", tw: "取消", uk: "Скасувати"), WS_TABSTOP, 0, IDCANCEL as usize);
-    let (cx, cy) = client(h);
-    place(edit, px(12), px(16), cx - px(24), px(24));
+    set_kind(ok, KIND_ACCENT);
     place(ok, cx - px(196), cy - px(40), px(90), px(28));
     place(no, cx - px(100), cy - px(40), px(90), px(28));
     theme::attach(h);
@@ -394,8 +420,8 @@ pub fn prompt(owner: HWND, title: &str, initial: &str) -> Option<String> {
         EnableWindow(owner, 0);
         crate::anim::open(h);
         ShowWindow(h, SW_SHOW);
-        SetFocus(edit);
-        send(edit, EM_SETSEL, 0, -1);
+        SetFocus(edits[0]);
+        send(edits[0], EM_SETSEL, 0, -1);
         let mut m: MSG = std::mem::zeroed();
         while PROMPT.get() == 0 && yrust_common::msg::next(&mut m) {
             if IsDialogMessageW(h, &m) == 0 {
@@ -403,7 +429,7 @@ pub fn prompt(owner: HWND, title: &str, initial: &str) -> Option<String> {
                 DispatchMessageW(&m);
             }
         }
-        let r = (PROMPT.get() == 1).then(|| text(edit));
+        let r = (PROMPT.get() == 1).then(|| edits.iter().map(|&e| text(e)).collect());
         EnableWindow(owner, 1);
         DestroyWindow(h);
         SetForegroundWindow(owner);
@@ -418,6 +444,7 @@ pub const KIND_TAB: usize = 1;
 pub const KIND_FLAT: usize = 2;
 pub const KIND_FLAT_STRIP: usize = 3; // flat, on the darker tab strip
 pub const KIND_ACCENT: usize = 4;
+pub const KIND_KEY: usize = 10; // and up: coloured by theme::Look
 
 pub fn set_kind(button: HWND, kind: usize) {
     unsafe { SetPropW(button, w("wr-kind").as_ptr(), kind as HANDLE) };
