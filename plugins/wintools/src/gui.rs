@@ -231,7 +231,7 @@ pub fn place(h: HWND, x: i32, y: i32, cx: i32, cy: i32) {
 
 /// Puts text on the clipboard, by way of a field nobody sees.
 pub fn copy_text(owner: HWND, s: &str) {
-    let e = ctl(owner, "EDIT", s, 0, 0, 0);
+    let e = ctl(owner, "EDIT", s, ES_MULTILINE as u32, 0, 0);
     send(e, EM_SETSEL, 0, -1);
     send(e, WM_COPY, 0, 0);
     unsafe { DestroyWindow(e) };

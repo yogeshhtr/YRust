@@ -363,7 +363,7 @@ fn draw_button(c: &NMCUSTOMDRAW) -> Option<LRESULT> {
             if t > 0.0 {
                 draw::round(c.hdc, &c.rc, radius, mix(base, p.hover, t), None);
             }
-            label(c.hdc, &caption, c.rc, p.text, DT_CENTER | DT_NOPREFIX);
+            label(c.hdc, &caption, c.rc, if active { p.accent } else { p.text }, DT_CENTER | DT_NOPREFIX);
         }
         KIND_ACCENT => {
             fill(c.hdc, &c.rc, p.bg);

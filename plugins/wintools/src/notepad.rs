@@ -1,7 +1,9 @@
-//! Tabs of RichEdit controls in plain-text mode: many-step undo and redo, find and replace, zoom, font and printing.
+//! Tabs of RichEdit controls: many-step undo and redo, find and replace, zoom, font and printing. Markdown tabs are styled
+//! while they are typed (live.rs), all others are plain text.
 use crate::{
     draw::{self, Font},
     gui::*,
+    live,
     richedit::*,
     theme,
 };
@@ -191,7 +193,7 @@ fn titles() {
 
 fn apply_font(e: HWND) {
     let f = FACE.with_borrow(|f| *f);
-    let font = f.map_or_else(|| crate::gui::font("Consolas", 11), |lf| unsafe { CreateFontIndirectW(&lf) });
+    let font = f.map_or_else(|| crate::gui::font(if live::is(e) { "Segoe UI" } else { "Consolas" }, 11), |lf| unsafe { CreateFontIndirectW(&lf) });
     let dirty = send(e, EM_GETMODIFY, 0, 0);
     // WM_SETFONT replaces RichEdit's default character format: the colour must be set again after it.
     crate::look_order::apply(
@@ -202,6 +204,100 @@ fn apply_font(e: HWND) {
         || crate::theme::colour(e),
     );
     send(e, EM_SETMODIFY, dirty as usize, 0);
+    live::ask(e, true);
+}
+
+// ---- Markdown ----
+const FORMAT: usize = 110; // the switch, then a button for each of these
+const FORMATS: [(&str, i32); 9] = [("H", 30), ("B", 30), ("I", 30), ("S", 30), ("<>", 34), ("Link", 42), ("•", 30), ("☑", 32), ("❝", 30)];
+
+fn setting() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("APPDATA")?).join(r"YRust\notepad.txt"))
+}
+
+/// Are new tabs Markdown? Yes until it was switched off in one.
+fn new_is_markdown() -> bool {
+    !setting().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|s| s.trim() == "markdown=off")
+}
+
+fn is_markdown(p: &Path) -> bool {
+    p.extension().is_some_and(|e| ["md", "markdown", "mdown", "mkd"].iter().any(|m| e.eq_ignore_ascii_case(m)))
+}
+
+/// Styled or plain, for an edit whose text is put in next.
+fn set_mode(e: HWND, markdown: bool) {
+    if live::is(e) != markdown {
+        live::set(e, markdown);
+        apply_font(e);
+        toolbar();
+    }
+}
+
+/// Switches the current tab over, its text as it was.
+fn set_markdown(on: bool) {
+    let e = edit();
+    let s = text(e);
+    if on && !live::fits(&s) {
+        return info(main_h(), t!("Файл слишком велик для Markdown.", "The file is too large to be shown as Markdown."));
+    }
+    let (dirty, sel) = (modified(e), live::selection(e));
+    set_mode(e, on);
+    set_text(e, &s);
+    send(e, EM_EMPTYUNDOBUFFER, 0, 0);
+    send(e, EM_SETMODIFY, dirty as usize, 0);
+    live::select(e, sel);
+    live::ask(e, true);
+    titles();
+}
+
+/// Shows the format buttons for a Markdown tab, at the right of the menus.
+fn toolbar() {
+    if DOCS.with_borrow(Vec::is_empty) {
+        return;
+    }
+    let h = main_h();
+    let on = live::is(edit());
+    let button = |i: usize| unsafe { GetDlgItem(h, (FORMAT + i) as i32) };
+    unsafe {
+        SetPropW(button(0), w("wr-active").as_ptr(), on as usize as HANDLE);
+        InvalidateRect(button(0), std::ptr::null(), 0);
+    }
+    let (y, high) = (px(STRIP) + px(3), px(ROW) - px(6));
+    let mut x = client(h).0 - px(98);
+    place(button(0), x, y, px(90), high);
+    let all: i32 = FORMATS.iter().map(|f| px(f.1 + 2)).sum();
+    let show = on && x - all > px(6 + 3 * 72);
+    x -= all + px(6);
+    for (i, f) in FORMATS.iter().enumerate() {
+        place(button(i + 1), x, y, px(f.1), high);
+        unsafe { ShowWindow(button(i + 1), if show { SW_SHOWNA } else { SW_HIDE }) };
+        x += px(f.1 + 2);
+    }
+}
+
+fn format(i: usize) {
+    let e = edit();
+    if !live::is(e) {
+        return;
+    }
+    match i {
+        0 => live::prefix(e, "# "),
+        1 => live::wrap(e, "**"),
+        2 => live::wrap(e, "*"),
+        3 => live::wrap(e, "~~"),
+        4 => live::wrap(e, "`"),
+        5 => live::link(e),
+        6 => live::prefix(e, "- "),
+        7 => live::prefix(e, "- [ ] "),
+        _ => live::prefix(e, "> "),
+    }
+    unsafe { SetFocus(e) };
+}
+
+/// What the save box offers first: .md where Markdown is used.
+fn save_filter(d: &Doc) -> &'static str {
+    let e = d.edit as HWND;
+    if d.path.as_deref().map_or_else(|| live::used(e), is_markdown) { "*.md|*.md|*.txt|*.txt|*.*|*.*|" } else { "*.txt|*.txt|*.md|*.md|*.*|*.*|" }
 }
 
 fn margins(e: HWND) {
@@ -243,6 +339,7 @@ fn layout() {
     for i in 0..3 {
         place(unsafe { GetDlgItem(h, (MENUS + i) as i32) }, px(6) + i as i32 * px(72), strip + px(3), px(68), row - px(6));
     }
+    toolbar();
     unsafe { InvalidateRect(h, std::ptr::null(), 0) };
 }
 
@@ -327,6 +424,7 @@ fn switch(i: usize) {
         }
     }
     titles();
+    toolbar();
     unsafe { SetFocus(edit()) };
 }
 
@@ -337,6 +435,7 @@ fn new_tab() {
     send(e, EM_EXLIMITTEXT, 0, 0x7FFF_FFFE);
     send(e, EM_SETUNDOLIMIT, 1000, 0);
     send(e, EM_SETEVENTMASK, 0, (ENM_CHANGE | ENM_SELCHANGE) as isize);
+    live::set(e, new_is_markdown());
     margins(e);
     apply_font(e); // sets the colour too, after the font
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(200);
@@ -372,6 +471,7 @@ fn close_tab() {
     // before the windows go: destroying the focused one sends messages that look the current tab up
     let cur = CUR.get().min(DOCS.with_borrow(Vec::len) - 1);
     CUR.set(cur);
+    live::forget(d.edit as HWND);
     unsafe {
         DestroyWindow(d.edit as HWND);
         DestroyWindow(d.tab as HWND);
@@ -499,9 +599,11 @@ fn reload(d: &mut Doc, bytes: Vec<u8>) -> bool {
     };
     let e = d.edit as HWND;
     let lf = s.contains('\n') && !s.contains("\r\n");
+    set_mode(e, live::is(e) && live::fits(&s));
     set_text(e, &s);
     send(e, EM_EMPTYUNDOBUFFER, 0, 0);
     send(e, EM_SETMODIFY, 0, 0);
+    live::ask(e, true);
     (d.enc, d.lf, d.disk) = (enc, lf, Some(bytes));
     let updated = d.clone();
     DOCS.with_borrow_mut(|all| all[CUR.get()] = updated);
@@ -638,7 +740,7 @@ fn save(ask: bool) -> bool {
     let picked = ask || d.path.is_none();
     if picked {
         let initial = d.path.as_ref().map_or(String::new(), |p| p.display().to_string());
-        let Some(p) = save_file(main, &initial, "*.txt|*.txt|*.*|*.*|") else { return false };
+        let Some(p) = save_file(main, &initial, save_filter(&d)) else { return false };
         d.path = Some(p);
         d.disk = None;
     } else if let Some(p) = d.path.clone() {
@@ -659,7 +761,7 @@ fn save(ask: bool) -> bool {
                     }
                     Choice::SaveAs => {
                         let initial = p.display().to_string();
-                        let Some(np) = save_file(main, &initial, "*.txt|*.txt|*.*|*.*|") else { return false };
+                        let Some(np) = save_file(main, &initial, save_filter(&d)) else { return false };
                         d.path = Some(np);
                         d.disk = None;
                     }
@@ -690,6 +792,9 @@ fn save(ask: bool) -> bool {
     let e = d.edit as HWND;
     DOCS.with_borrow_mut(|all| all[CUR.get()] = d);
     send(e, EM_SETMODIFY, 0, 0);
+    if picked && is_markdown(&p) && !live::is(e) && live::fits(&text(e)) {
+        set_markdown(true);
+    }
     titles();
     true
 }
@@ -786,9 +891,11 @@ fn open(p: PathBuf) {
     }
     let e = edit();
     let lf = s.contains('\n') && !s.contains("\r\n");
+    set_mode(e, is_markdown(&p) && live::fits(&s));
     set_text(e, &s);
     send(e, EM_EMPTYUNDOBUFFER, 0, 0);
     send(e, EM_SETMODIFY, 0, 0);
+    live::ask(e, true);
     DOCS.with_borrow_mut(|all| {
         let d = &mut all[CUR.get()];
         (d.path, d.enc, d.lf, d.disk) = (Some(p), enc, lf, Some(bytes));
@@ -843,6 +950,7 @@ fn replace() {
         // one replacement of everything, so one Ctrl+Z takes it all back
         send(e, EM_SETSEL, 0, -1);
         send(e, EM_REPLACESEL, 1, w(&new).as_ptr() as isize);
+        live::ask(e, true);
         titles();
     }
 }
@@ -910,7 +1018,7 @@ fn print_pages(e: HWND, dc: HDC, area: RECT) {
     if visible {
         send(e, WM_SETREDRAW, 0, 0);
     }
-    crate::theme::text_colour(e, 0);
+    if live::is(e) { live::paper(e) } else { crate::theme::text_colour(e, 0) }
     unsafe {
         let mut len_q: GETTEXTLENGTHEX = std::mem::zeroed();
         len_q.flags = GTL_NUMCHARS | GTL_PRECISE;
@@ -931,6 +1039,9 @@ fn print_pages(e: HWND, dc: HDC, area: RECT) {
         }
         send(e, EM_FORMATRANGE, 0, 0);
         crate::theme::colour(e);
+        if live::is(e) {
+            live::again(e);
+        }
         // the new colour scrolled to the caret; the text must be laid out down to the old line before it can scroll back there
         send(e, EM_LINEINDEX, line as usize, 0);
         send(e, EM_SETSCROLLPOS, 0, &scroll as *const _ as isize);
@@ -945,7 +1056,7 @@ fn command(id: usize) {
     match id {
         1 => new_tab(),
         2 => {
-            if let Some(p) = open_file(main_h(), "*.txt|*.txt|*.*|*.*|") {
+            if let Some(p) = open_file(main_h(), "*.txt;*.md|*.txt;*.md|*.*|*.*|") {
                 open(p);
             }
         }
@@ -986,6 +1097,18 @@ fn command(id: usize) {
             let n = DOCS.with_borrow(Vec::len);
             switch((CUR.get() + 1) % n);
         }
+        19 => {
+            let on = !live::is(edit());
+            set_markdown(on);
+            if doc().path.is_none() {
+                if let Some(p) = setting() {
+                    let _ = p.parent().map(std::fs::create_dir_all);
+                    let _ = std::fs::write(p, if on { "markdown=on" } else { "markdown=off" });
+                }
+            }
+            unsafe { SetFocus(edit()) };
+        }
+        20..=28 => format(id - 20),
         _ => {}
     }
 }
@@ -999,7 +1122,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             menu(h, &[
                 (t!("Файл", "File", tw: "檔案", uk: "Файл"), &[(1, t!("Новая вкладка\tCtrl+N", "New tab\tCtrl+N", tw: "新增索引標籤\tCtrl+N", uk: "Нова вкладка\tCtrl+N")), (2, t!("Открыть…\tCtrl+O", "Open…\tCtrl+O", tw: "開啟…\tCtrl+O", uk: "Відкрити…\tCtrl+O")), (3, t!("Сохранить\tCtrl+S", "Save\tCtrl+S", tw: "儲存\tCtrl+S", uk: "Зберегти\tCtrl+S")), (4, t!("Сохранить как…", "Save as…", tw: "另存新檔…", uk: "Зберегти як…")), (9, t!("Печать…\tCtrl+P", "Print…\tCtrl+P", tw: "列印…\tCtrl+P", uk: "Друк…\tCtrl+P")), (0, ""), (10, t!("Закрыть вкладку\tCtrl+W", "Close tab\tCtrl+W", tw: "關閉索引標籤\tCtrl+W", uk: "Закрити вкладку\tCtrl+W")), (5, t!("Выход", "Exit", tw: "結束", uk: "Вихід"))]),
                 (t!("Правка", "Edit", tw: "編輯", uk: "Редагування"), &[(11, t!("Отменить\tCtrl+Z", "Undo\tCtrl+Z", tw: "復原\tCtrl+Z", uk: "Скасувати\tCtrl+Z")), (12, t!("Повторить\tCtrl+Y", "Redo\tCtrl+Y", tw: "重做\tCtrl+Y", uk: "Повторити\tCtrl+Y")), (0, ""), (6, t!("Найти…\tCtrl+F", "Find…\tCtrl+F", tw: "尋找…\tCtrl+F", uk: "Знайти…\tCtrl+F")), (7, t!("Найти далее\tF3", "Find next\tF3", tw: "找下一個\tF3", uk: "Знайти далі\tF3")), (13, t!("Заменить…\tCtrl+H", "Replace…\tCtrl+H", tw: "取代…\tCtrl+H", uk: "Замінити…\tCtrl+H")), (8, t!("Выделить всё\tCtrl+A", "Select all\tCtrl+A", tw: "全選\tCtrl+A", uk: "Виділити все\tCtrl+A"))]),
-                (t!("Вид", "View", tw: "檢視", uk: "Вигляд"), &[(14, t!("Шрифт…", "Font…", tw: "字型…", uk: "Шрифт…")), (15, t!("Крупнее\tCtrl++", "Zoom in\tCtrl++", tw: "放大\tCtrl++", uk: "Збільшити\tCtrl++")), (16, t!("Мельче\tCtrl+-", "Zoom out\tCtrl+-", tw: "縮小\tCtrl+-", uk: "Зменшити\tCtrl+-")), (17, t!("Обычный размер\tCtrl+0", "Reset zoom\tCtrl+0", tw: "重設縮放\tCtrl+0", uk: "Звичайний розмір\tCtrl+0"))]),
+                (t!("Вид", "View", tw: "檢視", uk: "Вигляд"), &[(14, t!("Шрифт…", "Font…", tw: "字型…", uk: "Шрифт…")), (15, t!("Крупнее\tCtrl++", "Zoom in\tCtrl++", tw: "放大\tCtrl++", uk: "Збільшити\tCtrl++")), (16, t!("Мельче\tCtrl+-", "Zoom out\tCtrl+-", tw: "縮小\tCtrl+-", uk: "Зменшити\tCtrl+-")), (17, t!("Обычный размер\tCtrl+0", "Reset zoom\tCtrl+0", tw: "重設縮放\tCtrl+0", uk: "Звичайний розмір\tCtrl+0")), (0, ""), (19, "Markdown\tCtrl+M")]),
             ]);
             // the menus open from buttons under the tabs, not from a bar above them
             unsafe {
@@ -1009,19 +1132,30 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             for (i, name) in [t!("Файл", "File", tw: "檔案", uk: "Файл"), t!("Правка", "Edit", tw: "編輯", uk: "Редагування"), t!("Вид", "View", tw: "檢視", uk: "Вигляд")].into_iter().enumerate() {
                 set_kind(ctl(h, "BUTTON", name, BS_PUSHBUTTON as u32, 0, MENUS + i), KIND_FLAT);
             }
+            for (i, name) in std::iter::once("Markdown").chain(FORMATS.iter().map(|f| f.0)).enumerate() {
+                set_kind(ctl(h, "BUTTON", name, BS_PUSHBUTTON as u32, 0, FORMAT + i), KIND_FLAT);
+            }
             unsafe { DragAcceptFiles(h, 1) };
         }
         WM_SIZE => layout(),
         RESCALED => rescaled(wp as i32, lp as i32),
         WM_PAINT => paint(h),
-        WM_NOTIFY if unsafe { (*(lp as *const NMHDR)).code } == RE_SELCHANGE => status_redraw(),
+        WM_NOTIFY if unsafe { (*(lp as *const NMHDR)).code } == RE_SELCHANGE => {
+            status_redraw();
+            live::ask(unsafe { (*(lp as *const NMHDR)).hwndFrom }, false);
+        }
+        live::REFRESH => live::refresh(wp as HWND),
+        RESTYLED => DOCS.with_borrow(Clone::clone).iter().for_each(|d| live::ask(d.edit as HWND, true)),
         WM_SETFOCUS if DOCS.with_borrow(|d| !d.is_empty()) => {
             unsafe { SetFocus(edit()) };
         }
         WM_COMMAND if lp != 0 => {
             let (id, code) = (wp & 0xffff, (wp >> 16) as u32);
             if code == EN_CHANGE && id == 1 {
+                live::ask(lp as HWND, false);
                 titles();
+            } else if code == BN_CLICKED && (FORMAT..FORMAT + 1 + FORMATS.len()).contains(&id) {
+                command(19 + id - FORMAT);
             } else if code == BN_CLICKED && id == 90 {
                 new_tab();
             } else if code == BN_CLICKED && (MENUS..MENUS + 3).contains(&id) {
@@ -1083,6 +1217,7 @@ pub fn run(path: Option<PathBuf>) {
     crate::gui::run(h, &[
         ctrl(b'N' as u16, 1), ctrl(b'O' as u16, 2), ctrl(b'S' as u16, 3), ctrl(b'F' as u16, 6), (false, VK_F3, 7), ctrl(b'A' as u16, 8), ctrl(b'P' as u16, 9),
         ctrl(b'W' as u16, 10), ctrl(b'H' as u16, 13), ctrl(b'Y' as u16, 12), ctrl(VK_OEM_PLUS, 15), ctrl(VK_OEM_MINUS, 16), ctrl(b'0' as u16, 17), ctrl(VK_TAB, 18),
+        ctrl(b'M' as u16, 19), ctrl(b'B' as u16, 21), ctrl(b'I' as u16, 22), ctrl(b'K' as u16, 25),
     ]);
 }
 
