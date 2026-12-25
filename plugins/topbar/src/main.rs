@@ -1513,6 +1513,11 @@ fn main() {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             std::process::exit(if activate_here(id) { 0 } else { 1 }); // the exit code tells whether the app started
         }
+        if argv.iter().any(|a| a == "--run") {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            init_dpi_awareness();
+            return run_dialog();
+        }
         if std::env::args().any(|a| a == "--restore") {
             show_taskbar(saved_taskbar_state().unwrap_or(ABS_ALWAYSONTOP as usize));
             forget_taskbar_state();

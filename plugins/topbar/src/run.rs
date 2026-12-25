@@ -293,27 +293,61 @@ pub(crate) unsafe fn step_desktops(by: isize) {
     }
 }
 
-/// The Windows "Run" box. `rundll32 shell32.dll,#61` cannot do it: ordinal 61 is RunFileDlg(hwnd, icon, dir, title,
-/// prompt, flags) and rundll32 passes other arguments. Its own thread: the box runs a modal loop until closed.
-pub(crate) fn run_dialog() {
-    crate::shared::spawn(|| unsafe {
-        let sh = LoadLibraryW(wide("shell32.dll").as_ptr());
-        if let Some(f) = GetProcAddress(sh, 61 as *const u8) {
-            type RunFileDlg = unsafe extern "system" fn(HWND, HICON, *const u16, *const u16, *const u16, u32);
-            std::mem::transmute::<_, RunFileDlg>(f)(null_mut(), null_mut(), null(), null(), null(), 0);
-        }
-    });
+/// `topbar --run`: shows the Windows "Run" box and starts what is typed in it with this process's own token.
+/// `rundll32 shell32.dll,#61` cannot do it: ordinal 61 is RunFileDlg(hwnd, icon, dir, title, prompt, flags) and rundll32
+/// passes other arguments.
+pub(crate) unsafe fn run_dialog() {
+    use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId};
+    let title = wide("Run");
+    let one = CreateMutexW(null(), 0, wide("Local\\topbar-run-box").as_ptr());
+    if GetLastError() == ERROR_ALREADY_EXISTS {
+        return yrust_common::fg::force(FindWindowW(wide("#32770").as_ptr(), title.as_ptr())); // already open
+    }
+    let sh = LoadLibraryW(wide("shell32.dll").as_ptr());
+    if let Some(f) = GetProcAddress(sh, 61 as *const u8) {
+        type RunFileDlg = unsafe extern "system" fn(HWND, HICON, *const u16, *const u16, *const u16, u32);
+        // the box must take the keyboard, or the typing goes to the window below
+        let me = GetCurrentThreadId();
+        std::thread::spawn(move || unsafe {
+            for _ in 0..100 {
+                let mut h: HWND = null_mut();
+                EnumThreadWindows(me, Some(find_dialog), &mut h as *mut _ as LPARAM);
+                if !h.is_null() {
+                    return yrust_common::fg::force(h);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        });
+        std::mem::transmute::<_, RunFileDlg>(f)(null_mut(), null_mut(), null(), title.as_ptr(), null(), 0);
+    }
+    CloseHandle(one);
+    std::thread::sleep(std::time::Duration::from_secs(3)); // the shell may still be starting the program on a thread of ours
 }
 
-/// Win+R and the Start menu's "Run": rs-launcher's own Run mode when it runs (history, folder completion, the YRust
-/// look), else the Windows box.
-pub(crate) unsafe fn run_box() {
-    let h = launcher_hwnd();
-    if h.is_null() {
-        return run_dialog();
+unsafe extern "system" fn find_dialog(h: HWND, out: LPARAM) -> i32 {
+    let mut class = [0u16; 16];
+    let n = GetClassNameW(h, class.as_mut_ptr(), 16);
+    if IsWindowVisible(h) != 0 && String::from_utf16_lossy(&class[..n.max(0) as usize]) == "#32770" {
+        *(out as *mut HWND) = h;
+        return 0;
     }
-    allow_fg(h); // the card must take the keyboard, or the typing goes to the window below
-    PostMessageW(h, WM_HOTKEY, 2, 0); // id 2: Run mode (1 is its Alt+Space)
+    1
+}
+
+/// Win+R and the Start menu's "Run": the Windows box. The bar runs elevated and everything started from the box would be
+/// too, so a helper with the desktop user's token shows it; rs-launcher's Run mode stands in when that cannot start.
+pub(crate) unsafe fn run_box() {
+    AllowSetForegroundWindow(u32::MAX); // ASFW_ANY: the helper's box has to come to the front
+    crate::shared::spawn(|| unsafe {
+        if std::env::current_exe().is_ok_and(|exe| yrust_common::launch::executable_args(&exe, &["--run"])) {
+            return;
+        }
+        let h = launcher_hwnd();
+        if !h.is_null() {
+            allow_fg(h);
+            PostMessageW(h, WM_HOTKEY, 2, 0); // id 2: Run mode (1 is its Alt+Space)
+        }
+    });
 }
 
 fn lock_pressed(held: &AtomicBool, down: bool) -> bool {
@@ -631,7 +665,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     }
                 }
             }
-            // Win+R: always our Run box, also while Explorer runs (lent to Settings, or not replaced): its own box is the plain one
+            // Win+R: the Windows Run box, which nobody opens while Explorer is not the shell
             if is(Action::SearchRun) {
                 if first_press(&WIN_HELD, k.vkCode, down0) {
                     eat_win();
