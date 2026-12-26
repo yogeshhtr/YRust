@@ -36,7 +36,7 @@ pub(super) fn zip_menu(h: HWND, paths: &[PathBuf]) {
             unsafe { activate(h, p.clone(), is_dir) };
         },
         2 => match materialize(&arc, &names) {
-            Ok(v) => { let _ = sh::clip_set(h, &v, false); }
+            Ok(v) => if let Err(e) = sh::clip_set(h, &v, false) { warn(h, &e.message()) },
             Err(e) => warn(h, &e),
         },
         3 => {
@@ -423,12 +423,11 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         }
         Ok(sh::MenuChoice::Paste) => {
             let target = match sh::paste_target(dir, paths) { Ok(p) => p, Err(e) => return warn(h, &e.message()) };
-            paste(h, &target.to_owned());
-            reload(h);
+            paste_here(h, &target.to_owned());
         }
         Ok(sh::MenuChoice::Shell { mutates }) => {
             if mutates { record_unsupported(); }
-            reload(h);
+            after_job(h);
         }
         Ok(sh::MenuChoice::Custom(MENU_SHORTCUT)) => {
             for p in paths {
@@ -474,7 +473,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         }
         Ok(sh::MenuChoice::Custom(MENU_EXTRACT)) => _ = jobs::extract(h as isize, paths.iter().map(|p| (p.clone(), item_folder(dir, p, searching).to_path_buf())).collect()),
         Ok(sh::MenuChoice::Dismissed) | Err(_) if desk() => {} // keep the desktop selection when no command ran
-        _ => reload(h),
+        _ => after_job(h),
     }
 }
 

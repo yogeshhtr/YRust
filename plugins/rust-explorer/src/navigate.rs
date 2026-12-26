@@ -623,7 +623,7 @@ pub(super) fn toggle_view(h: HWND) {
         let _ = fs::remove_file(&f);
     }
     if on { cancel_dir_sizes(); }
-    reload(h); // picks the view's list (details, plain icons or the date-grouped icon list) and lays it out
+    relist(h); // picks the view's list (details, plain icons or the date-grouped icon list) and lays it out
 }
 
 /// Thumbnails (true) or details, whichever is not showing yet.
@@ -648,23 +648,40 @@ pub(super) unsafe fn replace_normal_imagelist(list: HWND, old: isize, w: i32, h:
     }
 }
 
+/// The pictures of both icon views are `px` pixels from here on. Drops the ones there are.
+fn resize_pictures(px: i32) {
+    let (himl, ghiml, main_list, glist) = ST.with_borrow(|st| (st.himl, st.ghiml, st.main_list, st.glist));
+    THUMB_PX.store(px, Relaxed);
+    unsafe {
+        // Fresh handles force SysListView32 to drop its cached icon size (#1111), and resizing empties both lists.
+        let new_himl = replace_normal_imagelist(main_list, himl, px, px);
+        let new_ghiml = if ghiml != 0 { replace_normal_imagelist(glist, ghiml, px, px + ui::sc(GROUP_HEAD_PAD)) } else { 0 };
+        ST.with_borrow_mut(|st| { st.himl = new_himl; st.ghiml = new_ghiml; });
+    }
+    THUMB_ICONS.with_borrow_mut(|m| m.clear()); // the waiting icons went with the pictures, and were the old size
+}
+
+/// The window came to a monitor with another scaling: the pictures are asked for again at their new size. Call before
+/// `ui::restyle`, which spaces them. A search still streaming in keeps its size: new pictures would stop it.
+pub(super) fn rescale_thumbs() {
+    let px = ui::sc(saved_thumb_size());
+    if px == thumb() || search_live() { return; }
+    reset_thumbs();
+    resize_pictures(px);
+    icon_groups_changed();
+    ST.with_borrow_mut(|st| st.rows.iter_mut().chain(st.hidden.iter_mut().flatten()).for_each(|r| r.thumb = -2));
+}
+
 /// The thumbnail view at `size` logical pixels (one of THUMB_SIZES), remembered for the next windows.
 pub(super) fn set_thumb_size(h: HWND, size: i32) {
     let f = thumb_size_file();
     if let Some(d) = f.parent() { let _ = fs::create_dir_all(d); }
     let _ = fs::write(&f, size.to_string());
-    let (px, on, himl, ghiml, main_list, glist) = ST.with_borrow(|st| (ui::sc(size), st.thumbs, st.himl, st.ghiml, st.main_list, st.glist));
+    let (px, on) = (ui::sc(size), ST.with_borrow(|st| st.thumbs));
     if px != thumb() {
-        THUMB_PX.store(px, Relaxed);
-        unsafe {
-            // Fresh handles force SysListView32 to drop its cached icon size (#1111), and resizing empties both lists.
-            let new_himl = replace_normal_imagelist(main_list, himl, px, px);
-            let new_ghiml = if ghiml != 0 { replace_normal_imagelist(glist, ghiml, px, px + ui::sc(GROUP_HEAD_PAD)) } else { 0 };
-            ST.with_borrow_mut(|st| { st.himl = new_himl; st.ghiml = new_ghiml; });
-        }
+        resize_pictures(px);
         viewmode::size_set(size);
-        THUMB_ICONS.with_borrow_mut(|m| m.clear()); // the waiting icons went with the pictures, and were the old size
-        if on { reload(h); } // the pictures again, at the new size, spaced anew
+        if on { relist(h); } // the pictures again, at the new size, spaced anew
     }
     if !on { toggle_view(h); }
 }

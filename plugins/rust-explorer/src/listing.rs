@@ -270,23 +270,30 @@ pub(super) fn sort_and_regroup(st: &mut State, col: usize, asc: bool) -> usize {
 pub(super) fn resort_by_size(list: HWND) -> bool {
     if ST.with_borrow(|st| st.thumbs || st.grouped_icons) { return true; }
     if unsafe { SendMessageW(list, LVM_GETEDITCONTROL, 0, 0) } != 0 { return false; }
-    let (sel, focus, asc) = ST.with_borrow(|st| {
-        let mut sel: Vec<String> = Vec::new();
+    let n = resort(list, 3, SORT_ASC.load(Relaxed));
+    if n > 0 { put(list, LVM_REDRAWITEMS, 0, n as isize - 1); }
+    true
+}
+
+/// Sorts the rows with the selection and the focus kept on the same items (by name), so the chosen rows stay chosen when
+/// they move. The rows of folded groups take part too (they are in `hidden`). Returns the number of rows.
+fn resort(list: HWND, col: usize, asc: bool) -> usize {
+    let (sel, focus) = ST.with_borrow(|st| {
+        let mut sel = std::collections::HashSet::new();
         let mut i = -1isize;
         loop {
             i = put(st.list, LVM_GETNEXTITEM, i as usize, LVNI_SELECTED as isize);
             let Some(r) = usize::try_from(i).ok().and_then(|i| st.rows.get(i)) else { break };
-            if !r.hdr && !sel.contains(&r.name) { sel.push(r.name.clone()); }
+            if !r.hdr { sel.insert(r.name.clone()); }
         }
         let fi = put(st.list, LVM_GETNEXTITEM, usize::MAX, LVNI_FOCUSED as isize);
         let focus = usize::try_from(fi).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr).map(|r| r.name.clone());
-        (sel, focus, SORT_ASC.load(Relaxed))
+        (sel, focus)
     });
     let mut item: LVITEMW = unsafe { std::mem::zeroed() };
     item.stateMask = LVIS_SELECTED | LVIS_FOCUSED; // the old indices hold other rows now
     put(list, LVM_SETITEMSTATE, usize::MAX, &item as *const _ as isize);
-    let n = ST.with_borrow_mut(|st| sort_and_regroup(st, 3, asc));
-    if n == 0 { return true; }
+    let n = ST.with_borrow_mut(|st| sort_and_regroup(st, col, asc));
     ST.with_borrow(|st| {
         for (i, r) in st.rows.iter().enumerate() {
             let state = (if !r.hdr && sel.contains(&r.name) { LVIS_SELECTED } else { 0 })
@@ -297,8 +304,21 @@ pub(super) fn resort_by_size(list: HWND) -> bool {
             put(list, LVM_SETITEMSTATE, i, &item as *const _ as isize);
         }
     });
-    put(list, LVM_REDRAWITEMS, 0, n as isize - 1);
-    true
+    n
+}
+
+/// Sorts what the list shows by a column, as a click on its header asks; search results stay too.
+pub(super) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
+    SORT_COL.store(c, Relaxed);
+    SORT_ASC.store(asc, Relaxed);
+    if !desk() && !ui::searching() { folders::remember_sort(&cur_dir()); }
+    let n = resort(list, c, asc);
+    unsafe { ui::measure_columns(list, true) }; // the sort arrow moved: keep the widths the user set, widen if the arrow needs it
+    // a new era would also stop a search still streaming in; its list has no pictures to drop
+    if !search_live() { reset_thumbs(); }
+    if ST.with_borrow(|st| st.thumbs) { unsafe { ui::thumb_spacing(list) }; } // rows moved: fit their labels again
+    if n > 0 { put(list, LVM_REDRAWITEMS, 0, n as isize - 1); }
+    if c == 3 && !desk() { calc_dir_folder_sizes(h, true, None); }
 }
 
 /// Explorer's "Type" column in short form: "File folder", "TXT file", "File".
@@ -308,10 +328,14 @@ pub(super) fn type_text(name: &str, dir: bool) -> String {
     match file.rsplit_once('.') { Some((stem, e)) if !stem.is_empty() && !e.is_empty() => tf!("Файл {}", "{} file", ja: "{} ファイル", pt: "Arquivo {}", zh: "{} 文件", es: "Archivo {}", de: "{}-Datei", fr: "{} fichier", tr: "{} dosyası", tw: "{} 檔案", uk: "Файл {}", e.to_uppercase()), _ => t!("Файл", "File", ja: "ファイル", pt: "Arquivo", zh: "文件", es: "Archivo", de: "Datei", fr: "Fichier", tr: "Dosya", tw: "檔案", uk: "Файл").into() }
 }
 
-/// Explorer shows file sizes in KB; the bigger ones read better in MB / GB.
+/// Explorer shows file sizes in KB; the bigger ones read better in MB / GB / TB.
 pub(super) fn size_text(b: u64) -> String {
-    const MB: u64 = 1 << 20;
-    if b < MB { format!("{} KB", b.div_ceil(1024)) } else if b < 1 << 30 { format!("{:.1} MB", b as f64 / MB as f64) } else { format!("{:.2} GB", b as f64 / (1u64 << 30) as f64) }
+    match b {
+        0..0x10_0000 => format!("{} KB", b.div_ceil(1024)),
+        0x10_0000..0x4000_0000 => format!("{:.1} MB", b as f64 / (1u64 << 20) as f64),
+        0x4000_0000..0x100_0000_0000 => format!("{:.2} GB", b as f64 / (1u64 << 30) as f64),
+        _ => format!("{:.2} TB", b as f64 / (1u64 << 40) as f64),
+    }
 }
 
 pub(super) fn date_text(ft: u64) -> String {
@@ -534,8 +558,10 @@ unsafe fn insert_icon_groups(list: HWND, specs: &[(String, i32)], present: [bool
             g.state = LVGS_COLLAPSIBLE; // laid out unfolded first, so fit_group_metrics can measure the heading band
             put(list, LVM_INSERTGROUP, usize::MAX, &g as *const _ as isize);
         }
+        // Windows cuts a long name without spaces after one line: ours go on in the second. Not in a huge folder: measuring takes time
+        let labels = if viewmode::small() || specs.len() > 3000 { Vec::new() } else { ui::thumb_labels(list, specs.iter().map(|s| s.0.as_str())) };
         for (i, (label, gid)) in specs.iter().enumerate() {
-            let mut text = w(label);
+            let mut text = w(labels.get(i).unwrap_or(label));
             let mut it: LVITEMW = std::mem::zeroed();
             it.mask = LVIF_TEXT | LVIF_GROUPID | LVIF_IMAGE;
             it.iItem = i as i32;
@@ -644,6 +670,7 @@ fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, mut row
     if !desk() {
         maybe_auto_calc_folder_sizes(h, &dir);
         details::refresh(); // a new folder or a new selection: the details pane follows
+        unsafe { ui::status_dirty(h) }; // and so does the item count
     }
 }
 
@@ -721,6 +748,7 @@ fn folder_names_for_selects_only_matching_folders() {
 }
 
 pub(super) fn list_view(list: HWND, drives: bool) {
+    unsafe { ui::margin_dirty(list) };
     let icons = if viewmode::small() { LV_VIEW_SMALLICON } else { LV_VIEW_ICON };
     if ST.with_borrow(|st| st.grouped_icons) {
         if put(list, LVM_GETVIEW, 0, 0) != icons as isize { put(list, LVM_SETVIEW, icons as usize, 0); }
@@ -753,6 +781,16 @@ pub(crate) fn small_columns(list: HWND) {
 }
 
 pub(super) fn reload(h: HWND) { load(h, cur_dir()); }
+
+/// `reload` with the chosen items still chosen and in view: a refresh, or the same folder shown in another way.
+pub(super) fn reload_kept(h: HWND) {
+    let keep = if desk() { Vec::new() } else { selected().2 };
+    reload(h);
+    if !keep.is_empty() { unsafe { select_paths(&keep) }; }
+}
+
+/// Another view of the folder or of the search results on screen.
+pub(super) fn relist(h: HWND) { if ui::searching() { relist_hits(h) } else { reload_kept(h) } }
 
 /// (list, current dir, full paths of the selected rows)
 pub(super) fn selected() -> (HWND, PathBuf, Vec<PathBuf>) {

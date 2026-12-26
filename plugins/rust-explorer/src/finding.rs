@@ -5,7 +5,7 @@ mod gone;
 
 use super::*;
 use gone::{drop_waiting, show_title};
-pub(crate) use gone::{after_job, drop_hits};
+pub(crate) use gone::{after_job, drop_hits, relist_hits};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, atomic::{AtomicU32, AtomicU64, Ordering::{AcqRel, Acquire}}};
 

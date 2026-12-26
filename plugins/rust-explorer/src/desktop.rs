@@ -213,7 +213,7 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     if this_pc(&cur_dir()) {
         let menu = CreatePopupMenu();
         menu::item(menu, 1, "\u{E72C}", t!("Обновить", "Refresh", ja: "最新の情報に更新", pt: "Atualizar", zh: "刷新", es: "Actualizar", de: "Aktualisieren", fr: "Actualiser", tr: "Yenile", tw: "重新整理", uk: "Оновити"), false);
-        if menu::track(h, menu) == 1 { ui::nav_refresh(); reload(h); }
+        if menu::track(h, menu) == 1 { ui::nav_refresh(); reload_kept(h); }
         return;
     }
     let m = CreatePopupMenu();
@@ -332,6 +332,10 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         33 | 34 => return open_admin(h, &dir, id == 34),
         35 => return yrust_common::settings::open("ms-settings:display"),
         36 => return yrust_common::settings::open("ms-settings:personalization"),
+        20..=23 | 30 | 31 if !desk() && ui::searching() => { // the hits in place: a reload would close the search
+            let (col, asc) = if id < 30 { (id as usize - 20, SORT_ASC.load(Relaxed)) } else { (SORT_COL.load(Relaxed), id == 30) };
+            return sort_column(h, ST.with_borrow(|st| st.list), col, asc);
+        }
         20..=23 => { SORT_COL.store(id as usize - 20, Relaxed); folders::remember_sort(&dir); } // the reload below sorts again
         30 | 31 => { SORT_ASC.store(id == 30, Relaxed); folders::remember_sort(&dir); }
         id if groups::picked(id).is_some() => if let Some(g) = groups::picked(id) { set_group(&dir, g) },
@@ -355,7 +359,7 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
             let drive: String = dir.to_string_lossy().chars().take(2).collect();
             if let Some(exe) = disk { let _ = std::process::Command::new(exe).arg(drive).spawn(); }
         }
-        3 => paste(h, &dir),
+        3 => return paste_here(h, &dir),
         48 => {
             let made = paste_shortcuts(h, &dir);
             reload(h);
@@ -365,7 +369,7 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         5 => properties(&dir),
         _ => {}
     }
-    if id != 0 { reload(h); }
+    if id != 0 { reload_kept(h); }
     if id == 23 && !desk() { calc_dir_folder_sizes(h, true, None); }
 }
 

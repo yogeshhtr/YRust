@@ -240,6 +240,7 @@ pub unsafe fn restyle(h: HWND) {
     else {
         style_browser_list(list, edit);
         measure_columns(list, false);
+        if ST.with_borrow(|s| s.thumbs && !s.grouped_icons) { thumb_spacing(list); InvalidateRect(list, ptr::null(), 1); }
         if !glist.is_null() {
             style_browser_list(glist, edit);
             // a new style or DPI changes the row height (and the border's colour): re-fit the date group boxes
@@ -322,6 +323,8 @@ fn style_list_with_font(list: HWND, body: isize) {
     unsafe {
         let light = yrust_common::style::style().light(); // the dark scrollbar theme on a light list was #547
         SetWindowTheme(list, w(if light { "Explorer" } else { "DarkMode_Explorer" }).as_ptr(), ptr::null());
+        let tips = SendMessageW(list, LVM_GETTOOLTIPS, 0, 0) as HWND;
+        if !tips.is_null() { SetWindowTheme(tips, w(if light { "Explorer" } else { "DarkMode_Explorer" }).as_ptr(), ptr::null()); }
         let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
         SetWindowTheme(hdr, w(if light { "ItemsView" } else { "DarkMode_ItemsView" }).as_ptr(), ptr::null());
         for (m, c) in [(LVM_SETBKCOLOR, listbg()), (LVM_SETTEXTBKCOLOR, listbg()), (LVM_SETTEXTCOLOR, pal().text)] { SendMessageW(list, m, 0, c as isize); }
@@ -354,7 +357,7 @@ pub fn row_height(list: HWND, on: bool) {
 }
 
 /// Room per thumbnail across: the picture plus a margin, never narrower than a short name needs.
-fn thumb_cell_w() -> i32 { (thumb() + sc(24)).max(sc(88)) }
+fn thumb_cell_w() -> i32 { (thumb() + sc(40)).max(sc(120)) }
 
 /// Thumbnail cells of the grouped icon view: thumb() px for the picture plus `GROUP_HEAD_PAD` blank pixels above it
 /// for the date heading, and room for two lines of the list's current font, at any DPI.
@@ -389,16 +392,36 @@ pub(crate) unsafe fn thumb_spacing(list: HWND) {
 /// Label under a thumbnail: `name` wrapped to at most two lines of the list font, with a trailing ellipsis when it
 /// does not fit. Called for visible items only.
 pub(crate) unsafe fn thumb_label(list: HWND, name: &str) -> String {
+    thumb_labels(list, std::iter::once(name)).pop().unwrap_or_default()
+}
+
+/// `thumb_label` for many names at once.
+pub(crate) unsafe fn thumb_labels<'a>(list: HWND, names: impl Iterator<Item = &'a str>) -> Vec<String> {
     let cx = thumb_cell_w();
     let dc = GetDC(list);
     let old = SelectObject(dc, SendMessageW(list, WM_GETFONT, 0, 0) as HGDIOBJ);
     let mut tm: TEXTMETRICW = std::mem::zeroed();
     GetTextMetricsW(dc, &mut tm);
     let line_h = (tm.tmHeight + tm.tmExternalLeading).max(1);
-    let (label, _) = fit_label(dc, name, cx - 4, line_h);
+    let labels = names.map(|name| fit_label(dc, name, cx - 4, line_h).0).collect();
     SelectObject(dc, old);
     ReleaseDC(list, dc);
-    label
+    labels
+}
+
+/// The list shows only the beginning of `name`: a tooltip then tells all of it.
+pub(crate) unsafe fn name_is_cut(list: HWND, name: &str) -> bool {
+    let room = match SendMessageW(list, LVM_GETVIEW, 0, 0) as u32 {
+        LV_VIEW_DETAILS => SendMessageW(list, LVM_GETCOLUMNWIDTH, 0, 0) as i32 - sc(16 + 16 + 12 + 8), // as `list_draw` places it
+        LV_VIEW_SMALLICON => sc(232) - sc(28),
+        _ => return thumb_label(list, name).ends_with('…') && !name.ends_with('…'),
+    };
+    let dc = GetDC(list);
+    let old = SelectObject(dc, SendMessageW(list, WM_GETFONT, 0, 0) as HGDIOBJ);
+    let wide = label_width(dc, name) > room;
+    SelectObject(dc, old);
+    ReleaseDC(list, dc);
+    wide
 }
 
 /// Rows `s` takes at `width`, wrapped by the list's own rule (DrawText with DT_WORDBREAK). DrawText does not split a
@@ -431,9 +454,9 @@ unsafe fn fit_prefix(dc: HDC, chars: &[char], width: i32, ellipsis: bool) -> usi
 /// prefix that still fits with a trailing ellipsis. A single word wider than the cell is split over two lines with a
 /// hard line break (the list breaks only at spaces), with an ellipsis when even two lines are not enough.
 unsafe fn fit_label(dc: HDC, s: &str, width: i32, line_h: i32) -> (String, bool) {
+    if label_width(dc, s) <= width { return (s.to_string(), false); }
     let n = label_lines(dc, s, width, line_h);
-    if n == 1 {
-        if label_width(dc, s) <= width { return (s.to_string(), false); }
+    if n == 1 || s.split(' ').any(|word| label_width(dc, word) > width) {
         let chars: Vec<char> = s.chars().collect();
         let k = fit_prefix(dc, &chars, width, false);
         let rest = &chars[k..];
@@ -1518,7 +1541,13 @@ unsafe fn redraw_row(list: HWND, i: isize) {
 /// Column header, drawn by hand: bar colour, white / dim title, a sort arrow on the sorted column. The header reports its
 /// custom draw to its parent, the list, so the hook sits on the list.
 unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
-    if m == WM_PAINT && viewmode::small() { crate::listing::small_columns(h); } // a new size reset them some messages ago
+    if m == WM_PAINT {
+        if viewmode::small() { crate::listing::small_columns(h); } // a new size reset them some messages ago
+        // Windows' list leaves items out when it paints only a part of small icons or of groups (after scrolling, under the
+        // pointer), and moves our headings along as pixels: these views are always painted whole
+        let grouped = ST.with(|c| c.try_borrow().is_ok_and(|s| s.grouped_icons && s.glist == h));
+        if grouped || SendMessageW(h, LVM_GETVIEW, 0, 0) == LV_VIEW_SMALLICON as isize { InvalidateRect(h, ptr::null(), 0); }
+    }
     if matches!(m, LVM_SETITEMCOUNT | WM_NCHITTEST) && ST.with(|c| c.try_borrow().is_ok_and(|s| s.main_list == h || s.glist == h)) {
         if m == LVM_SETITEMCOUNT && marquee_active(h) { finish_margin_drag(h, true, None); }
         let result = DefSubclassProc(h, m, wp, lp);
@@ -2092,9 +2121,12 @@ unsafe fn paint_chrome(hwnd: HWND) {
 /// Item / selection counts and the sort order, along the bottom edge.
 pub unsafe fn paint_status(h: HWND) {
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
-    let dc = BeginPaint(h, &mut ps);
+    let wdc = BeginPaint(h, &mut ps);
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(h, &mut cr);
+    // drawn in memory first: during a copy the line changes five times a second, and flickered
+    let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, cr.right.max(1), cr.bottom.max(1)));
+    let obmp = SelectObject(dc, bmp);
     // The window paints the left margin. The list and its header paint the right one, before the scrollbar.
     let (top, bottom) = (sc(CHROME_H), cr.bottom - sc(STATUS_H));
     let nav = NAVWND.get() as HWND;
@@ -2124,6 +2156,7 @@ pub unsafe fn paint_status(h: HWND) {
             MapWindowPoints(list, h, &mut m as *mut RECT as *mut POINT, 2);
             draw_marquee(dc, rc(nw, top, right, bottom), m);
         }
+        BitBlt(wdc, nw, top, right - nw, bottom - top, dc, nw, top, SRCCOPY);
     }
 
     let strip = rc(0, cr.bottom - sc(STATUS_H), cr.right, cr.bottom);
@@ -2172,7 +2205,21 @@ pub unsafe fn paint_status(h: HWND) {
         SelectObject(dc, of);
         DeleteObject(f);
     }
+    BitBlt(wdc, 0, strip.top, cr.right, strip.bottom - strip.top, dc, 0, strip.top, SRCCOPY);
+    SelectObject(dc, obmp);
+    DeleteObject(bmp);
+    DeleteDC(dc);
     EndPaint(h, &ps);
+}
+
+/// Repaints the strip left of the list. The main window draws it, with a piece of the header when the list shows details,
+/// so a list that changes its view leaves the old piece there.
+pub(crate) unsafe fn margin_dirty(list: HWND) {
+    let parent = GetParent(list);
+    let mut r: RECT = std::mem::zeroed();
+    if parent.is_null() || GetClientRect(list, &mut r) == 0 { return; }
+    MapWindowPoints(list, parent, &mut r as *mut RECT as *mut POINT, 2);
+    InvalidateRect(parent, &rc(r.left - sc(LIST_MARGIN), r.top, r.left, r.bottom), 0);
 }
 
 pub unsafe fn status_dirty(h: HWND) {

@@ -10,7 +10,7 @@ use std::{cell::{Cell, RefCell}, ptr, mem::zeroed, sync::atomic::{AtomicIsize, O
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::{
     Foundation::{HWND, LRESULT, RECT},
-    Graphics::Gdi::{BeginPaint, DeleteObject, EndPaint, GetSysColorBrush, HDC, HFONT, PAINTSTRUCT, SelectObject, SetBkMode, InvalidateRect, DT_LEFT, DT_RIGHT, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DT_END_ELLIPSIS, TRANSPARENT},
+    Graphics::Gdi::{BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, SRCCOPY, DeleteObject, EndPaint, GetSysColorBrush, HDC, HFONT, PAINTSTRUCT, SelectObject, SetBkMode, InvalidateRect, DT_LEFT, DT_RIGHT, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DT_END_ELLIPSIS, TRANSPARENT},
     UI::{Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent}, WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect,
         MSG, GetMessageW, PostQuitMessage, TranslateMessage, DispatchMessageW, WM_KEYDOWN,
@@ -268,9 +268,12 @@ unsafe fn draw_button(dc: HDC, r: RECT, label: &str, primary: bool, hot: bool) {
 
 unsafe fn paint(hw: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
-    let dc = BeginPaint(hw, &mut ps);
+    let wdc = BeginPaint(hw, &mut ps);
     let mut rc: RECT = zeroed();
     GetClientRect(hw, &mut rc);
+    // drawn in memory first: it changes several times a second, and flickered
+    let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, rc.right.max(1), rc.bottom.max(1)));
+    let obmp = SelectObject(dc, bmp);
     let p = ui::pal();
     ui::fill(dc, rc, p.bg, 0);
     let (f_head, f_body, f_small) = (ui::font(17, 600, ui::ui_face()) as HFONT, ui::font(13, 400, ui::ui_face()) as HFONT, ui::font(12, 400, ui::ui_face()) as HFONT);
@@ -368,6 +371,10 @@ unsafe fn paint(hw: HWND) {
     SelectObject(dc, ofh);
     DeleteObject(f_body as _);
     DeleteObject(f_small as _);
+    BitBlt(wdc, 0, 0, rc.right, rc.bottom, dc, 0, 0, SRCCOPY);
+    SelectObject(dc, obmp);
+    DeleteObject(bmp);
+    DeleteDC(dc);
     EndPaint(hw, &ps);
 }
 

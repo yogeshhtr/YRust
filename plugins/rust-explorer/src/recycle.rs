@@ -643,6 +643,7 @@ unsafe fn apply(h: HWND) {
     none.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
     put(lst, LVM_SETITEMSTATE, usize::MAX, &none as *const _ as isize); // rows moved: nothing stays selected
     put(lst, LVM_SETITEMCOUNT, n, 0);
+    ui::fit_columns(lst); // the vertical scroll bar came or went
     InvalidateRect(lst, ptr::null(), 0);
     InvalidateRect(h, ptr::null(), 0);
 }

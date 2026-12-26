@@ -73,6 +73,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             SetTimer(h, 7, 2000, None); // live wallpaper on / off (desk::check_live)
         } else {
             SetTimer(h, 11, 1500, None); // refresh_if_changed
+            put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_INFOTIP as usize, LVS_EX_INFOTIP as isize); // the whole of a cut name
             THUMB_PX.store(ui::sc(saved_thumb_size()), Relaxed);
             viewmode::size_set(saved_thumb_size());
             let himl = ImageList_Create(thumb(), thumb(), ILC_COLOR32, 64, 64);
@@ -93,7 +94,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             // the grouped icon view: a real list view (not LVS_OWNERDATA) because only that draws, folds and unfolds the
             // system's own groups; it is shown instead of `list` while the folder is grouped by date in the icon view
             glist = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | LVS_ICON | LVS_EDITLABELS | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS, 0, 0, 0, 0, h, 0 as _, inst, ptr::null());
-            put(glist, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER) as isize);
+            put(glist, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_INFOTIP) as isize);
             // own image list with `GROUP_HEAD_PAD` blank pixels above each picture (see pad_group)
             let gl = ImageList_Create(thumb(), thumb() + ui::sc(GROUP_HEAD_PAD), ILC_COLOR32, 64, 64);
             ghiml = gl as isize;
@@ -140,14 +141,14 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             4 => nav(h, true),
             5 => nav(h, false),
             6 => { if let Some(p) = up_target(&cur_dir()) { go(h, p) } }
-            7 => { clear_shares(); ui::nav_refresh(); reload(h) }
+            7 => { clear_shares(); ui::nav_refresh(); reload_kept(h) }
             8 => viewmode::drop_down(h),
             9 => search_focus(),
             10..=14 => {
                 let (list, dir, paths) = selected();
                 match wp {
-                    10 | 11 if !paths.is_empty() => match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, wp == 10 && !in_zip()); } Err(e) => warn(h, &e) },
-                    12 if !this_pc(&dir) => { paste(h, &dir); reload(h); }
+                    10 | 11 if !paths.is_empty() => copy_paths(h, &paths, wp == 10),
+                    12 if !this_pc(&dir) => paste_here(h, &dir),
                     13 if !this_pc(&dir) && !in_zip() => {
                         let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
                         if i >= 0 { SetFocus(list); put(list, LVM_EDITLABELW, i as usize, 0); }
@@ -238,7 +239,8 @@ pub(super) unsafe fn show_renamed((i, name): (usize, String)) {
     let (list, grouped) = ST.with_borrow(|st| (st.list, st.grouped_icons));
     if !ST.with_borrow(|st| st.rows.get(i).is_some_and(|r| r.name == name)) { return; }
     if grouped {
-        let mut text = w(&name);
+        let shown = shown_name(&name, false);
+        let mut text = w(&if viewmode::small() { shown } else { ui::thumb_label(list, &shown) });
         let mut it: LVITEMW = std::mem::zeroed();
         it.mask = LVIF_TEXT;
         it.iItem = i as i32;
@@ -246,6 +248,7 @@ pub(super) unsafe fn show_renamed((i, name): (usize, String)) {
         put(list, LVM_SETITEMTEXTW, i, &it as *const _ as isize);
     }
     put(list, LVM_REDRAWITEMS, i, i as isize);
+    details::refresh(); // the pane shows the name too
 }
 
 thread_local! {
@@ -335,6 +338,23 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     };
                 }
             }
+            LVN_GETINFOTIPW if !desk() => {
+                // the pointer rests on a name that does not fit: a tooltip tells all of it
+                let tip = &*(lp as *const NMLVGETINFOTIPW);
+                let name = ST.with(|c| {
+                    let st = c.try_borrow().ok()?;
+                    if this_pc(&st.dir) && !ui::searching() { return None; }
+                    let r = st.rows.get(usize::try_from(tip.iItem).ok()?).filter(|r| !r.hdr)?;
+                    let file = Path::new(&r.name).file_name().map_or_else(|| r.name.clone(), |n| n.to_string_lossy().into_owned());
+                    Some(shown_name(&file, false))
+                });
+                if tip.pszText.is_null() || tip.cchTextMax <= 0 { return 0; }
+                let full = name.filter(|n| ui::name_is_cut(nm.hwndFrom, n)).unwrap_or_default();
+                let u: Vec<u16> = full.encode_utf16().take(utf16_prefix_len(&full, tip.cchTextMax as usize - 1)).collect();
+                ptr::copy_nonoverlapping(u.as_ptr(), tip.pszText, u.len());
+                *tip.pszText.add(u.len()) = 0;
+                return 0;
+            }
             LVN_ODFINDITEMW if nm.hwndFrom == list => {
                 // typing a name in the list selects the matching row (#81, #130); -1 = no match, the selection stays
                 let f = &*(lp as *const NMLVFINDITEMW);
@@ -382,16 +402,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 if showing_drives() { return 0; } // volumes stay in drive-letter order
                 let c = (*(lp as *const NMLISTVIEW)).iSubItem as usize;
                 let asc = if SORT_COL.load(Relaxed) == c { !SORT_ASC.load(Relaxed) } else { true };
-                SORT_COL.store(c, Relaxed);
-                SORT_ASC.store(asc, Relaxed);
-                if !desk() && !ui::searching() { folders::remember_sort(&cur_dir()); }
-                let n = ST.with_borrow_mut(|st| sort_and_regroup(st, c, asc));
-                ui::measure_columns(list, true); // the sort arrow moved: keep the widths the user set, widen if the arrow needs it
-                // a new era would also stop a search still streaming in; its list has no pictures to drop
-                if !search_live() { reset_thumbs(); }
-                if ST.with_borrow(|st| st.thumbs) { ui::thumb_spacing(list); } // rows moved: fit their labels again
-                put(list, LVM_REDRAWITEMS, 0, n as isize - 1);
-                if c == 3 && !desk() { calc_dir_folder_sizes(h, true, None); }
+                sort_column(h, list, c, asc);
             }
             LVN_BEGINDRAG => {
                 let (_, _, paths) = selected();
@@ -416,7 +427,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     // dropped on the desktop itself: the icons were moved (or went into a folder icon), no reload needed
                     let handled = is_desk && desk::drag_end(h, list);
                     drag_log(&format!("moved on the desktop: {handled}"));
-                    if !handled { reload(h); }
+                    if !handled { after_job(h); }
                 }
             }
             LVN_KEYDOWN => {
@@ -644,7 +655,7 @@ pub(super) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             }
             Action::ExplorerToggleHidden => if !desk() {
                 toggle_show_hidden();
-                reload(h);
+                reload_kept(h);
             }
             Action::ExplorerRefresh => { // reload, then keep the selected rows (the renamed file) selected and in view
                 if showing_drives() { ui::nav_refresh(); }
@@ -691,18 +702,17 @@ pub(super) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
         }
     }
     if mods == sc::MOD_SHIFT && vk == 0x2D && !this_pc(&dir) {
-        paste(h, &dir);
-        reload(h);
+        paste_here(h, &dir);
         return true;
     }
     if mods == sc::MOD_CONTROL {
         match vk {
             0x2D if !paths.is_empty() => {
-                match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, false); } Err(e) => warn(h, &e) }
+                copy_paths(h, &paths, false);
                 return true;
             }
             0x43 | 0x58 if !paths.is_empty() => {
-                match real_paths(&paths) { Ok(p) => { let _ = sh::clip_set(h, &p, vk == 0x58 && !in_zip()); } Err(e) => warn(h, &e) }
+                copy_paths(h, &paths, vk == 0x58);
                 return true;
             }
             0x41 => {
@@ -713,8 +723,7 @@ pub(super) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
                 return true;
             }
             0x56 if !this_pc(&dir) => {
-                paste(h, &dir);
-                reload(h);
+                paste_here(h, &dir);
                 return true;
             }
             _ => {}

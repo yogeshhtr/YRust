@@ -11,7 +11,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 const WAIT: std::time::Duration = std::time::Duration::from_millis(60);
 
 /// What the reader sends back in `WM_ROWS`.
-pub(crate) enum Answer { Opened(Opened), Changed(Changed) }
+pub(crate) enum Answer { Opened(Opened), Changed(Changed), Gone(u32, PathBuf) }
 
 /// The rows of a folder the user goes to; None = unreadable.
 pub(crate) struct Opened { request: u32, trail: bool, dir: PathBuf, seen: Option<std::time::SystemTime>, sort: (usize, bool), rows: Option<Vec<Row>> }
@@ -53,12 +53,19 @@ pub(crate) fn go(h: HWND, dir: PathBuf) {
 }
 
 pub(crate) fn answered(h: HWND, a: Answer) {
-    match a { Answer::Opened(o) => opened(h, o), Answer::Changed(c) => unsafe { changed(h, c) } }
+    match a {
+        Answer::Opened(o) => opened(h, o),
+        Answer::Changed(c) => unsafe { changed(h, c) },
+        Answer::Gone(era, dir) => leave(h, era, dir),
+    }
 }
 
 fn opened(h: HWND, o: Opened) {
     if !wm::NETWORK_NAV.is_live(o.request) { return; }
-    let Some(rows) = o.rows else { return }; // unreadable: the view stays as it is
+    let Some(rows) = o.rows else { // unreadable: the view stays as it is, and the user is told why
+        let why = fs::read_dir(&o.dir).err().map_or_else(String::new, |e| e.to_string());
+        return warn(h, &not_opened_text(&o.dir, &why));
+    };
     let was = NAV.swap(o.trail, Relaxed);
     show_folder(h, o.dir.clone(), o.seen, rows, o.sort);
     NAV.store(was, Relaxed);
@@ -85,12 +92,46 @@ pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
     let started = std::thread::Builder::new().spawn(move || {
         let now = changed_at(&dir);
         if now != seen {
-            if let Some(rows) = rows_sorted(&dir, sort) { let _ = wm::ROWS.post(hw, Answer::Changed(Changed { era, dir, now, sort, rows })); }
+            if now.is_none() && gone(&dir) { let _ = wm::ROWS.post(hw, Answer::Gone(era, dir)); }
+            else if let Some(rows) = rows_sorted(&dir, sort) { let _ = wm::ROWS.post(hw, Answer::Changed(Changed { era, dir, now, sort, rows })); }
         }
         BUSY.store(false, Relaxed);
     });
     if started.is_err() { BUSY.store(false, Relaxed); }
 }}
+
+/// Deleted or renamed by somebody: the folder is not there while its drive is.
+fn gone(dir: &Path) -> bool {
+    let missing = fs::symlink_metadata(dir).is_err_and(|e| matches!(e.raw_os_error().map(|c| c as u32), Some(ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND)));
+    missing && dir.ancestors().last().is_some_and(Path::exists)
+}
+
+/// The folder on screen was deleted elsewhere: the window goes to the nearest folder above that is still there.
+fn leave(h: HWND, era: u32, dir: PathBuf) {
+    if !wm::LISTING.is_live(era) || RENAMING.load(Relaxed) || jobs::busy() || ui::searching() || cur_dir() != dir { return; }
+    if let Some(up) = dir.ancestors().skip(1).find(|p| p.is_dir()) { load(h, up.to_path_buf()); }
+}
+
+/// The folder still holds exactly the names on screen (folded groups included): nothing but our own rename happened.
+fn same_names(fresh: &[Row]) -> bool {
+    let names: std::collections::HashSet<&str> = fresh.iter().map(|r| r.name.as_str()).collect();
+    ST.with_borrow(|st| {
+        let mut shown = st.rows.iter().filter(|r| !r.hdr).chain(st.hidden.iter().flatten());
+        let mut n = 0;
+        shown.all(|r| { n += 1; names.contains(r.name.as_str()) }) && n == names.len()
+    })
+}
+
+thread_local! {
+    /// (the folder time at the last look, when the list was last filled again)
+    static FILLING: std::cell::Cell<(Option<std::time::SystemTime>, Option<std::time::Instant>)> = const { std::cell::Cell::new((None, None)) };
+}
+
+/// Files keep arriving (`moved`: again since the last look) and the list was filled `since` ago: wait. Filling it again at
+/// every look made the window blink while another program or window copied into the folder.
+fn wait_for_more(moved: bool, since: Option<std::time::Duration>) -> bool {
+    moved && since.is_some_and(|d| d < std::time::Duration::from_secs(6))
+}
 
 fn sorted_by() -> (usize, bool) { (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed)) }
 
@@ -98,7 +139,7 @@ unsafe fn changed(h: HWND, mut c: Changed) { unsafe {
     // the window went on while the folder was read: the next tick looks again
     if !wm::LISTING.is_live(c.era) || c.sort != sorted_by() || RENAMING.load(Relaxed) || jobs::busy() || ui::searching() { return; }
     if c.now == SEEN_CHANGE.get() { return; }
-    if ABSORB_POLLS.get() > 0 { // our own rename's folder time landing late: take it, do not reload
+    if ABSORB_POLLS.get() > 0 && same_names(&c.rows) { // our own rename's folder time landing late: take it, do not reload
         ABSORB_POLLS.set(ABSORB_POLLS.get() - 1);
         SEEN_CHANGE.set(c.now);
         return;
@@ -116,8 +157,15 @@ unsafe fn changed(h: HWND, mut c: Changed) { unsafe {
         SEEN_CHANGE.set(c.now);
         return;
     }
+    let (last, filled) = FILLING.replace((c.now, FILLING.get().1));
+    if wait_for_more(last != c.now, filled.map(|t| t.elapsed())) { return; } // the next tick looks again
+    FILLING.set((c.now, Some(std::time::Instant::now())));
     // Only enumerate selected items when we actually need to replace the rows.
     let paths = selected().2;
+    let focused = ST.with_borrow(|st| {
+        let i = put(st.list, LVM_GETNEXTITEM, usize::MAX, LVNI_FOCUSED as isize);
+        usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr).map(|r| r.name.clone())
+    });
     load_rows(h, c.dir, c.now, c.rows);
     let (list, again) = ST.with_borrow(|st| (st.list, selection_indices(&st.dir, &st.rows, &paths)));
     for i in again {
@@ -125,7 +173,25 @@ unsafe fn changed(h: HWND, mut c: Changed) { unsafe {
         (item.stateMask, item.state) = (LVIS_SELECTED, LVIS_SELECTED);
         put(list, LVM_SETITEMSTATE, i, &item as *const _ as isize);
     }
+    // the arrow keys and Shift+click go on from where they were, not from the top
+    let at = focused.and_then(|name| ST.with_borrow(|st| st.rows.iter().position(|r| !r.hdr && r.name == name)));
+    if let Some(i) = at {
+        let mut item: LVITEMW = std::mem::zeroed();
+        (item.stateMask, item.state) = (LVIS_FOCUSED, LVIS_FOCUSED);
+        put(list, LVM_SETITEMSTATE, i, &item as *const _ as isize);
+        put(list, LVM_SETSELECTIONMARK, 0, i as isize);
+    }
 }}
+
+#[cfg(test)]
+#[test]
+fn a_folder_that_keeps_filling_is_listed_again_only_now_and_then() {
+    let s = std::time::Duration::from_secs;
+    assert!(!wait_for_more(true, None), "the first change shows at once");
+    assert!(wait_for_more(true, Some(s(2))));
+    assert!(!wait_for_more(true, Some(s(7))));
+    assert!(!wait_for_more(false, Some(s(2))), "it has settled");
+}
 
 #[cfg(test)]
 #[test]

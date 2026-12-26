@@ -128,6 +128,13 @@ fn background_io() {
     unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
 }
 
+/// Takes a job thread out of background mode again, for a job that is one call into the shell: on a busy PC a background
+/// thread gets next to no CPU, and the dialog of a one-file delete stayed open long after the file was gone.
+fn foreground_io() {
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_END};
+    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END) };
+}
+
 /// What the progress dialog shows: operation, current file, counts, speed and remaining time.
 #[derive(Clone)]
 pub struct Snapshot {
@@ -310,7 +317,7 @@ fn spawn(h: isize, what: String, f: impl FnOnce(&Arc<Progress>) -> Result<JobPro
 /// A file or folder to create: (source, path relative to the destination, size; None = folder).
 type Entry = (PathBuf, PathBuf, Option<u64>);
 
-fn is_folder_link(p: &Path) -> bool {
+pub fn is_folder_link(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok_and(|m| std::os::windows::fs::FileTypeExt::is_symlink_dir(&m.file_type()))
 }
 
@@ -581,6 +588,22 @@ pub(crate) fn long_path(p: &Path) -> Vec<u16> {
     prefix.encode_utf16().chain(wide[skip..].iter().copied()).collect()
 }
 
+/// Bytes one CopyFileExW progress callback adds to the job's byte count: `done` is the file's bytes so far, `high` its highest
+/// reading yet. Windows can report less than before (another stream of the file) or a negative number: only growth counts.
+fn copied_step(high: &mut u64, done: i64) -> u64 {
+    let cur = done.max(0) as u64;
+    let step = cur.saturating_sub(*high);
+    *high = (*high).max(cur);
+    step
+}
+
+#[cfg(test)]
+#[test]
+fn copied_step_counts_growth_only() {
+    let mut high = 0;
+    assert_eq!([40, 100, 60, -5, 130].map(|done| copied_step(&mut high, done)), [40, 60, 0, 0, 30]);
+}
+
 /// CopyFileExW; big files without the cache (faster for them, and they do not push everything else out of memory).
 /// Only on separate SSDs (`unbuffered`): on a spinning disk unbuffered I/O makes the head seek between the small
 /// alternating reads of the source and writes of the copy, cutting a same-disk copy to ~58 MB/s where the cached
@@ -589,8 +612,7 @@ fn copy_file(src: &Path, dst: &Path, size: u64, unbuffered: bool, p: &Progress) 
     use windows_sys::Win32::Storage::FileSystem::{COPY_FILE_FAIL_IF_EXISTS, COPY_FILE_NO_BUFFERING, CopyFileExW};
     unsafe extern "system" fn cb(_total: i64, done: i64, _st: i64, _sd: i64, _id: u32, _r: u32, _s: *mut core::ffi::c_void, _d: *mut core::ffi::c_void, data: *const core::ffi::c_void) -> u32 {
         let (prog, last) = unsafe { &mut *(data as *mut (&Progress, u64)) };
-        prog.bytes.fetch_add(done as u64 - *last, Relaxed);
-        *last = done as u64;
+        prog.bytes.fetch_add(copied_step(last, done), Relaxed);
         // PROGRESS_CANCEL (1) or PROGRESS_CONTINUE (0); while paused the callback holds the copy in place
         if !prog.wait() { 1 } else { 0 }
     }
@@ -697,11 +719,45 @@ fn remove_entry(p: &Path, dir: bool) -> std::io::Result<()> {
 fn changed_since_copy(src: &Path, copy: &Path) -> bool {
     let Ok(a) = fs::metadata(src) else { return false };
     let Ok(b) = fs::metadata(copy) else { return true };
-    let apart = match (a.modified(), b.modified()) {
-        (Ok(x), Ok(y)) => x.duration_since(y).unwrap_or_else(|e| e.duration()),
-        _ => Default::default(),
-    };
-    a.len() != b.len() || apart > std::time::Duration::from_secs(2)
+    if a.len() != b.len() { return true; }
+    if let (Ok(x), Ok(y)) = (a.modified(), b.modified()) {
+        if x.duration_since(y).unwrap_or_else(|e| e.duration()) > std::time::Duration::from_secs(2) { return true; }
+        // The same time to the tick is trusted; one on an even second may be FAT's rounding, so it is not.
+        let fine = x.duration_since(std::time::UNIX_EPOCH).is_ok_and(|d| d.subsec_nanos() != 0 || d.as_secs() % 2 != 0);
+        if x == y && fine { return false; }
+    }
+    !same_bytes(src, copy).unwrap_or(false) // times that close decide nothing: the bytes do. Unreadable: keep it
+}
+
+fn same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
+    use std::io::Read;
+    let (mut a, mut b) = (fs::File::open(a)?, fs::File::open(b)?);
+    let (mut x, mut y) = (vec![0; 1 << 16], vec![0; 1 << 16]);
+    loop {
+        let n = a.read(&mut x)?;
+        if n == 0 { return Ok(b.read(&mut y)? == 0); }
+        b.read_exact(&mut y[..n])?;
+        if x[..n] != y[..n] { return Ok(false); }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn an_edit_within_two_seconds_counts_as_changed() {
+    use std::time::{Duration, UNIX_EPOCH};
+    let d = std::env::temp_dir().join(format!("rx-near-{}", std::process::id()));
+    fs::create_dir_all(&d).unwrap();
+    let (a, b) = (d.join("a"), d.join("b"));
+    let set = |p: &Path, t| fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
+    let t = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    for (text, off, changed) in [("old", 0, false), ("old", 2, false), ("NEW", 0, true), ("NEW", 1, true), ("NEW", 2, true)] {
+        fs::write(&a, text).unwrap();
+        fs::write(&b, "old").unwrap();
+        set(&a, t + Duration::from_secs(off));
+        set(&b, t);
+        assert_eq!(changed_since_copy(&a, &b), changed, "{text} {off}");
+    }
+    let _ = fs::remove_dir_all(&d);
 }
 
 /// Removes from the source what was copied to `dst`; what could not be removed goes into `left`.
@@ -1009,6 +1065,7 @@ fn recycle_with(from: &[PathBuf], p: &Progress, mut delete: impl FnMut(&PathBuf)
 
 pub fn recycle_delete(h: isize, from: Vec<PathBuf>) -> bool {
     spawn(h, recycle_title(), move |p| {
+        foreground_io();
         let r = recycle_queue(h, &from, p);
         let changed = !r.deleted.is_empty() || matches!(r.outcome, super::sh::Outcome::Done);
         match (r.fresh.is_empty(), r.outcome) {
@@ -1040,7 +1097,7 @@ const PAR_MAX: u64 = 64 << 20;
 pub fn zip(h: isize, from: Vec<PathBuf>, dest: PathBuf) -> bool {
     let what = tf!("Упаковка {}", "Packing {}", ja: "{} を圧縮中", pt: "Compactando {}", zh: "正在压缩 {}", es: "Comprimiendo {}", de: "{} wird gepackt", fr: "Création de l’archive {}", tr: "{} paketleniyor", tw: "正在壓縮 {}", uk: "Пакування {}", dest.file_name().unwrap_or_default().to_string_lossy());
     spawn(h, what, move |p| {
-        let r = zip_now(&from, &dest, p).inspect_err(|_| _ = fs::remove_file(&dest));
+        let r = zip_now(&from, &dest, p);
         if p.cancelled() { return Ok(JobProduct::None); }
         r.map(|_| JobProduct::Invalidate).map_err(Into::into)
     })
@@ -1052,7 +1109,6 @@ fn zip_name(rel: &Path) -> String {
 }
 
 fn zip_now(from: &[PathBuf], dest: &Path, p: &Progress) -> Result<(), String> {
-    use crate::zipx::{self, Prepared, Writer};
     let mut entries = vec![];
     let mut taken = std::collections::HashSet::new(); // lowercased: Windows unpacks names that differ in case onto one file
     for src in from {
@@ -1065,10 +1121,16 @@ fn zip_now(from: &[PathBuf], dest: &Path, p: &Progress) -> Result<(), String> {
     entries.retain(|e| e.0 != dest); // packing the folder the archive is written into
     p.total_files.store(entries.iter().filter(|e| e.2.is_some()).count() as u64, Relaxed);
     p.total_bytes.store(entries.iter().filter_map(|e| e.2).sum(), Relaxed);
-    let file = fs::File::create(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+    // only a file this job made is written and, on failure, removed: the name may have been taken since it was chosen
+    let file = fs::File::create_new(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+    write_zip(file, from, dest, &entries, p).inspect_err(|_| _ = fs::remove_file(dest))
+}
+
+fn write_zip(file: fs::File, from: &[PathBuf], dest: &Path, entries: &[Entry], p: &Progress) -> Result<(), String> {
+    use crate::zipx::{self, Prepared, Writer};
     let mut w = Writer::new(std::io::BufWriter::with_capacity(1 << 20, file));
     let err = |e: &dyn std::fmt::Display, path: &Path| format!("{}: {e}", path.display());
-    for (src, rel, size) in &entries {
+    for (src, rel, size) in entries {
         if size.is_none() {
             w.add_dir(&zip_name(rel), zipx::dos_time(src)).map_err(|e| err(&e, src))?;
         }
@@ -1636,6 +1698,22 @@ mod tests {
         assert_eq!(fs::read(d.join("back/src/a/two.bin")).unwrap(), vec![7u8; 300_000]);
         assert!(d.join("back/src/a/b/empty").is_file());
         assert!(extract_one(&d.join("src/one.txt"), &d.join("bad")).is_err(), "not an archive");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn zip_keeps_an_archive_it_did_not_make() {
+        let d = tmp("zipown");
+        let (src, z) = (d.join("n.txt"), d.join("n.zip"));
+        fs::write(&src, "text").unwrap();
+        fs::write(&z, "other").unwrap();
+        assert!(zip_now(std::slice::from_ref(&src), &z, &Progress::new(String::new())).is_err());
+        assert_eq!(fs::read_to_string(&z).unwrap(), "other");
+        fs::remove_file(&z).unwrap();
+        let p = Progress::new(String::new());
+        p.cancel.store(true, Relaxed);
+        assert!(zip_now(std::slice::from_ref(&src), &z, &p).is_err());
+        assert!(!z.exists(), "a cancelled job leaves no empty archive");
         let _ = fs::remove_dir_all(&d);
     }
 

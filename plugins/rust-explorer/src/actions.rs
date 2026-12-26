@@ -148,6 +148,7 @@ thread_local! {
 }
 
 pub(super) const MOVE_TIMER: usize = 12;
+pub(super) const CLOSE_TIMER: usize = 16;
 pub(crate) const RESORT_TIMER: usize = 13; // sharing MOVE_TIMER's id made the re-sort unreachable
 
 fn clipboard_sequence() -> u32 {
@@ -192,6 +193,89 @@ pub(super) fn defer_move_close() -> bool {
     MOVING.with_borrow_mut(|m| m.as_mut().is_some_and(|job| { job.close = true; true }))
 }
 
+/// Closing the window while a job runs or pastes wait: it only hides, and closes once they are done. The program would end
+/// under a running copy, and the waiting pastes would be lost.
+pub(super) fn defer_job_close(h: HWND) -> bool {
+    if !at_work() || unsafe { SetTimer(h, CLOSE_TIMER, 500, None) } == 0 { return false; }
+    CLOSING.set(Some(0));
+    unsafe { ShowWindow(h, SW_HIDE) };
+    true
+}
+
+fn at_work() -> bool { jobs::busy() || QUEUED.with_borrow(|q| !q.is_empty()) }
+
+/// CLOSE_TIMER: closes the hidden window after two idle ticks in a row, as WM_JOB comes a moment after the job's end, and
+/// not under a message box about it.
+pub(super) fn finish_close(h: HWND) {
+    let Some(idle) = CLOSING.get() else { return };
+    if at_work() || unsafe { IsWindowEnabled(h) } == 0 { return CLOSING.set(Some(0)); }
+    if idle == 0 { return CLOSING.set(Some(1)); }
+    CLOSING.set(None);
+    unsafe {
+        KillTimer(h, CLOSE_TIMER);
+        PostMessageW(h, WM_CLOSE, 0, 0);
+    }
+}
+
+/// Another program or start asks this window for a folder: one hidden by `defer_job_close` comes back.
+pub(super) fn keep_open(h: HWND) {
+    if CLOSING.take().is_some() {
+        unsafe {
+            KillTimer(h, CLOSE_TIMER);
+            ShowWindow(h, SW_SHOW);
+        }
+    }
+}
+
+/// Ctrl+V and the menus: pastes into `dir`, then lists the folder again; what the paste brought is selected.
+pub(super) fn paste_here(h: HWND, dir: &PathBuf) {
+    BEFORE.set(selected().2);
+    paste(h, dir);
+    if ARRIVED.with_borrow(Vec::is_empty) && jobs::busy() { return; } // on its way: WM_JOB shows it
+    show_pasted(h);
+}
+
+/// `action` is over: remembers where its files came to.
+pub(super) fn arrived(action: &UndoAction) {
+    if let UndoAction::Copy(pairs) | UndoAction::Move(pairs) = action { ARRIVED.set(pairs.iter().map(|(_, to)| to.clone()).collect()); }
+}
+
+/// Lists the folder again and selects what has arrived in it, unless something else was selected while it was on its way.
+pub(super) fn show_pasted(h: HWND) {
+    let new = ARRIVED.take();
+    let same = BEFORE.with_borrow(|b| *b == selected().2);
+    if desk() || ui::searching() || !same || !in_folder(&new, &cur_dir()) { return after_job(h); }
+    reload(h);
+    unsafe { select_paths(&new) };
+}
+
+fn in_folder(new: &[PathBuf], dir: &Path) -> bool {
+    !new.is_empty() && new.iter().all(|p| p.parent() == Some(dir))
+}
+
+#[cfg(test)]
+#[test]
+fn only_what_came_to_the_folder_on_screen_is_selected() {
+    let at = |dir: &str| [Path::new(dir).join("a"), Path::new(dir).join("b")];
+    assert!(in_folder(&at(r"C:\to"), Path::new(r"C:\to")));
+    assert!(!in_folder(&at(r"C:\to"), Path::new(r"C:\other")));
+    assert!(!in_folder(&[], Path::new(r"C:\to")));
+}
+
+/// Copies or cuts `paths` to the clipboard; files inside a zip are unpacked first.
+pub(super) fn copy_paths(h: HWND, paths: &[PathBuf], cut: bool) {
+    match real_paths(paths) {
+        Ok(p) => if let Err(e) = sh::clip_set(h, &p, cut && !in_zip()) { warn(h, &e.message()) },
+        Err(e) => warn(h, &e),
+    }
+}
+
+/// What to say when `path` did not open; `why`: Windows' own words, if there are any.
+pub(super) fn not_opened_text(path: &Path, why: &str) -> String {
+    let header = tf!("Не удалось открыть «{}»", "Couldn't open \u{201C}{}\u{201D}", path.display());
+    format!("{header}\n\n{why}").trim_end().to_string()
+}
+
 fn clear_cut(completed: bool, original: u32, current: u32) -> bool {
     completed && original != 0 && original == current
 }
@@ -217,11 +301,16 @@ struct Queued { paths: Vec<PathBuf>, dir: PathBuf, cut: Option<u32> }
 
 thread_local! {
     static QUEUED: RefCell<Vec<Queued>> = const { RefCell::new(Vec::new()) };
+    static CLOSING: std::cell::Cell<Option<u8>> = const { std::cell::Cell::new(None) }; // hidden until the jobs are done: idle ticks seen
+    static BEFORE: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) }; // selected when the last paste was asked for
+    static ARRIVED: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) }; // where the last copied or moved files came to
     static CUT_PENDING: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// Our own copier can take `paths` into `dir` directly: no name clash other than the items themselves, and writable.
 fn direct_copy(paths: &[PathBuf], dir: &PathBuf, cut: bool) -> bool {
+    // our copier leaves folder links out (no loops): one copied on its own goes to the shell, which copies what it shows
+    if !cut && paths.iter().any(|p| jobs::is_folder_link(p)) { return false; }
     !(cut && paths.iter().all(|p| jobs::same_volume(p, dir))) && jobs::can_fast_copy(paths, dir) && !jobs::clashes(paths, dir) && jobs::writable(dir)
 }
 
