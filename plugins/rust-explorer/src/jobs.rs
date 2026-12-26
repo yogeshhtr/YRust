@@ -1174,6 +1174,7 @@ fn write_zip(file: fs::File, from: &[PathBuf], dest: &Path, entries: &[Entry], p
         w.add_stream(zip_name(rel), src, |n| { p.bytes.fetch_add(n, Relaxed); p.wait() }).map_err(|e| err(&e, src))?;
         p.files.fetch_add(1, Relaxed);
     }
+    if !p.wait() { return Err(t!("Отменено", "Cancelled", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", uk: "Скасовано").to_string()); } // the workers only stop: without this an unfinished archive would stay
     w.finish().map_err(|e| err(&e, dest))?;
     Ok(())
 }
