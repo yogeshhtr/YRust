@@ -63,9 +63,7 @@ pub(crate) fn power_face(p: u8) -> (&'static str, &'static str) {
 /// A right click while a menu is open replaces it.
 pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items: Vec<MItem>, pick: impl FnOnce(usize) + 'static) {
     MENU_ADD.set((0, MENU_ADD.get().0));
-    if is_open(Kind::Menu) {
-        close_now();
-    }
+    let old = detach_menu();
     MITEMS.set(items);
     MHEAD.set(head);
     MHEAD_ACT.set(None);
@@ -74,6 +72,7 @@ pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items:
     MKEYS.set((String::new(), Vec::new()));
     MENU_X.set(cx); // center x along a horizontal bar, center y along a side bar
     toggle(Kind::Menu);
+    unsafe { if !old.is_null() && IsWindow(old) != 0 { DestroyWindow(old); } }
 }
 
 pub(super) fn pick_menu(i: usize) {

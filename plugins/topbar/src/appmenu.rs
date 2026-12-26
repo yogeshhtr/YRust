@@ -2,6 +2,7 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
+use std::sync::atomic::Ordering::SeqCst;
 
 /// Starts the disk cleaner (rs-du, installed next to the task manager) elevated: it reads the raw volume.
 /// Right-click menu of an app button, like the Windows taskbar's jump list: pin / unpin, close, end process.
@@ -319,11 +320,16 @@ pub(super) fn next_spot((x, y): (i32, i32), mons: &[[i32; 4]]) -> Option<(i32, i
     Some((part(x, a[0], a[2], b[0], b[2]), part(y, a[1], a[3], b[1], b[3])))
 }
 
+static DRAG_NO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); // counts drag starts and ends: a hook thread of an older number is done
+static DRAG_TID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+thread_local! { static HOP: RefCell<(u32, Vec<[i32; 4]>)> = const { RefCell::new((0, Vec::new())) }; } // of the hook thread: its number, the monitors
+
 /// Only while a window is being dragged (#314): a middle click carries the pointer, and the window with it, to the next monitor.
 pub(super) unsafe extern "system" fn drag_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     if n >= 0 && (w == WM_MBUTTONDOWN as usize || w == WM_MBUTTONUP as usize) {
         let p = (*(l as *const MSLLHOOKSTRUCT)).pt;
-        if let Some((x, y)) = next_spot((p.x, p.y), &monitors()) {
+        let to = HOP.with_borrow(|(no, mons)| if DRAG_NO.load(SeqCst) == *no { next_spot((p.x, p.y), mons) } else { None });
+        if let Some((x, y)) = to {
             if w == WM_MBUTTONDOWN as usize {
                 SetCursorPos(x, y);
             }
@@ -333,13 +339,36 @@ pub(super) unsafe extern "system" fn drag_hook(n: i32, w: WPARAM, l: LPARAM) -> 
     CallNextHookEx(null_mut(), n, w, l)
 }
 
+/// The hook has a thread of its own: Windows holds every move of the mouse until the hook's thread has answered, so on the
+/// bar's thread each repaint of the bar made the dragged window lag.
 pub(super) unsafe fn drag_watch(on: bool) {
-    let old = DRAG_HOOK.replace(null_mut());
-    if !old.is_null() {
-        UnhookWindowsHookEx(old);
+    let no = DRAG_NO.fetch_add(1, SeqCst).wrapping_add(1);
+    let old = DRAG_TID.swap(0, SeqCst);
+    if old != 0 {
+        PostThreadMessageW(old, WM_QUIT, 0, 0);
     }
     if on && GetSystemMetrics(SM_CMONITORS) > 1 {
-        DRAG_HOOK.set(SetWindowsHookExW(WH_MOUSE_LL, Some(drag_hook), GetModuleHandleW(null()), 0));
+        let mons = monitors();
+        shared::spawn(move || unsafe { drag_thread(no, mons) });
+    }
+}
+
+unsafe fn drag_thread(no: u32, mons: Vec<[i32; 4]>) {
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, GetCurrentThreadId, SetThreadPriority};
+    SetThreadPriority(GetCurrentThread(), 15); // THREAD_PRIORITY_TIME_CRITICAL, as the keyboard hook
+    HOP.set((no, mons));
+    let mut m: MSG = zeroed();
+    PeekMessageW(&mut m, null_mut(), 0, 0, PM_NOREMOVE); // makes the message queue before anybody posts to it
+    DRAG_TID.store(GetCurrentThreadId(), SeqCst);
+    if DRAG_NO.load(SeqCst) != no {
+        return; // the drag is over already
+    }
+    let hook = SetWindowsHookExW(WH_MOUSE_LL, Some(drag_hook), GetModuleHandleW(null()), 0);
+    let timer = SetTimer(null_mut(), 0, 250, None); // should the WM_QUIT get lost, the number still ends it
+    while !hook.is_null() && GetMessageW(&mut m, null_mut(), 0, 0) > 0 && DRAG_NO.load(SeqCst) == no {}
+    KillTimer(null_mut(), timer);
+    if !hook.is_null() {
+        UnhookWindowsHookEx(hook);
     }
 }
 

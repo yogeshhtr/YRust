@@ -591,8 +591,6 @@ thread_local! {
 
 // ---------- input ----------
 
-thread_local! { static DRAG_HOOK: Cell<HHOOK> = const { Cell::new(null_mut()) }; }
-
 /// Right click on Start: the Win+X menu (Explorer's own is gone with the bar).
 /// Win+X: (label in ru/en/ja/pt/zh, target); "!" targets are actions of ours, the rest goes through `open`.
 const WINX_TOOLS: [(&str, &str, &str, &str, &str, &str); 16] = [
@@ -683,7 +681,6 @@ unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Option<ToggleP
         },
         // right click on the speaker: straight to the list of sound outputs
         VOL_I if !left => {
-            fly::close_now();
             fly::output_menu(false);
         }
         VOL_I | BAT_I | DEV_I => fly::toggle_click(fly::Kind::Quick),

@@ -147,6 +147,9 @@ unsafe fn menu_settles() -> bool {
 const ICON_TIMER: usize = 7; // icons that finished loading are shown together, not with a repaint each
 const RECLAIM_TIMER: usize = 8; // reclaims focus from stock Start when it briefly steals activation
 const WM_APP_APPS: u32 = WM_APP + 21;
+const OUTSIDE_TIMER: usize = 12; // runs while an open flyout is not the window in front
+
+thread_local! { static OUTSIDE_ARMED: Cell<bool> = const { Cell::new(false) }; } // the click that opened it is over
 
 /// Start's height below its app list: the gap and the power buttons.
 const START_FOOT: i32 = 112;
@@ -840,6 +843,26 @@ fn mhead_h() -> i32 { if crate::mac() { 50 } else { MHEAD_H } }
 
 /// Starts the fade-out of the open flyout (it stays as a ghost window until the fade ends).
 pub fn close() {
+    let h = detach();
+    if h.is_null() {
+        return;
+    }
+    unsafe {
+        repaint_bar(); // the search pill drops the typed text
+        kill_ghost();
+        if yrust_common::motion::enabled() {
+            GHOST.set((h, now_ms(), FIN.get()));
+            KillTimer(h, 1);
+            KillTimer(h, 2);
+            SetTimer(h, 3, 15, None);
+        } else {
+            DestroyWindow(h); // with Windows' animation effects off there is no fade-out
+        }
+    }
+}
+
+/// The open flyout counts as closed from here on; its window, if any, is the caller's to end.
+fn detach() -> HWND {
     let h = FH.replace(null_mut());
     unsafe {
         close_pin_group(h, true);
@@ -854,7 +877,7 @@ pub fn close() {
     START_HW.store(0, Relaxed);
     READ_TARGET.store(0, Relaxed);
     if h.is_null() {
-        return;
+        return h;
     }
     unsafe {
         // closed mid-drag (it lost the focus with the button held): the release never comes here, so the slider
@@ -862,17 +885,20 @@ pub fn close() {
         if DRAG.replace(0) != 0 && GetCapture() == h {
             ReleaseCapture();
         }
-        repaint_bar(); // the search pill drops the typed text
-        kill_ghost();
-        if yrust_common::motion::enabled() {
-            GHOST.set((h, now_ms(), FIN.get()));
-            KillTimer(h, 1);
-            KillTimer(h, 2);
-            SetTimer(h, 3, 15, None);
-        } else {
-            DestroyWindow(h); // with Windows' animation effects off there is no fade-out
-        }
     }
+    h
+}
+
+/// For a menu that replaces the open one: that one's window, to be destroyed once the new menu is up. Destroyed first, it took
+/// the foreground with it, and a new menu that did not get it back never heard of the clicks that should close it.
+fn detach_menu() -> HWND {
+    if !is_open(Kind::Menu) { return null_mut(); }
+    let h = detach();
+    unsafe {
+        kill_ghost();
+        for id in [1, 2, 3, MENU_TIMER] { KillTimer(h, id); }
+    }
+    h
 }
 
 /// Closes without the fade (another flyout replaces it, or a fullscreen app needs the screen).
@@ -1387,6 +1413,7 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
         if hw.is_null() { return; }
         crate::liquid::note("open: window made");
         ShowWindow(hw, SW_SHOW);
+        if FH.get() != hw { return; } // closed or replaced while it came up
         crate::liquid::note("open: shown");
         if let Some(job) = catalog {
             job.join().unwrap();
@@ -1402,6 +1429,11 @@ fn open_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>) {
         }
         if !quiet {
             force_fg(hw);
+            if FH.get() != hw { return; }
+            if GetForegroundWindow() != hw {
+                OUTSIDE_ARMED.set(false);
+                SetTimer(hw, OUTSIDE_TIMER, 30, None);
+            }
         }
         crate::liquid::note("open: focused");
         if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Cal) {
@@ -1930,6 +1962,11 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         return 0;
     }
     if hw != FH.get() {
+        let ends = matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_KEYDOWN) || (msg == WM_ACTIVATE && wp & 0xffff == 0);
+        if ends && hw != GHOST.get().0 && IsWindowVisible(hw) != 0 {
+            DestroyWindow(hw); // left on the screen with nothing behind it
+            return 0;
+        }
         return DefWindowProcW(hw, msg, wp, lp); // ghost or a window still being created
     }
     let Some(k) = FLY.get() else { return DefWindowProcW(hw, msg, wp, lp) };
@@ -1997,6 +2034,25 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             } else {
                 DEACT.set((Some(k), now_ms()));
                 close();
+            }
+        }
+        // No WM_ACTIVATE tells a flyout that never came to the front of a click elsewhere: look for it, and for Esc
+        WM_TIMER if wp == OUTSIDE_TIMER => {
+            if GetForegroundWindow() == hw || PREVIEW.load(Relaxed) {
+                KillTimer(hw, OUTSIDE_TIMER);
+                return 0;
+            }
+            let down = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_ESCAPE].iter().any(|&b| GetAsyncKeyState(b as i32) < 0);
+            if !down {
+                OUTSIDE_ARMED.set(true);
+            } else if OUTSIDE_ARMED.get() {
+                let mut pt: POINT = zeroed();
+                GetCursorPos(&mut pt);
+                let mut pid = 0;
+                GetWindowThreadProcessId(WindowFromPoint(pt), &mut pid); // a click on the bar or the flyout is theirs
+                if pid != std::process::id() || GetAsyncKeyState(VK_ESCAPE as i32) < 0 {
+                    close();
+                }
             }
         }
         WM_TIMER if wp == MENU_TIMER => {
@@ -2564,7 +2620,7 @@ mod group_tests {
 mod tests {
     #[test]
     fn flyout_timer_ids_are_distinct() {
-        let mut ids = [1, 2, 3, 6, super::ICON_TIMER, super::RECLAIM_TIMER, super::CARET_TIMER_ID];
+        let mut ids = [1, 2, 3, 6, super::ICON_TIMER, super::RECLAIM_TIMER, super::CARET_TIMER_ID, super::MENU_TIMER, super::OUTSIDE_TIMER];
         ids.sort_unstable();
         for w in ids.windows(2) {
             assert_ne!(w[0], w[1], "duplicate flyout timer id {}", w[0]);
@@ -2745,6 +2801,16 @@ mod tests {
             FH.set(null_mut());
             toggle(Kind::Start);
             assert!(is_open(Kind::Start) && IsWindow(FH.get()) != 0, "the press opens a real panel");
+            close_now();
+
+            // a second right click replaces the open menu and leaves nothing of the first
+            menu(200, None, vec![MItem::new("a")], |_| {});
+            let first = FH.get();
+            assert!(is_open(Kind::Menu) && IsWindow(first) != 0);
+            menu(260, None, vec![MItem::new("b")], |_| {});
+            let second = FH.get();
+            assert!(is_open(Kind::Menu) && second != first && IsWindow(second) != 0);
+            assert_eq!(IsWindow(first), 0);
             close_now();
         }
     }

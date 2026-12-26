@@ -67,12 +67,20 @@ pub(crate) const CAP_MS: u64 = 120_000;
 /// The preview sits this far inside the target, like Windows'.
 pub(crate) const INSET: i32 = 8;
 const TICK_MS: u32 = 16;
+/// For a drag that can show no preview: only its end is watched.
+const IDLE_TICK_MS: u32 = 250;
 const TIMER: usize = 1;
 /// Opacity of the whole preview (fill and border).
 const ALPHA: u8 = 0x70;
 
 pub(crate) fn inset(r: RECT, d: i32) -> RECT {
     RECT { left: r.left + d, top: r.top + d, right: r.right - d, bottom: r.bottom - d }
+}
+
+/// Is the window being resized, not moved? A resize leaves a side edge and a top or bottom edge where they were; a move to a
+/// monitor with another scale changes the size too, but moves all four. `from`: the rectangle when the drag started.
+pub(crate) fn resized(from: Rt, now: Rt) -> bool {
+    (from.2 - from.0, from.3 - from.1) != (now.2 - now.0, now.3 - now.1) && (from.0 == now.0 || from.2 == now.2) && (from.1 == now.1 || from.3 == now.3)
 }
 
 /// The preview's memory between ticks: the target the pointer is on and since when.
@@ -137,7 +145,19 @@ pub(crate) unsafe fn edge_target(w: HWND) -> Option<(Edge, RECT)> {
         return None;
     }
     let (pt, m, a) = here()?;
+    edge_rule(pt, m, a)?; // away from the edges, as nearly always: the window itself is not asked
+    if resized(FROM.get(), full_rect(w)) {
+        return None; // a border pulled to the edge of the screen stays there
+    }
     decide(pt, m, a, GetWindowLongW(w, GWL_STYLE) as u32 & WS_THICKFRAME != 0, IsZoomed(w) != 0)
+}
+
+/// The window's rectangle in physical pixels.
+unsafe fn full_rect(w: HWND) -> Rt {
+    let _pm = Pmv2::enter();
+    let mut r: RECT = zeroed();
+    GetWindowRect(w, &mut r);
+    t(r)
 }
 
 /// Puts window `w`'s rectangle on `r` (physical pixels), as the drop always has (the full rectangle, not the frame).
@@ -150,6 +170,8 @@ thread_local! {
     static PREVIEW: Cell<HWND> = const { Cell::new(null_mut()) };
     /// the dragged window and when its drag started (GetTickCount64)
     static DRAG: Cell<Option<(isize, u64)>> = const { Cell::new(None) };
+    /// its rectangle at that time; kept after `stop`, as the drop still asks `edge_target`
+    static FROM: Cell<Rt> = const { Cell::new((0, 0, 0, 0)) };
     static DWELL: Cell<Dwell> = const { Cell::new(Dwell { on: None }) };
     /// what the preview shows now: the window it sits under and the rectangle
     static SHOWN: Cell<Option<(isize, Rt)>> = const { Cell::new(None) };
@@ -198,11 +220,14 @@ pub(crate) unsafe fn start(w: HWND) {
     hide(p);
     DRAG.set(Some((w as isize, GetTickCount64())));
     DWELL.set(Dwell::default());
-    SetTimer(p, TIMER, TICK_MS, None);
+    FROM.set(full_rect(w));
+    let snaps = crate::opt(crate::Opt::NoDragSnap) == 0 && GetWindowLongW(w, GWL_STYLE) as u32 & WS_THICKFRAME != 0;
+    SetTimer(p, TIMER, if snaps { TICK_MS } else { IDLE_TICK_MS }, None);
 }
 
 /// The drag ended (or must be given up): the preview goes away and the watch stops.
 pub(crate) unsafe fn stop() {
+    crate::drag_watch(false); // also when the window was closed mid-drag: Windows then tells no end
     DRAG.set(None);
     DWELL.set(Dwell::default());
     let p = PREVIEW.get();
@@ -477,6 +502,15 @@ mod tests {
         let (l, tp, rt, b) = (back(old.0), back(old.1), back(old.2), back(old.3));
         let new = (3840, -196, 4560, 2364);
         assert!((l - new.0).abs() <= 1 && (tp - new.1).abs() <= 1 && (rt - new.2).abs() <= 1 && (b - new.3).abs() <= 1, "{:?}", (l, tp, rt, b));
+    }
+
+    #[test]
+    fn a_resize_is_told_from_a_move() {
+        let from = (100, 100, 900, 700);
+        assert!(resized(from, (0, 100, 900, 700)) && resized(from, (100, 100, 1200, 800)) && resized(from, (100, 0, 900, 700)));
+        assert!(!resized(from, from) && !resized(from, (50, 20, 850, 620)));
+        assert!(!resized(from, (2000, 90, 3000, 840))); // a monitor with another scale
+        assert!(!resized((-8, -8, 1928, 1040), (300, 4, 1100, 604))); // a maximized window dragged off the top
     }
 
     #[test]

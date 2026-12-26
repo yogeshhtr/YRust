@@ -717,14 +717,18 @@ fn remove_entry(p: &Path, dir: bool) -> std::io::Result<()> {
 
 /// The source no longer matches its copy (which kept its time): another size, or written to since. FAT rounds times to 2 s.
 fn changed_since_copy(src: &Path, copy: &Path) -> bool {
-    let Ok(a) = fs::metadata(src) else { return false };
+    let a = match fs::metadata(src) {
+        Ok(a) => a,
+        Err(e) => return e.kind() != std::io::ErrorKind::NotFound, // there, but not to be read: keep it
+    };
     let Ok(b) = fs::metadata(copy) else { return true };
     if a.len() != b.len() { return true; }
     if let (Ok(x), Ok(y)) = (a.modified(), b.modified()) {
         if x.duration_since(y).unwrap_or_else(|e| e.duration()) > std::time::Duration::from_secs(2) { return true; }
-        // The same time to the tick is trusted; one on an even second may be FAT's rounding, so it is not.
+        // The same time to the tick is trusted for a big file, where reading both again would double the time of the move. A
+        // program can put the old time back after writing, so the others are compared. An even second may be FAT's rounding.
         let fine = x.duration_since(std::time::UNIX_EPOCH).is_ok_and(|d| d.subsec_nanos() != 0 || d.as_secs() % 2 != 0);
-        if x == y && fine { return false; }
+        if x == y && fine && a.len() > 16 << 20 { return false; }
     }
     !same_bytes(src, copy).unwrap_or(false) // times that close decide nothing: the bytes do. Unreadable: keep it
 }
@@ -757,6 +761,10 @@ fn an_edit_within_two_seconds_counts_as_changed() {
         set(&b, t);
         assert_eq!(changed_since_copy(&a, &b), changed, "{text} {off}");
     }
+    // written to, with the old time put back
+    fs::write(&a, "NEW").unwrap();
+    for p in [&a, &b] { set(p, t + Duration::from_millis(500)); }
+    assert!(changed_since_copy(&a, &b));
     let _ = fs::remove_dir_all(&d);
 }
 
