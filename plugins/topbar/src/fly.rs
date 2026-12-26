@@ -2804,10 +2804,10 @@ mod tests {
             close_now();
 
             // a second right click replaces the open menu and leaves nothing of the first
-            menu(200, None, vec![MItem::new("a")], |_| {});
+            super::menu(200, None, vec![super::MItem::new("a")], |_| {});
             let first = FH.get();
             assert!(is_open(Kind::Menu) && IsWindow(first) != 0);
-            menu(260, None, vec![MItem::new("b")], |_| {});
+            super::menu(260, None, vec![super::MItem::new("b")], |_| {});
             let second = FH.get();
             assert!(is_open(Kind::Menu) && second != first && IsWindow(second) != 0);
             assert_eq!(IsWindow(first), 0);
