@@ -294,7 +294,8 @@ fn pin_args<'a>(cl: &'a str, exe: &str) -> &'a str {
         None if !exe.is_empty() && cl.get(..exe.len()).is_some_and(|p| p.to_lowercase() == exe) => &cl[exe.len()..],
         None => cl.split_once(' ').map_or("", |x| x.1),
     };
-    let rest = rest.trim();
+    // a browser window opened by a link, in some profile: the profile stays, the link does not
+    let rest = rest.trim().split(" --single-argument ").next().unwrap_or_default().trim();
     if only_opened(rest) { "" } else { rest }
 }
 

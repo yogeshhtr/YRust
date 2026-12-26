@@ -2135,6 +2135,10 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 } else {
                     run_act(a, rc, x);
                 }
+            } else if k == Kind::Start {
+                // Start paints its search field itself: no edit box takes the keyboard back on a click
+                use windows_sys::Win32::UI::Input::KeyboardAndMouse as kb;
+                if kb::GetActiveWindow() == hw && kb::GetFocus().is_null() { kb::SetFocus(hw); }
             }
             if FLY.get().is_some() {
                 InvalidateRect(hw, null(), 0);

@@ -1952,7 +1952,7 @@ unsafe fn paint_chrome(hwnd: HWND) {
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(hwnd, &mut cr);
     // everything painting needs from the window state, copied out so nothing is borrowed while drawing
-    let snap = ST.with(|c| c.try_borrow().ok().map(|s| (s.tabs.iter().map(|t| label(&t.dir)).collect::<Vec<_>>(), s.active, s.hist.pos > 0, s.hist.pos + 1 < s.hist.v.len(), s.thumbs, s.edit, s.dir.clone())));
+    let snap = ST.with(|c| c.try_borrow().ok().map(|s| (s.tabs.iter().map(|t| label(&t.dir)).collect::<Vec<_>>(), s.active, s.hist.pos > 0 || searching(), s.hist.pos + 1 < s.hist.v.len(), s.thumbs, s.edit, s.dir.clone())));
     let Some((labels, active, can_back, can_fwd, thumbs, edit, dir)) = snap else { EndPaint(hwnd, &ps); return };
     BUSY.set(false);
     let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, cr.right, cr.bottom));
@@ -2873,12 +2873,18 @@ fn capacity(root: &str) -> Option<(u64, u64)> {
     (ok != 0 && total > 0).then_some((free, total))
 }
 
-/// Takes the new capacity of each drive that had one, true if any changed. A drive without one is not asked: a network
+/// What a drive's capacity looks like: the sizes in words, and the bar. Every program that writes anything moves the free
+/// space, and most of the time none of this changes.
+fn shown_capacity((free, total): (u64, u64)) -> (String, String, u128) {
+    (size_text(free), size_text(total), free as u128 * 1000 / total.max(1) as u128)
+}
+
+/// Takes the new capacity of each drive that had one, if it looks different; true if any does. A drive without one is not asked: a network
 /// share can stall the UI, and an empty reader gets its own refresh when a card goes in. A failed read keeps the old value.
 fn update_capacity(drives: &mut [Drive], read: impl Fn(&str) -> Option<(u64, u64)>) -> bool {
     let mut changed = false;
     for d in drives.iter_mut().filter(|d| d.cap.is_some()) {
-        if let Some(cap) = read(&d.root).filter(|&c| d.cap != Some(c)) {
+        if let Some(cap) = read(&d.root).filter(|&c| d.cap.map(shown_capacity) != Some(shown_capacity(c))) {
             d.cap = Some(cap);
             changed = true;
         }

@@ -65,6 +65,7 @@ The taskbar replacement. `main.rs` holds types, shared state, the window procedu
 | `start_pins.rs` | Start menu Pinned Start Apps and Pinned Groups: pure data model, persistence, and drop-zone math (tested on the host). |
 | `status.rs` | volume, battery, network and other status readings |
 | `switcher.rs` | the Alt+Tab grid. |
+| `profiles.rs` | the profiles of Brave, Edge and other Chromium browsers for the right click menu of their button. |
 | `taskbar.rs` | hiding the stock Windows taskbar and bringing it back. |
 | `thumbs.rs` | window cards with live DWM previews: the Alt+Tab grid and the previews above an app button (#92). |
 | `touchpad.rs` | the precision touchpad's contacts through Raw Input, put together into frames for `gesture.rs`; acts on a recognized swipe. |

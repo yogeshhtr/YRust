@@ -959,9 +959,8 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                         if rest.is_empty() {
                             hide_preview();
                         } else {
-                            let mut wr: RECT = zeroed();
-                            GetWindowRect(hwnd, &mut wr);
-                            layout_cards(hwnd, rest, if vert() { (wr.top + wr.bottom) / 2 } else { (wr.left + wr.right) / 2 });
+                            let cx = PV.with_borrow(|p| p.cx); // over its button, also when the edge of the screen had moved it
+                            layout_cards(hwnd, rest, cx);
                         }
                     } else {
                         hide_preview();
@@ -996,9 +995,8 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                         if pruned.is_empty() {
                             hide_preview();
                         } else {
-                            let mut wr: RECT = zeroed();
-                            GetWindowRect(hwnd, &mut wr);
-                            layout_cards(hwnd, pruned, if vert() { (wr.top + wr.bottom) / 2 } else { (wr.left + wr.right) / 2 });
+                            let cx = PV.with_borrow(|p| p.cx);
+                            layout_cards(hwnd, pruned, cx);
                         }
                     } else {
                         hide_preview();

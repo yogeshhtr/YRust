@@ -24,12 +24,38 @@ pub fn vbs_regs() -> Vec<(&'static str, &'static str, u32, &'static str)> {
     ]
 }
 
+/// Brave without what its maker adds to a browser. These are Brave's own policies (support.brave.app, "Group Policy") and two
+/// of Chromium's. The ad blocker, extensions, profiles, sync and updates are not touched.
+pub fn browser_regs() -> Vec<(&'static str, &'static str, u32, &'static str)> {
+    const BRAVE: &str = r"HKLM\SOFTWARE\Policies\BraveSoftware\Brave";
+    vec![
+        (BRAVE, "BraveRewardsDisabled", 1, t!("без Brave Rewards и его рекламы", "no Brave Rewards and its ads")),
+        (BRAVE, "BraveWalletDisabled", 1, t!("без криптокошелька", "no crypto wallet")),
+        (BRAVE, "BraveVPNDisabled", 1, t!("без кнопки платного VPN", "no button for the paid VPN")),
+        (BRAVE, "BraveAIChatEnabled", 0, t!("без ИИ-помощника Leo", "no Leo AI assistant")),
+        (BRAVE, "BraveNewsDisabled", 1, t!("без новостей на новой вкладке", "no news on the new tab page")),
+        (BRAVE, "BraveTalkDisabled", 1, t!("без Brave Talk", "no Brave Talk")),
+        (BRAVE, "BraveP3AEnabled", 0, t!("без статистики использования", "no usage statistics")),
+        (BRAVE, "BraveStatsPingEnabled", 0, t!("без ежедневного сигнала", "no daily usage ping")),
+        (BRAVE, "BraveWebDiscoveryEnabled", 0, t!("без сбора страниц для поиска", "no pages collected for the search index")),
+        (BRAVE, "BackgroundModeEnabled", 0, t!("не работает после закрытия", "does not run after it is closed")),
+        (BRAVE, "HighEfficiencyModeEnabled", 1, t!("неиспользуемые вкладки освобождают память", "unused tabs give their memory back")),
+    ]
+}
+
+/// Brave is on this PC, for everybody or for the signed-in user.
+pub fn brave_installed() -> bool {
+    ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"].iter().filter_map(std::env::var_os)
+        .any(|d| std::path::Path::new(&d).join(r"BraveSoftware\Brave-Browser\Application\brave.exe").is_file())
+}
+
 /// Every value of the group already has the wanted data, whoever set it. False for groups that are not plain registry values.
 pub fn already_set(group: &str) -> bool {
     let regs = match group {
         "ntfs" => ntfs_regs(),
         "background" => bg_regs(),
         "vbs" => vbs_regs(),
+        "browser" => browser_regs(),
         _ => return false,
     };
     regs.iter().all(|(key, value, data, _)| reg::get_dword(&reg::user_path(key), value) == Some(*data))

@@ -126,6 +126,14 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
     let jexe = if !exe.is_empty() { exe.clone() } else if !lnk.is_empty() && manager.is_none() { lnk_target(&wide(&lnk)) } else { String::new() };
     let mut jumps: Vec<(String, String)> = Vec::new();
     if !jexe.is_empty() {
+        for (k, (name, args)) in profiles::of(&jexe).into_iter().take(10).enumerate() {
+            if k == 0 {
+                let head = fly::MItem::head(t!("Профили", "Profiles"));
+                items.push((if items.is_empty() { head } else { head.sep() }, A::Caption));
+            }
+            items.push((fly::MItem::new(name), A::Jump(jumps.len())));
+            jumps.push((jexe.clone(), args));
+        }
         for g in jump::for_exe(&jexe) {
             let caption = g.name.clone().unwrap_or_else(|| t!("Задачи", "Tasks", ja: "タスク", pt: "Tarefas", zh: "任务", es: "Tareas", de: "Aufgaben", fr: "Tâches", tr: "Görevler", tw: "工作", ko: "작업", uk: "Завдання").to_string());
             let head = fly::MItem::head(caption);

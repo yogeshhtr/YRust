@@ -376,7 +376,12 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 if !desk() && a.uKeyFlags & 6 != 0 && single_click() { return 0; }
                 let i = a.iItem;
                 let hit = ST.with_borrow(|st| usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr).map(|r| (st.dir.join(&r.name), r.dir)));
-                if let Some((p, is_dir)) = hit { activate(h, p, is_dir); }
+                if let Some((p, is_dir)) = hit {
+                    // Enter opens everything that is selected; the mouse only the row under it
+                    let enter = windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x0D) < 0;
+                    let all = if enter { selected().2 } else { Vec::new() };
+                    if (2..=MOST).contains(&all.len()) && all.contains(&p) { open_all(h, all); } else { activate(h, p, is_dir); }
+                }
             }
             NM_CLICK | NM_DBLCLK if nm.hwndFrom == list && !desk() => {
                 let a = &*(lp as *const NMITEMACTIVATE);
@@ -604,6 +609,10 @@ pub(super) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
     }
     if vk == 0x1B && jobs::busy() {
         jobs::cancel();
+        return true;
+    }
+    if vk == 0x1B && mods == 0 && !desk() && ui::searching() {
+        nav(h, true); // Esc closes the search, as in Explorer
         return true;
     }
     let (list, dir, paths) = selected();

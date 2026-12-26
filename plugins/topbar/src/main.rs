@@ -94,6 +94,7 @@ mod snap;
 mod snap_group;
 mod snapview; // the drag-to-edge snap's rule and its preview while dragging
 mod winkeys; // Win+arrow keys without Explorer: the snap table and its geometry, pure (host-tested)
+mod profiles; // a browser's profiles in the right-click menu of its button
 mod jump; // the apps' own jump lists in the right-click menu
 mod gesture; // three-finger touchpad swipes: the rule, pure (host-tested)
 mod touchpad; // the touchpad's contacts through Raw Input, for those swipes
@@ -1030,6 +1031,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             _ => return 0,
         }
         sync_attention(hwnd);
+        // a video in a browser goes to full screen and back without another window coming to the front
+        if matches!(wp, 4 | 0x8004) || (wp == 2 && lp != 0 && lp == FS_WND.get()) { fs_update(hwnd); }
         return 0;
     }
     if msg != 0 && msg == TB_MSG.get() {

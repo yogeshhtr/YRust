@@ -10,6 +10,7 @@ const PROBE_TAG: usize = 0x5752_5442;
 static TILE_KEY_DOWN: AtomicBool = AtomicBool::new(false);
 static TILE_VK: AtomicU32 = AtomicU32::new(0);
 static WIN_DOWN: AtomicU8 = AtomicU8::new(0); // LWin 1, RWin 2, from every event the hook sees
+static SWALLOWED_AT: AtomicU64 = AtomicU64::new(0); // the last swallowed Win key-down (repeats count), ms
 static SWALLOWED_WIN: AtomicU8 = AtomicU8::new(0); // LWin 1, RWin 2 swallowed at key-down when SendInput was blocked
 static SWALLOWED_L: AtomicBool = AtomicBool::new(false);
 static CHORD_NEEDS_E8: AtomicBool = AtomicBool::new(false);
@@ -452,6 +453,17 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
                 return 1;
             }
+            // The other way round: we think Win is down and Windows has both up, as its release went missing (Win+L, the Game
+            // Bar, a full screen game). Every later letter was read as Win+letter, or swallowed: the keyboard seemed dead.
+            // While Win is held but swallowed Windows sees it up too: only an old press counts as lost then.
+            if next_win != 0 && sys == 0 && (SWALLOWED_WIN.load(Relaxed) == 0 || now_ms().saturating_sub(SWALLOWED_AT.load(Relaxed)) > 2000) {
+                WIN_DOWN.store(0, Relaxed);
+                WIN_ALONE.store(false, Relaxed);
+                WIN_HELD.store(0, Relaxed);
+                SWALLOWED_WIN.store(0, Relaxed);
+                SWALLOWED_KEYS.with_borrow_mut(Vec::clear);
+                crate::tools::win_held(false);
+            }
         }
         if k.flags & LLKHF_INJECTED == 0 {
             WIN_HELD.store(held_after(WIN_HELD.load(Relaxed), k.vkCode, down0), Relaxed); // also when Win was let go first
@@ -470,8 +482,11 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             // Let remote desktop / VM clients handle Win, Win+<key>, and Alt+Tab themselves (#771). A lone Win the client does
             // not take opens our Start instead of Windows' own.
             if REMOTE_FG.load(Relaxed) && !SWITCHING.load(Relaxed) {
-                let r = CallNextHookEx(null_mut(), n, w, l);
                 let win = matches!(k.vkCode as u16, VK_LWIN | VK_RWIN);
+                if win && !down0 { // a press swallowed before the client came to the front ends here
+                    SWALLOWED_WIN.fetch_and(if k.vkCode as u16 == VK_LWIN { !1 } else { !2 }, Relaxed);
+                }
+                let r = CallNextHookEx(null_mut(), n, w, l);
                 let (alone, start) = remote_win(r != 0, win, down0, next_win == prev_win, WIN_ALONE.load(Relaxed));
                 WIN_ALONE.store(alone, Relaxed);
                 if start && queue_release(k.vkCode as u16, true) {
@@ -785,12 +800,14 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                         WIN_ALONE.store(true, Relaxed);
                     }
                     if SWALLOWED_WIN.load(Relaxed) & win_bit != 0 {
+                        SWALLOWED_AT.store(now_ms(), Relaxed);
                         return 1;
                     }
                     // a protected game blocks SendInput: then no 0xE8 can keep the stock Start shut, so Win is swallowed
                     if should_probe_win(FULLSCREEN.load(Relaxed), SENDINPUT_BLOCKED.load(Relaxed), already_down) {
                         if SENDINPUT_BLOCKED.load(Relaxed) {
                             SWALLOWED_WIN.fetch_or(win_bit, Relaxed);
+                            SWALLOWED_AT.store(now_ms(), Relaxed);
                             return 1;
                         }
                         queue_mask(PROBE_TAG);

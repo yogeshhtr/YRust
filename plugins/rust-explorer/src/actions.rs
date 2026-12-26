@@ -478,6 +478,22 @@ pub(super) fn real_paths(paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
     }
 }
 
+pub(super) const MOST: usize = 15; // Windows does not open more at once either
+
+/// Opens every item: files in their programs, the first folder in this tab, the other folders in tabs of their own.
+pub(super) unsafe fn open_all(h: HWND, paths: Vec<PathBuf>) {
+    let dirs: std::collections::HashSet<PathBuf> = ST.with_borrow(|st| st.rows.iter().filter(|r| r.dir && !r.hdr).map(|r| st.dir.join(&r.name)).collect());
+    let is_dir = |p: &PathBuf| dirs.contains(p) || p.is_dir();
+    // a zip opens like a folder; on the desktop every folder gets its own window
+    let folder = |p: &PathBuf| !desk() && !is_bin(p) && (is_dir(p) || p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")));
+    let (folders, files): (Vec<_>, Vec<_>) = paths.into_iter().partition(folder);
+    for p in files { let dir = is_dir(&p); unsafe { activate(h, p, dir) }; }
+    let mut folders = folders.into_iter();
+    let here = folders.next();
+    folders.for_each(tab_open);
+    if let Some(p) = here { let dir = is_dir(&p); unsafe { activate(h, p, dir) }; } // last: it leaves the folder the others are in
+}
+
 /// Enter / double click on a row.
 pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     // a file inside a zip: a real copy in the temp folder first
