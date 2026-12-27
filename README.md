@@ -132,7 +132,7 @@ Turn on **Transparent preview background** in the bar settings (transparency sec
 
 YRust does not ship a browser of its own. It works with [Brave](https://brave.com): open source, built on Chromium, with an ad and tracker blocker (written in Rust), Chrome extensions and profiles.
 
-- **Task Manager → Speed → Lean Brave browser** turns off Brave Rewards, the crypto wallet, Leo AI, news, Talk, the VPN button and all usage statistics, stops Brave from running after it is closed, and lets unused tabs give their memory back. It uses Brave's own [policies](https://support.brave.app/hc/en-us/articles/360039248271-Group-Policy), so the browser itself is not changed, and turning the switch off puts the old values back. Restart Brave after switching. If you use the wallet or rewards, leave it off.
+- **Task Manager → Speed → Lean Brave browser** turns off Brave Rewards, the crypto wallet, Leo AI, on-device AI and its downloads, news, Talk, the VPN button, Speedreader, Playlist, email aliases, Wayback Machine offers, promotions and usage statistics, stops Brave from running after it is closed, pauses inactive background tabs (not those playing sound or in a call), and makes unused tabs give their memory back sooner (they reload when you open them). It uses Brave's own [policies](https://support.brave.app/hc/en-us/articles/360039248271-Group-Policy), so the browser itself is not changed, and turning the switch off puts the old values back. Restart Brave after switching. If you use the wallet, rewards or email aliases, leave it off.
 - **Profiles**: with two or more profiles in Brave, Edge, Chrome or Vivaldi, a right click on its taskbar button lists them; a click opens that profile.
 
 ## Speed and memory

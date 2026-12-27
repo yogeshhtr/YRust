@@ -24,8 +24,10 @@ pub fn vbs_regs() -> Vec<(&'static str, &'static str, u32, &'static str)> {
     ]
 }
 
-/// Brave without what its maker adds to a browser. These are Brave's own policies (support.brave.app, "Group Policy") and two
-/// of Chromium's. The ad blocker, extensions, profiles, sync and updates are not touched.
+/// Brave without what its maker adds to a browser. These are policies of Brave and Chromium, by the names in
+/// `components/policy/resources/templates/policy_definitions` of brave-core and Chromium; a version that does not know one ignores
+/// it. The ad blocker, extensions, profiles, sync and updates are not touched. Not here: `MetricsReportingEnabled` (marked sensitive
+/// in Chromium: meant for managed PCs) and `ComponentUpdatesEnabled` (may stop the updates of the ad blocker's lists).
 pub fn browser_regs() -> Vec<(&'static str, &'static str, u32, &'static str)> {
     const BRAVE: &str = r"HKLM\SOFTWARE\Policies\BraveSoftware\Brave";
     vec![
@@ -40,6 +42,18 @@ pub fn browser_regs() -> Vec<(&'static str, &'static str, u32, &'static str)> {
         (BRAVE, "BraveWebDiscoveryEnabled", 0, t!("без сбора страниц для поиска", "no pages collected for the search index")),
         (BRAVE, "BackgroundModeEnabled", 0, t!("не работает после закрытия", "does not run after it is closed")),
         (BRAVE, "HighEfficiencyModeEnabled", 1, t!("неиспользуемые вкладки освобождают память", "unused tabs give their memory back")),
+        (BRAVE, "MemorySaverModeSavings", 2, t!("неиспользуемые вкладки выгружаются раньше", "unused tabs are unloaded sooner")),
+        (BRAVE, "BackgroundTabFreezingEnabled", 1, t!("неактивные вкладки в фоне приостанавливаются", "inactive background tabs are paused")),
+        (BRAVE, "BraveLocalAIEnabled", 0, t!("без ИИ на этом компьютере и его загрузок", "no AI on this PC and none of its downloads")),
+        (BRAVE, "GenAILocalFoundationalModelSettings", 1, t!("без загрузки больших моделей ИИ", "no large AI models downloaded")),
+        (BRAVE, "PromotionsEnabled", 0, t!("без рекламных предложений браузера", "no promotions from the browser")),
+        (BRAVE, "BraveWaybackMachineEnabled", 0, t!("без предложений Wayback Machine", "no Wayback Machine offers")),
+        (BRAVE, "BraveSpeedreaderEnabled", 0, t!("без Speedreader", "no Speedreader")),
+        (BRAVE, "BravePlaylistEnabled", 0, t!("без Brave Playlist", "no Brave Playlist")),
+        (BRAVE, "EmailAliasesEnabled", 0, t!("без псевдонимов почты", "no email aliases")),
+        (BRAVE, "PsstEnabled", 0, t!("без подсказок по настройкам сайтов", "no tips about the settings of sites")),
+        (BRAVE, "UrlKeyedAnonymizedDataCollectionEnabled", 0, t!("адреса страниц не отправляются", "page addresses are not sent")),
+        (BRAVE, "DomainReliabilityAllowed", 0, t!("без отчётов о сбоях сайтов", "no reports about site failures")),
     ]
 }
 

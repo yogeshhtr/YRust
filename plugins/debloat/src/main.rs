@@ -7,7 +7,7 @@
 //   ntfs       NTFS stops updating last-access times and creating 8.3 short names (after a reboot)
 //   dns        ad and tracker domains blocked in the hosts file
 //   background Store apps kept out of the background, no peer-to-peer update sharing, startup apps without Explorer's delay
-//   browser    Brave without rewards, wallet, AI, news, VPN and usage statistics; its tabs save memory (after it is restarted)
+//   browser    Brave without rewards, wallet, AI (and its downloads), news, VPN, email aliases and usage statistics; its tabs save memory (after it is restarted)
 //   vbs        virtualization-based security and memory integrity off (opt-in: faster games, weaker protection; after a reboot)
 // debloat --status <group>     prints on/off; exit code 0 = applied (its undo file exists)
 //
