@@ -5,6 +5,8 @@
 use super::*;
 use std::cell::Cell;
 
+pub(super) mod copies;
+
 const MAX: usize = 64;
 
 #[derive(Clone)]
@@ -13,7 +15,7 @@ pub(super) enum UndoAction {
     Recycle(Vec<recycle::Item>), // undo: put the $R files back; redo: delete the originals again
     Created { path: PathBuf, dir: bool }, // undo: remove; redo: create the same kind again
     Move(Vec<(PathBuf, PathBuf)>), // (original, now): undo moves back; redo moves forward
-    Copy(Vec<(PathBuf, PathBuf)>), // (source, destination): undo deletes destinations; redo copies again
+    Copy(Vec<copies::CopyRecord>), // undo bins the copies that are still as they arrived; redo copies again
     Layout { before: String, after: String }, // desktop icon positions: undo applies before; redo applies after
 }
 
@@ -183,12 +185,13 @@ pub(super) fn shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) -> 
     } else {
         paths.iter().filter_map(|p| p.file_name().map(|n| (p.clone(), dir.join(n)))).collect()
     };
-    let outcome = sh::fileop(h, if cut { sh::Op::Move } else { sh::Op::Copy }, paths, &dir.to_path_buf());
+    let tracker = copies::Tracker::default();
+    let outcome = sh::tracked_fileop(h, if cut { sh::Op::Move } else { sh::Op::Copy }, paths, &dir.to_path_buf(), (!cut && !plan.is_empty()).then_some(&tracker));
     let done = matches!(outcome, sh::Outcome::Done);
     match outcome {
         sh::Outcome::Done => {
             if plan.len() == paths.len() && plan.iter().all(|(src, dst)| !pins::same_path(src, dst) && fs::symlink_metadata(dst).is_ok()) {
-                let action = if cut { UndoAction::Move(plan) } else { UndoAction::Copy(plan) };
+                let action = if cut { UndoAction::Move(plan) } else { UndoAction::Copy(tracker.finish(plan)) };
                 arrived(&action);
                 record(action);
             } else {
@@ -396,33 +399,33 @@ fn move_forward(h: HWND, pairs: &[(PathBuf, PathBuf)]) -> UndoOutcome {
     }
 }
 
-fn copy_forward_one(h: HWND, src: &Path, dst: &Path) -> Step {
+fn copy_forward_one(h: HWND, src: &Path, dst: &Path, tracker: &copies::Tracker) -> Step {
     if fs::symlink_metadata(src).is_err() { return Step::Failed(not_found_text(src)); }
     if fs::symlink_metadata(dst).is_ok() { return Step::Failed(already_exists_text(dst)); }
     let Some(parent) = dst.parent() else { return Step::Failed(dst.display().to_string()); };
     if fs::symlink_metadata(parent).is_err() { return Step::Failed(not_found_text(parent)); }
-    match sh::copy_as(h, src, dst) {
+    match sh::copy_as(h, src, dst, tracker) {
         sh::Outcome::Done => Step::Done,
         sh::Outcome::Cancelled => Step::Cancelled,
         sh::Outcome::Failed(e) => Step::Failed(e),
     }
 }
 
-fn copy_forward(h: HWND, pairs: &[(PathBuf, PathBuf)]) -> UndoOutcome {
+fn copy_forward(h: HWND, items: &[copies::CopyRecord]) -> UndoOutcome {
     let mut completed = Vec::new();
     let mut remaining = Vec::new();
     let mut errors = Vec::new();
-    for (i, pair) in pairs.iter().enumerate() {
-        let (src, dst) = pair;
-        match copy_forward_one(h, src, dst) {
-            Step::Done => completed.push(pair.clone()),
+    for (i, item) in items.iter().enumerate() {
+        let tracker = copies::Tracker::default(); // new files, even at the same paths
+        match copy_forward_one(h, &item.src, &item.dst, &tracker) {
+            Step::Done => completed.extend(tracker.finish(vec![(item.src.clone(), item.dst.clone())])),
             Step::Cancelled => {
-                remaining.extend_from_slice(&pairs[i..]);
+                remaining.extend_from_slice(&items[i..]);
                 return UndoOutcome { remaining: Some(UndoAction::Copy(remaining)), completed: (!completed.is_empty()).then_some(UndoAction::Copy(completed)), error: None };
             }
             Step::Failed(e) => {
                 errors.push(e);
-                remaining.push(pair.clone());
+                remaining.push(item.clone());
             }
         }
     }
@@ -493,20 +496,7 @@ fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
             Err(e) => failed(action.clone(), e),
         },
         UndoAction::Move(pairs) => move_back(h, pairs),
-        UndoAction::Copy(pairs) => {
-            let before: Vec<(PathBuf, PathBuf)> = pairs.iter().filter(|(_, dst)| fs::symlink_metadata(dst).is_ok()).cloned().collect();
-            if before.is_empty() { return noop(); }
-            let dests: Vec<PathBuf> = before.iter().map(|(_, dst)| dst.clone()).collect();
-            let outcome = jobs::recycle_modal(h as isize, &dests).outcome;
-            let completed: Vec<(PathBuf, PathBuf)> = before.iter().filter(|(_, dst)| fs::symlink_metadata(dst).is_err()).cloned().collect();
-            let remaining: Vec<(PathBuf, PathBuf)> = before.iter().filter(|(_, dst)| fs::symlink_metadata(dst).is_ok()).cloned().collect();
-            let error = match outcome { sh::Outcome::Failed(e) => Some(e), _ => None };
-            UndoOutcome {
-                remaining: (!remaining.is_empty()).then_some(UndoAction::Copy(remaining)),
-                completed: (!completed.is_empty()).then_some(UndoAction::Copy(completed)),
-                error,
-            }
-        }
+        UndoAction::Copy(items) => copies::undo(h, items),
         UndoAction::Layout { before, .. } => match layouts::apply_snapshot(before) {
             Ok(()) => done(action.clone()),
             Err(e) => failed(action.clone(), e),
@@ -547,7 +537,7 @@ fn perform_redo(h: HWND, action: &UndoAction) -> UndoOutcome {
             Err(e) => failed(action.clone(), e),
         },
         UndoAction::Move(pairs) => move_forward(h, pairs),
-        UndoAction::Copy(pairs) => copy_forward(h, pairs),
+        UndoAction::Copy(items) => copy_forward(h, items),
         UndoAction::Layout { after, .. } => match layouts::apply_snapshot(after) {
             Ok(()) => done(action.clone()),
             Err(e) => failed(action.clone(), e),

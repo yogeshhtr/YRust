@@ -2,6 +2,7 @@
 //! ZIP packing (files compressed on all cores, by our own deflate) and unpacking ZIP / 7z. Progress shows in the status line (`status_text`),
 //! the end comes to the window as WM_JOB.
 use std::{
+    collections::HashSet,
     fs,
     path::{Path, PathBuf},
     sync::{
@@ -11,7 +12,7 @@ use std::{
     time::Instant,
 };
 use yrust_common::{t, tf};
-use super::{in_use::{self, Choice, Conflicts}, undo::UndoAction};
+use super::{in_use::{self, Choice, Conflicts}, undo::{UndoAction, copies::CopyRecord}};
 
 pub struct Progress {
     pub what: String, // "Copying", "Packing x.zip"...
@@ -653,14 +654,15 @@ pub fn copy(h: isize, from: Vec<PathBuf>, to: PathBuf, cut: Option<u32>) -> bool
     let what = if then_delete { t!("Перемещение", "Moving", ja: "移動中", pt: "Movendo", zh: "正在移动", es: "Moviendo", de: "Verschieben", fr: "Déplacement", tr: "Taşınıyor", tw: "正在移動", uk: "Переміщення") } else { t!("Копирование", "Copying", ja: "コピー中", pt: "Copiando", zh: "正在复制", es: "Copiando", de: "Kopieren", fr: "Copie", tr: "Kopyalanıyor", tw: "正在複製", uk: "Копіювання") }.to_string();
     spawn(h, what, move |p| {
         let pairs = match copy_now(&from, &to, then_delete, p).map_err(|(message, invalidate_undo)| JobError { message, invalidate_undo })? {
-            Copied::Done(pairs) => pairs,
+            Copied::Copies(items) => return Ok(if items.is_empty() { JobProduct::None } else { JobProduct::Undo(UndoAction::Copy(items)) }),
+            Copied::Moved(pairs) => pairs,
             Copied::Cancelled => return Ok(JobProduct::Invalidate), // the destination was rolled back, the list just refreshes
             Copied::PartiallyMoved(moved) => return Ok(JobProduct::Undo(UndoAction::Move(moved))), // the items already moved stay undoable
         };
         if pairs.is_empty() { return Ok(JobProduct::None); }
         Ok(match cut {
             Some(seq) => JobProduct::Moved(UndoAction::Move(pairs), seq),
-            None => JobProduct::Undo(UndoAction::Copy(pairs)),
+            None => JobProduct::Undo(UndoAction::Move(pairs)),
         })
     })
 }
@@ -670,7 +672,8 @@ use windows_sys::Win32::Foundation::ERROR_REQUEST_ABORTED;
 /// multi-item move cancelled during its final delete phase.
 #[derive(Debug)]
 enum Copied {
-    Done(Vec<(PathBuf, PathBuf)>),
+    Moved(Vec<(PathBuf, PathBuf)>),
+    Copies(Vec<CopyRecord>),
     Cancelled,
     /// A move cancelled after the copy finished: `moved` items were already removed from the source and stay at the
     /// destination; every other item is still at its source and its destination copy was removed again.
@@ -801,7 +804,7 @@ fn finish_move_with(tops: &[(PathBuf, PathBuf)], entries: &[Entry], p: &Progress
     if let Some((path, e)) = left.first() {
         return Err(tf!("Скопировано, но не удалось удалить {}: {}", "Copied, but {} could not be removed: {}", ja: "コピーしましたが、{} を削除できませんでした: {}", pt: "Copiado, mas não foi possível remover {}: {}", zh: "已复制，但无法删除 {}：{}", es: "Copiado, pero no se pudo eliminar {}: {}", de: "Kopiert, aber {} konnte nicht entfernt werden: {}", fr: "Copié, mais impossible de supprimer {} : {}", tr: "Kopyalandı, ancak {} kaldırılamadı: {}", tw: "已複製，但無法刪除 {}：{}", uk: "Скопійовано, але не вдалося видалити {}: {}", path.display(), e));
     }
-    Ok(Copied::Done(moved))
+    Ok(Copied::Moved(moved))
 }
 
 fn keep_attributes(src: &Path, dst: &Path) {
@@ -839,13 +842,16 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
     }
     p.total_files.store(entries.iter().filter(|e| e.2.is_some()).count() as u64, Relaxed);
     p.total_bytes.store(entries.iter().filter_map(|e| e.2).sum(), Relaxed);
+    let tracker = crate::undo::copies::Tracker::default();
     for (_, rel, size) in &entries {
         if !p.wait() {
             rollback(&tops, &entries);
             return Ok(Copied::Cancelled);
         }
         if size.is_none() {
-            fs::create_dir_all(to.join(rel)).map_err(|e| format!("{}: {e}", to.join(rel).display()))?;
+            let dst = to.join(rel);
+            fs::create_dir(&dst).map_err(|e| format!("{}: {e}", dst.display()))?; // not `_all`: a folder somebody else just made is not ours
+            if !then_delete { tracker.copied(rel, &dst); }
             mutated.store(true, Relaxed);
         }
     }
@@ -868,6 +874,7 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
                     match p.run_item(&e.0, || copy_file(&e.0, &dst, e.2.unwrap(), separate_ssds, p)) {
                         Ok(true) => {
                             mutated.store(true, Relaxed);
+                            if !then_delete { tracker.copied(&e.1, &dst); }
                             _ = p.files.fetch_add(1, Relaxed);
                         }
                         Ok(false) => {
@@ -929,7 +936,7 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
         }
         return finish_move(&tops, &entries, p);
     }
-    Ok(Copied::Done(tops))
+    Ok(Copied::Copies(tracker.finish(tops)))
     })();
     result.map_err(|message| (message, mutated.load(Relaxed)))
 }
@@ -1087,9 +1094,55 @@ pub fn recycle_delete(h: isize, from: Vec<PathBuf>) -> bool {
 }
 
 pub(super) fn recycle_modal(h: isize, from: &[PathBuf]) -> Recycled {
+    modal(h, |p| recycle_queue(h, from, p))
+}
+
+/// Undo of a copy: bins the copies that are still as they arrived. Also returns those it is done with: changed (kept) or gone.
+pub(super) fn undo_copies(h: isize, items: &[CopyRecord]) -> (Recycled, HashSet<PathBuf>) {
+    let mut skipped = HashSet::new();
+    let result = modal(h, |p| {
+        super::sh::init();
+        recycle_copies(items, p, &mut skipped, |src| super::sh::delete_recycle(h as *mut _, src, p.clone()))
+    });
+    (result, skipped)
+}
+
+fn recycle_copies(items: &[CopyRecord], p: &Progress, retired: &mut HashSet<PathBuf>, mut delete: impl FnMut(&PathBuf) -> super::sh::DeleteResult) -> Recycled {
+    use super::sh::{DeleteResult, Outcome};
+    let missing = |path: &Path| matches!(fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+    let index: std::collections::HashMap<_, _> = items.iter().map(|it| (&it.dst, it)).collect();
+    let paths: Vec<PathBuf> = items.iter().map(|it| it.dst.clone()).collect();
+    let mut kept = None;
+    let mut completed = Vec::new();
+    let mut result = recycle_with(&paths, p, |path| {
+        // looked at again after every retry of a file in use too
+        if index.get(path).is_some_and(|it| it.unchanged(|| p.wait())) {
+            let r = delete(path);
+            // the shell may spell the path in its own way
+            if r.deleted.iter().any(|d| crate::pins::same_path(d, path)) || (matches!(r.outcome, Outcome::Done) && missing(path)) { completed.push(path.clone()); }
+            return r;
+        }
+        if p.cancelled() { return DeleteResult { outcome: Outcome::Cancelled, new_paths: vec![], deleted: vec![], locked: None }; }
+        // not tried again: it would block every older Ctrl+Z
+        retired.insert(path.clone());
+        if !missing(path) { kept.get_or_insert_with(|| path.clone()); }
+        DeleteResult { outcome: Outcome::Done, new_paths: vec![], deleted: vec![], locked: None }
+    });
+    result.deleted = completed;
+    if let Some(path) = kept {
+        let message = tf!("Копия изменена, или её не удалось проверить. Оставлена: {}", "The copy was changed or could not be checked. Kept: {}", path.display());
+        result.outcome = Outcome::Failed(match result.outcome {
+            Outcome::Failed(e) => format!("{message}\n{e}"),
+            _ => message,
+        });
+    }
+    result
+}
+
+fn modal(h: isize, work: impl FnOnce(&Arc<Progress>) -> Recycled + Send) -> Recycled {
     let Some(p) = begin(h, recycle_title()) else { return Recycled::empty(super::sh::Outcome::Cancelled) };
     let result = std::thread::scope(|s| {
-        let worker = s.spawn(|| recycle_queue(h, from, &p));
+        let worker = s.spawn(|| work(&p));
         super::progress::wait_for_result(|| worker.is_finished());
         worker.join().unwrap()
     });
@@ -1511,7 +1564,7 @@ mod tests {
         assert!(!free.exists());
         let moved = dst.join("src/nested/free");
         assert_eq!(fs::read(&moved).unwrap(), b"moved");
-        assert!(matches!(result, Copied::Done(paths) if paths == vec![(free, moved)]));
+        assert!(matches!(result, Copied::Moved(paths) if paths == vec![(free, moved)]));
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -1539,7 +1592,7 @@ mod tests {
         fs::write(src.join(&deep).join(&name), b"deep").unwrap();
         let p = Progress::new(String::new());
         let result = copy_now(std::slice::from_ref(&src), &dst, false, &p);
-        assert!(matches!(result, Ok(Copied::Done(_))), "{result:?}");
+        assert!(matches!(result, Ok(Copied::Copies(_))), "{result:?}");
         let copied = dst.join("src").join(&deep).join(&name);
         assert!(copied.as_os_str().len() > 260);
         assert_eq!(fs::read(&copied).unwrap(), b"deep");
@@ -1919,5 +1972,109 @@ mod tests {
         assert!(seek_penalty(Path::new(r"D:\Games")));
         clear_seek_cache();
         assert_eq!(SEEK_CACHE[3].load(Relaxed), 0);
+    }
+}
+
+#[cfg(test)]
+mod undo_copy_tests {
+    use super::*;
+    use crate::{sh::{DeleteResult, Outcome}, undo::copies};
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rx-undo-copy-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn undo_keeps_changed_replaced_and_extended_copies() {
+        let root = temp("mixed");
+        let (src, dst, bin) = (root.join("src"), root.join("dst"), root.join("bin"));
+        for dir in [&src, &dst, &bin] { fs::create_dir(dir).unwrap(); }
+        let mut paths = Vec::new();
+        for name in ["edited", "replaced", "folder", "untouched", "tree"] {
+            let path = src.join(name);
+            if matches!(name, "folder" | "tree") {
+                fs::create_dir_all(path.join("nested")).unwrap();
+                fs::write(path.join("nested/a"), "data").unwrap();
+            } else {
+                fs::write(&path, "original").unwrap();
+            }
+            paths.push(path);
+        }
+        let Ok(Copied::Copies(items)) = copy_now(&paths, &dst, false, &Progress::new(String::new())) else { panic!("no copy history") };
+        fs::write(dst.join("edited"), "my changes").unwrap();
+        fs::rename(dst.join("replaced"), root.join("old")).unwrap();
+        fs::write(dst.join("replaced"), "original").unwrap();
+        fs::write(dst.join("folder/nested/new.txt"), "only copy").unwrap();
+        // not the real bin: what would go there moves to a folder of the test
+        let mut retired = HashSet::new();
+        let result = recycle_copies(&items, &Progress::new(String::new()), &mut retired, |path| {
+            fs::rename(path, bin.join(path.file_name().unwrap())).unwrap();
+            DeleteResult { outcome: Outcome::Done, new_paths: vec![], deleted: vec![], locked: None }
+        });
+        assert!(matches!(result.outcome, Outcome::Failed(_)));
+        assert_eq!(retired.len(), 3);
+        assert_eq!(result.deleted, [dst.join("untouched"), dst.join("tree")]);
+        assert_eq!(fs::read(dst.join("edited")).unwrap(), b"my changes");
+        assert_eq!(fs::read(dst.join("replaced")).unwrap(), b"original");
+        assert_eq!(fs::read(dst.join("folder/nested/new.txt")).unwrap(), b"only copy");
+        assert_eq!(fs::read(bin.join("untouched")).unwrap(), b"original");
+        assert_eq!(fs::read(bin.join("tree/nested/a")).unwrap(), b"data");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_arrives_during_the_copy_is_not_claimed() {
+        let dir = temp("late");
+        let dst = dir.join("folder");
+        let tracker = copies::Tracker::default();
+        fs::create_dir(&dst).unwrap();
+        tracker.copied(Path::new("folder"), &dst);
+        fs::write(dst.join("new.txt"), "not ours").unwrap();
+        fs::write(dst.join("copied.txt"), "ours").unwrap();
+        tracker.copied(Path::new("folder/copied.txt"), &dst.join("copied.txt"));
+        let items = tracker.finish(vec![(PathBuf::new(), dst.clone())]);
+        assert!(!items[0].unchanged(|| true));
+        fs::remove_file(dst.join("new.txt")).unwrap();
+        assert!(items[0].unchanged(|| true));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_edit_of_the_same_size_and_time_is_seen() {
+        let dir = temp("edited");
+        let file = dir.join("file");
+        fs::write(&file, "old").unwrap();
+        let modified = fs::metadata(&file).unwrap().modified().unwrap();
+        let items = copies::capture(vec![(PathBuf::new(), dir.clone())], || true);
+        assert!(items[0].unchanged(|| true));
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        fs::write(&file, "new").unwrap();
+        fs::File::options().write(true).open(&file).unwrap().set_modified(modified).unwrap();
+        assert!(!items[0].unchanged(|| true));
+        assert!(!copies::capture(vec![(PathBuf::new(), dir.clone())], || false)[0].unchanged(|| true), "an unfinished record is no record");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_shell_reports_what_it_copied() {
+        crate::sh::init();
+        let dir = temp("shell");
+        let dest = dir.join("out");
+        fs::create_dir_all(dir.join("tree/nested")).unwrap();
+        fs::create_dir(&dest).unwrap();
+        fs::write(dir.join("notes.txt"), "original").unwrap();
+        fs::write(dir.join("tree/nested/a"), "data").unwrap();
+        let from = [dir.join("notes.txt"), dir.join("tree")];
+        let tracker = copies::Tracker::default();
+        assert!(matches!(crate::sh::tracked_fileop(std::ptr::null_mut(), crate::sh::Op::Copy, &from, &dest, Some(&tracker)), Outcome::Done));
+        let items = tracker.finish(from.iter().map(|p| (p.clone(), dest.join(p.file_name().unwrap()))).collect());
+        assert!(items[0].unchanged(|| true), "a file");
+        assert!(items[1].unchanged(|| true), "a folder with what is in it");
+        fs::write(dest.join("tree/nested/a"), "edit").unwrap();
+        assert!(!items[1].unchanged(|| true));
+        fs::remove_dir_all(dir).unwrap();
     }
 }

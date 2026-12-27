@@ -460,13 +460,12 @@ impl App {
         let ui = self.ui.borrow();
         let Some(lay) = &ui.lay else { return };
         let show = ui.page_has_search() && !ui.run; // окно «Запустить новую задачу» убирает поиск
-        let (s, n) = (self.scale.get(), nwg::scale_factor()); // nwg multiplies by the main monitor's scale
+        let s = self.scale.get();
         let r = lay.search;
         if self.search_rect.get() != r || self.search.visible() != show {
             self.search_rect.set(r);
-            let lg = |v: i32, add: f64| ((v as f64 + add * s) / n).round() as i32;
-            self.search.set_position(lg(r.l, 10.0), lg(r.t, 7.0));
-            self.search.set_size(lg(r.w(), -44.0).max(40) as u32, lg(0, 20.0) as u32);
+            let px = |v: f64| (v * s).round() as i32;
+            if let Some(h) = self.search.handle.hwnd() { sys::place(h, (r.l + px(10.0), r.t + px(7.0)), ((r.w() - px(44.0)).max(px(40.0)), px(20.0))); }
             self.search.set_visible(show);
         }
     }
@@ -535,13 +534,12 @@ impl App {
         let ui = self.ui.borrow();
         let Some(lay) = &ui.lay else { return };
         let show = ui.run;
-        let (s, n) = (self.scale.get(), nwg::scale_factor());
+        let s = self.scale.get();
         let r = lay.run_input;
         if self.run_rect.get() != r || self.run_input.visible() != show {
             self.run_rect.set(r);
-            let lg = |v: i32, add: f64| ((v as f64 + add * s) / n).round() as i32;
-            self.run_input.set_position(lg(r.l, 2.0), lg(r.t, 4.0));
-            self.run_input.set_size(lg(r.w(), -4.0).max(40) as u32, lg(0, 22.0) as u32);
+            let px = |v: f64| (v * s).round() as i32;
+            if let Some(h) = self.run_input.handle.hwnd() { sys::place(h, (r.l + px(2.0), r.t + px(4.0)), ((r.w() - px(4.0)).max(px(40.0)), px(22.0))); }
             self.run_input.set_visible(show);
         }
     }
@@ -1798,8 +1796,7 @@ impl App {
         d.cfg.sort = sc;
         d.cfg.desc = sd;
         d.cfg.rules = d.rules.clone();
-        let (p, s) = (self.win.position(), self.win.size());
-        if p.0 > -10000 && s.0 > 100 {
+        if let Some((p, s)) = self.win.handle.hwnd().map(sys::bounds).filter(|(p, s)| p.0 > -10000 && s.0 > 100) {
             d.cfg.pos = p;
             d.cfg.size = s;
         }

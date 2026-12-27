@@ -1,6 +1,8 @@
 //! topbar: tray (split out of main.rs; shares its items through `super::*`).
 use super::*;
 
+mod delivery;
+
 thread_local! {
     pub(super) static SH_MSG: Cell<u32> = const { Cell::new(0) }; // "SHELLHOOK": window events for the shell (we are the shell hook window without explorer)
     static NOTIFY: Cell<HWND> = const { Cell::new(null_mut()) }; // the host's "TrayNotifyWnd" child, as in Explorer's taskbar
@@ -558,6 +560,9 @@ fn taskband(skip: &mut Vec<HWND>, code: WPARAM, w: HWND, alive: impl Fn(HWND) ->
 }
 
 pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == delivery::SHARED_DELIVERY && delivery::release(lp) {
+        return 0;
+    }
     if msg == SET_OVERLAY {
         set_overlay(wp as HWND, lp as HICON);
         return 0;

@@ -323,12 +323,9 @@ pub fn parse_deny_list(text: &str) -> Vec<Blocked> {
     out
 }
 
-/// Fetch a deny list from a URL and parse it. Returns an empty list on failure (network or parse).
-pub fn fetch_deny_list(url: &str) -> Vec<Blocked> {
-    match fetch(url) {
-        Some(text) => parse_deny_list(&text),
-        None => Vec::new(),
-    }
+/// Fetch a deny list from a URL and parse it. None when it could not be fetched: nobody knows then what is blocked.
+pub fn fetch_deny_list(url: &str) -> Option<Vec<Blocked>> {
+    fetch(url).map(|text| parse_deny_list(&text))
 }
 
 /// True when the given commit/hash is on the deny list.
@@ -407,11 +404,7 @@ pub fn remove_project(project: &str) -> Result<(), String> {
     let Some(d) = install_dir(project) else {
         return Err("unsafe project name".into());
     };
-    match std::fs::symlink_metadata(&d) {
-        Err(_) => Ok(()),
-        Ok(m) if m.file_type().is_symlink() => std::fs::remove_dir(&d).map_err(|e| e.to_string()), // a link: never what it points at
-        Ok(_) => std::fs::remove_dir_all(&d).map_err(|e| e.to_string()),
-    }
+    remove_tree(&d)
 }
 
 /// The file name a download URL writes to when it is not a zip: the last path segment,
@@ -496,7 +489,7 @@ pub fn install_project(entry: &IndexEntry) -> Result<std::path::PathBuf, String>
     if !pin_matches(&manifest, entry, &entry.commit) {
         return Err("manifest does not match the pinned index entry".into());
     }
-    let deny = fetch_deny_list(DENY_LIST);
+    let deny = fetch_deny_list(DENY_LIST).ok_or_else(|| "could not fetch the deny list".to_string())?;
     if is_blocked(&deny, &entry.commit, &manifest.sha256) {
         return Err("project is on the deny list".into());
     }
@@ -505,13 +498,56 @@ pub fn install_project(entry: &IndexEntry) -> Result<std::path::PathBuf, String>
         return Err("download hash does not match the manifest".into());
     }
     let dir = install_dir(&entry.name).ok_or_else(|| "unsafe project name".to_string())?;
-    remove_project(&entry.name)?; // left in place, a link inside the old copy could send the new files elsewhere
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stage = beside(&dir, "new")?; // an empty place: a link inside the old copy could send the new files elsewhere
+    let ready = unpack(entry, &manifest, &bytes, &stage).and_then(|_| replace_dir(&stage, &dir));
+    let _ = remove_tree(&stage);
+    ready.map(|_| dir)
+}
+
+/// Removes a folder; of a link only the link, never what it points at. Fine when there is none.
+fn remove_tree(d: &std::path::Path) -> Result<(), String> {
+    match std::fs::symlink_metadata(d) {
+        Err(_) => Ok(()),
+        Ok(m) if m.file_type().is_symlink() => std::fs::remove_dir(d).map_err(|e| e.to_string()),
+        Ok(_) => std::fs::remove_dir_all(d).map_err(|e| e.to_string()),
+    }
+}
+
+/// A free place for `dir`'s next or previous version: `store-new\<name>`, next to the store folder and on its drive.
+fn beside(dir: &std::path::Path, what: &str) -> Result<std::path::PathBuf, String> {
+    let (Some(store), Some(name)) = (dir.parent(), dir.file_name()) else { return Err("bad folder".into()) };
+    let root = store.with_file_name(format!("store-{what}"));
+    let p = root.join(name);
+    remove_tree(&p)?;
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    Ok(p)
+}
+
+/// Puts the complete `new` folder where `dir` is. Until that worked the installed version stays.
+fn replace_dir(new: &std::path::Path, dir: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir.parent().unwrap_or(dir)).map_err(|e| e.to_string())?;
+    let old = beside(dir, "old")?;
+    let had = std::fs::symlink_metadata(dir).is_ok();
+    if had {
+        std::fs::rename(dir, &old).map_err(|e| e.to_string())?;
+    }
+    if let Err(e) = std::fs::rename(new, dir) {
+        if had {
+            let _ = std::fs::rename(&old, dir);
+        }
+        return Err(e.to_string());
+    }
+    let _ = remove_tree(&old);
+    Ok(())
+}
+
+fn unpack(entry: &IndexEntry, manifest: &Manifest, bytes: &[u8], dir: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     if bytes.starts_with(b"PK") {
-        extract_zip(&bytes, &dir)?;
+        extract_zip(bytes, dir)?;
     } else {
         let fname = download_file_name(&manifest.download);
-        std::fs::write(dir.join(fname), &bytes).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join(fname), bytes).map_err(|e| e.to_string())?;
     }
     if let Some(text) = fetch_manifest_text(&entry.repo, &entry.commit) {
         let _ = std::fs::write(dir.join("winrust.toml"), text);
@@ -519,7 +555,7 @@ pub fn install_project(entry: &IndexEntry) -> Result<std::path::PathBuf, String>
         // ensure is_installed marker exists
         let _ = std::fs::write(dir.join("winrust.toml"), "");
     }
-    Ok(dir)
+    Ok(())
 }
 
 /// URL of a GitHub Discussion for likes/comments on a project.
@@ -693,6 +729,24 @@ permissions = ["network"]
             assert!(safe_project_name(good), "rejected {good:?}");
             assert!(install_dir(good).is_some());
         }
+    }
+
+    #[test]
+    fn the_installed_version_stays_until_the_new_one_is_whole() {
+        let root = std::env::temp_dir().join(format!("yrust-replace-{}", std::process::id()));
+        let dir = root.join("store").join("App");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("v"), "1").unwrap();
+        let version = || std::fs::read_to_string(dir.join("v")).unwrap();
+        let new = beside(&dir, "new").unwrap();
+        assert!(replace_dir(&new, &dir).is_err(), "nothing was unpacked");
+        assert_eq!(version(), "1");
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(new.join("v"), "2").unwrap();
+        replace_dir(&new, &dir).unwrap();
+        assert_eq!(version(), "2");
+        assert!(!new.exists() && !root.join("store-old").join("App").exists());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

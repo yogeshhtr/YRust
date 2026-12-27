@@ -3,6 +3,7 @@
 use std::{cell::RefCell, ffi::c_void, os::windows::ffi::OsStrExt, path::{Path, PathBuf}};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock}, Ole::*, SystemServices::MODIFIERKEYS_FLAGS}, UI::{Shell::{Common::ITEMIDLIST, *}, WindowsAndMessaging::*}}};
 
+mod copy_sink;
 mod rename_sink;
 use rename_sink::{RenameSink, Report};
 
@@ -402,7 +403,10 @@ pub(super) fn test_provider_conflicts(dir: &PathBuf, files: &[PathBuf]) -> Optio
 /// A name that is taken in `to` gets Explorer's own box (replace, skip, decide for each); a copy into the folder it came
 /// from still becomes "name - Copy". Renaming every clash on the quiet doubled folders and left the old file under the
 /// name people open (#433).
-pub fn fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf) -> Outcome {
+pub fn fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf) -> Outcome { tracked_fileop(h, op, from, to, None) }
+
+/// `fileop`; what a copy created goes into `tracker`.
+pub(crate) fn tracked_fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf, tracker: Option<&super::undo::copies::Tracker>) -> Outcome {
     unsafe {
         let run = || -> Result<IFileOperation> {
             let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
@@ -434,7 +438,7 @@ pub fn fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf) -> Outcome
             Ok(fo)
         };
         match run() {
-            Ok(fo) => perform(fo),
+            Ok(fo) => copy_sink::run(fo, to, tracker),
             Err(e) => failed(e),
         }
     }
@@ -462,7 +466,7 @@ pub fn move_as(h: *mut c_void, from: &Path, to: &Path) -> Outcome {
 }
 
 /// Copies one item to an exact destination path through the shell (used when redoing a paste).
-pub fn copy_as(h: *mut c_void, from: &Path, to: &Path) -> Outcome {
+pub(crate) fn copy_as(h: *mut c_void, from: &Path, to: &Path, tracker: &super::undo::copies::Tracker) -> Outcome {
     unsafe {
         let run = || -> Result<IFileOperation> {
             let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
@@ -475,7 +479,7 @@ pub fn copy_as(h: *mut c_void, from: &Path, to: &Path) -> Outcome {
             Ok(fo)
         };
         match run() {
-            Ok(fo) => perform(fo),
+            Ok(fo) => copy_sink::run(fo, to.parent().unwrap_or(to), Some(tracker)),
             Err(e) => Outcome::Failed(e.message()),
         }
     }

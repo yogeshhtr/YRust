@@ -13,6 +13,9 @@ use winapi::um::{
     winsvc::*,
 };
 
+mod bounds;
+pub use bounds::{bounds, place};
+
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }

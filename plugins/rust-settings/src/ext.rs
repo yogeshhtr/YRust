@@ -174,8 +174,9 @@ const BIN_BUSY: u64 = u64::MAX - 1;
 /// BIN_UNSET: not measured yet; BIN_BUSY: query in flight off the UI thread (#720).
 pub static BIN_BYTES: AtomicU64 = AtomicU64::new(BIN_UNSET);
 
+/// Both dates count: a file unpacked a minute ago keeps the date of the change it has in its archive.
 fn old_enough(m: &std::fs::Metadata, min_age: Duration) -> bool {
-    m.modified().ok().and_then(|t| SystemTime::now().duration_since(t).ok()).is_some_and(|a| a >= min_age)
+    [m.modified(), m.created()].into_iter().all(|t| t.ok().and_then(|t| SystemTime::now().duration_since(t).ok()).is_some_and(|a| a >= min_age))
 }
 
 fn reparse(m: &std::fs::Metadata) -> bool {
@@ -929,20 +930,36 @@ mod tests {
 
     #[test]
     fn cleaning_keeps_folders_newer_than_the_age_limit() {
-        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::fs::{FileTimesExt, OpenOptionsExt};
         let d = std::env::temp_dir().join(format!("rs-clean-folder-test-{}", std::process::id()));
         std::fs::create_dir_all(d.join("new")).unwrap();
         std::fs::create_dir_all(d.join("old/deeper")).unwrap();
         for p in ["old/deeper", "old"] {
             // FILE_FLAG_BACKUP_SEMANTICS opens a folder
             let f = std::fs::OpenOptions::new().write(true).custom_flags(0x0200_0000).open(d.join(p)).unwrap();
-            f.set_modified(std::time::SystemTime::now() - Duration::from_secs(7200)).unwrap();
+            let old = std::time::SystemTime::now() - Duration::from_secs(7200);
+            f.set_times(std::fs::FileTimes::new().set_modified(old).set_created(old)).unwrap();
         }
         clean_dir(&d, Duration::from_secs(3600));
         let (new, old) = (d.join("new").exists(), d.join("old").exists());
         std::fs::remove_dir_all(&d).unwrap();
         assert!(new, "a folder made just now stays");
         assert!(!old, "an old empty tree still goes");
+    }
+
+    #[test]
+    fn a_file_just_unpacked_with_an_old_date_stays() {
+        use std::os::windows::fs::FileTimesExt;
+        let d = std::env::temp_dir().join(format!("rs-clean-unpacked-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(48 * 3600);
+        let f = std::fs::File::create(d.join("setup.dll")).unwrap();
+        f.set_times(std::fs::FileTimes::new().set_modified(old)).unwrap();
+        assert_eq!((dir_bytes(&d, TEMP_AGE), clean_dir(&d, TEMP_AGE)), (0, (0, 0)));
+        f.set_times(std::fs::FileTimes::new().set_modified(old).set_created(old)).unwrap();
+        drop(f);
+        assert_eq!(clean_dir(&d, TEMP_AGE), (0, 1));
+        std::fs::remove_dir(&d).unwrap();
     }
 
     #[test]
