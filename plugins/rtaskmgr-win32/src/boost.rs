@@ -117,10 +117,11 @@ fn topbar_installed() -> bool {
     program_files().join(r"topbar\topbar.exe").is_file()
 }
 
-/// debloat.exe: установленный плагин или копия рядом с диспетчером (её кладёт установщик).
+/// debloat.exe: the copy beside this program first, as both are updated together. The debloat plugin's own copy can be older
+/// ("update all" leaves it alone) and then does not know the newer groups.
 fn debloat_exe() -> Option<PathBuf> {
     let near = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("debloat.exe")));
-    [Some(program_files().join(r"debloat\debloat.exe")), near].into_iter().flatten().find(|p| p.is_file())
+    [near, Some(program_files().join(r"debloat\debloat.exe"))].into_iter().flatten().find(|p| p.is_file())
 }
 
 fn debloat_applied(group: &str) -> bool {
