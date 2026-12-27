@@ -2062,9 +2062,9 @@ mod undo_copy_tests {
     fn the_shell_reports_what_it_copied() {
         crate::sh::init();
         let dir = temp("shell");
-        let dest = dir.join("out");
         fs::create_dir_all(dir.join("tree/nested")).unwrap();
-        fs::create_dir(&dest).unwrap();
+        fs::create_dir(dir.join("out")).unwrap();
+        let dest = dir.join("OUT"); // the shell names what it made by the real path, not by ours (nor by a short one, RUNNER~1)
         fs::write(dir.join("notes.txt"), "original").unwrap();
         fs::write(dir.join("tree/nested/a"), "data").unwrap();
         let from = [dir.join("notes.txt"), dir.join("tree")];
