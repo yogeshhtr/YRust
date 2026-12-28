@@ -248,7 +248,9 @@ fn place_strip(e: HWND) {
         if h.is_null() {
             let class = w("wintools-nepali");
             let mut wc: WNDCLASSW = std::mem::zeroed();
-            (wc.lpfnWndProc, wc.hInstance, wc.lpszClassName) = (Some(strip_proc), GetModuleHandleW(std::ptr::null()), class.as_ptr());
+            wc.lpfnWndProc = Some(strip_proc);
+            wc.hInstance = GetModuleHandleW(std::ptr::null());
+            wc.lpszClassName = class.as_ptr();
             wc.hCursor = LoadCursorW(std::ptr::null_mut(), IDC_ARROW);
             RegisterClassW(&wc);
             h = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, class.as_ptr(), std::ptr::null(), WS_POPUP, 0, 0, 0, 0, GetAncestor(e, GA_ROOT), std::ptr::null_mut(), wc.hInstance, std::ptr::null());
