@@ -80,6 +80,10 @@ pub(crate) fn inset(r: RECT, d: i32) -> RECT {
 /// Is the window being resized, not moved? A resize leaves a side edge and a top or bottom edge where they were; a move to a
 /// monitor with another scale changes the size too, but moves all four. `from`: the rectangle when the drag started.
 pub(crate) fn resized(from: Rt, now: Rt) -> bool {
+    // stretching a window to the screen's full height moves its top and bottom outward while the sides stay
+    if from.0 == now.0 && from.2 == now.2 && now.1 < from.1 && now.3 > from.3 {
+        return true;
+    }
     (from.2 - from.0, from.3 - from.1) != (now.2 - now.0, now.3 - now.1) && (from.0 == now.0 || from.2 == now.2) && (from.1 == now.1 || from.3 == now.3)
 }
 
@@ -509,6 +513,8 @@ mod tests {
         let from = (100, 100, 900, 700);
         assert!(resized(from, (0, 100, 900, 700)) && resized(from, (100, 100, 1200, 800)) && resized(from, (100, 0, 900, 700)));
         assert!(!resized(from, from) && !resized(from, (50, 20, 850, 620)));
+        assert!(resized(from, (100, 0, 900, 1040))); // stretched to the whole height
+        assert!(!resized(from, (100, 0, 900, 600))); // moved straight up
         assert!(!resized(from, (2000, 90, 3000, 840))); // a monitor with another scale
         assert!(!resized((-8, -8, 1928, 1040), (300, 4, 1100, 604))); // a maximized window dragged off the top
     }

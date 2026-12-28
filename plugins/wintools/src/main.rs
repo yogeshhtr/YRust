@@ -11,6 +11,7 @@ mod gui;
 mod live;
 mod look_order;
 mod md;
+mod nepali;
 mod notepad;
 mod notify;
 mod player;
@@ -21,6 +22,7 @@ mod regsearch;
 mod richedit;
 mod smooth;
 mod theme;
+mod typing;
 
 /// Order = icon resource ids 1.. in app.rc.
 const TOOLS: [&str; 8] = ["notepad", "calc", "regedit", "events", "devices", "disks", "player", "notify"];

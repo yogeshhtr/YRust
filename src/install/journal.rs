@@ -97,7 +97,11 @@ fn restore(e: &Entry) -> Result<(), String> {
             soft(name, Err(e));
             Ok(())
         }),
-        // stripped builds may have lost the service since: nothing to restore
-        Entry::Svc { name, mode } => run("sc.exe", &["config", name, "start=", mode]).or_else(|e| if run("sc.exe", &["query", name]).is_err() { Ok(()) } else { Err(e) }),
+        // stripped builds may have lost the service since: nothing to restore. Only Windows' own "no such service" says so: any
+        // other failure (access denied, busy) keeps the journal, and with it the old mode, for a retry
+        Entry::Svc { name, mode } => match i18n::svc::set_start_err(name, mode) {
+            Ok(()) | Err(1060 /* ERROR_SERVICE_DOES_NOT_EXIST */) => Ok(()),
+            Err(code) => Err(format!("{name} start= {mode}: {}", std::io::Error::from_raw_os_error(code as i32))),
+        },
     }
 }

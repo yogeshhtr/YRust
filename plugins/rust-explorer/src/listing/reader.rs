@@ -3,7 +3,7 @@
 // shortcut: tabs, the start folder and reloads (F5, after an action) still read on the UI thread, their callers act on the
 // new rows at once; move them here when a big folder in a tab is felt
 
-use super::{folder_path, load_rows, rows_changed_from, rows_sorted, selection_indices, show_folder};
+use super::{RangeAnchor, folder_path, load_rows, rows_changed_from, rows_sorted, selection_indices, show_folder};
 use crate::*;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 
@@ -162,25 +162,23 @@ unsafe fn changed(h: HWND, mut c: Changed) { unsafe {
     FILLING.set((c.now, Some(std::time::Instant::now())));
     // Only enumerate selected items when we actually need to replace the rows.
     let paths = selected().2;
-    let focused = ST.with_borrow(|st| {
-        let i = put(st.list, LVM_GETNEXTITEM, usize::MAX, LVNI_FOCUSED as isize);
-        usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr).map(|r| r.name.clone())
-    });
+    let range = ST.with_borrow(|st| RangeAnchor::capture(st));
     load_rows(h, c.dir, c.now, c.rows);
     let (list, again) = ST.with_borrow(|st| (st.list, selection_indices(&st.dir, &st.rows, &paths)));
+    let first = again.first().copied();
     for i in again {
         let mut item: LVITEMW = std::mem::zeroed();
         (item.stateMask, item.state) = (LVIS_SELECTED, LVIS_SELECTED);
         put(list, LVM_SETITEMSTATE, i, &item as *const _ as isize);
     }
     // the arrow keys and Shift+click go on from where they were, not from the top
-    let at = focused.and_then(|name| ST.with_borrow(|st| st.rows.iter().position(|r| !r.hdr && r.name == name)));
+    let (at, mark) = ST.with_borrow(|st| range.rows(&st.rows));
     if let Some(i) = at {
         let mut item: LVITEMW = std::mem::zeroed();
         (item.stateMask, item.state) = (LVIS_FOCUSED, LVIS_FOCUSED);
         put(list, LVM_SETITEMSTATE, i, &item as *const _ as isize);
-        put(list, LVM_SETSELECTIONMARK, 0, i as isize);
     }
+    put(list, LVM_SETSELECTIONMARK, 0, mark.or(first).map_or(-1, |i| i as isize));
 }}
 
 #[cfg(test)]

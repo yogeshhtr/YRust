@@ -328,18 +328,35 @@ fn folder_link_in(dir: &Path) -> Option<PathBuf> {
 }
 
 /// Everything under `src`, folders before their contents. Links and junctions to folders are not followed (no loops).
+/// The files are asked for their sizes: what a folder says can be old (hard links, files being written), and packing reads
+/// files up to a certain size into memory.
 fn walk(src: &Path, rel: PathBuf, out: &mut Vec<Entry>) -> std::io::Result<()> {
-    walk_in(src, rel, out, None, false)
+    let first = out.len();
+    walk_in(src, rel, out, None, false)?;
+    for (path, _, size) in &mut out[first..] {
+        if let Some(size) = size {
+            if let Ok(m) = fs::metadata(path) { *size = m.len(); }
+        }
+    }
+    Ok(())
 }
 
 /// Like `walk`, but stops early (returning no error) as soon as `stop` is set, so cancelling a huge tree is quick.
 /// `links`: folder links are listed as folders (never entered), so a delete removes the link itself.
 fn walk_in(src: &Path, rel: PathBuf, out: &mut Vec<Entry>, stop: Option<&AtomicBool>, links: bool) -> std::io::Result<()> {
+    walk_known(src, rel, None, out, stop, links)
+}
+
+/// `known`: what its folder says about `src`, for a file that is no link: opening each of thousands of files took longer than
+/// listing them. A folder is asked itself right before it is read: it may have become a junction since it was listed.
+fn walk_known(src: &Path, rel: PathBuf, known: Option<fs::Metadata>, out: &mut Vec<Entry>, stop: Option<&AtomicBool>, links: bool) -> std::io::Result<()> {
+    use std::os::windows::fs::{FileTypeExt, MetadataExt};
     if stop.is_some_and(|s| s.load(Relaxed)) {
         return Ok(());
     }
-    let md = fs::symlink_metadata(src)?;
-    if links && is_folder_link(src) {
+    let listed = known.is_some();
+    let md = known.map_or_else(|| fs::symlink_metadata(src), Ok)?;
+    if links && md.file_type().is_symlink_dir() {
         out.push((src.to_path_buf(), rel, None));
     } else if md.is_dir() {
         out.push((src.to_path_buf(), rel.clone(), None));
@@ -348,12 +365,14 @@ fn walk_in(src: &Path, rel: PathBuf, out: &mut Vec<Entry>, stop: Option<&AtomicB
             if stop.is_some_and(|s| s.load(Relaxed)) {
                 break;
             }
-            walk_in(&e.path(), rel.join(e.file_name()), out, stop, links)?;
+            let known = e.metadata().ok().filter(|m| m.is_file() && m.file_attributes() & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT == 0);
+            walk_known(&e.path(), rel.join(e.file_name()), known, out, stop, links)?;
         }
     } else if md.file_type().is_symlink() && fs::metadata(src).is_ok_and(|m| m.is_dir()) {
         // a directory link: skipped on purpose
     } else {
-        out.push((src.to_path_buf(), rel, Some(fs::metadata(src).map_or(md.len(), |m| m.len()))));
+        let size = if listed { md.len() } else { fs::metadata(src).map_or(md.len(), |m| m.len()) };
+        out.push((src.to_path_buf(), rel, Some(size)));
     }
     Ok(())
 }

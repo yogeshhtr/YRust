@@ -1,0 +1,2 @@
+# read as they are by the program: no line end conversion
+plugins/wintools/data/*.txt text eol=lf

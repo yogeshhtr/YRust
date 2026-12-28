@@ -1,11 +1,11 @@
 //! Tabs of RichEdit controls: many-step undo and redo, find and replace, zoom, font and printing. Markdown tabs are styled
-//! while they are typed (live.rs), all others are plain text.
+//! while they are typed (live.rs), all others are plain text. Nepali can be typed in Roman letters in all of them (typing.rs).
 use crate::{
     draw::{self, Font},
     gui::*,
     live,
     richedit::*,
-    theme,
+    theme, typing,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -209,6 +209,7 @@ fn apply_font(e: HWND) {
 
 // ---- Markdown ----
 const FORMAT: usize = 110; // the switch, then a button for each of these
+const NEPALI: usize = 29; // the switch for Nepali typing: its command, and its button at FORMAT + 1 + the formats
 const FORMATS: [(&str, i32); 9] = [("H", 30), ("B", 30), ("I", 30), ("S", 30), ("<>", 34), ("Link", 42), ("•", 30), ("☑", 32), ("❝", 30)];
 
 fn setting() -> Option<PathBuf> {
@@ -265,6 +266,13 @@ fn toolbar() {
     let (y, high) = (px(STRIP) + px(3), px(ROW) - px(6));
     let mut x = client(h).0 - px(98);
     place(button(0), x, y, px(90), high);
+    x -= px(72);
+    let nepali = button(FORMATS.len() + 1);
+    unsafe {
+        SetPropW(nepali, w("wr-active").as_ptr(), typing::on() as usize as HANDLE);
+        InvalidateRect(nepali, std::ptr::null(), 0);
+    }
+    place(nepali, x, y, px(68), high);
     let all: i32 = FORMATS.iter().map(|f| px(f.1 + 2)).sum();
     let show = on && x - all > px(6 + 3 * 72);
     x -= all + px(6);
@@ -438,6 +446,7 @@ fn new_tab() {
     live::set(e, new_is_markdown());
     margins(e);
     apply_font(e); // sets the colour too, after the font
+    typing::attach(e);
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(200);
     let tab = ctl(h, "BUTTON", "", BS_PUSHBUTTON as u32, 0, NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     set_kind(tab, KIND_TAB);
@@ -1053,6 +1062,10 @@ fn print_pages(e: HWND, dc: HDC, area: RECT) {
 }
 
 fn command(id: usize) {
+    // a word still in Roman letters is finished first, so that saving or finding sees it as Nepali; undo takes it as it is
+    if !matches!(id, 11 | 12) {
+        typing::finish();
+    }
     match id {
         1 => new_tab(),
         2 => {
@@ -1109,6 +1122,11 @@ fn command(id: usize) {
             unsafe { SetFocus(edit()) };
         }
         20..=28 => format(id - 20),
+        NEPALI => {
+            typing::switch(!typing::on());
+            toolbar();
+            unsafe { SetFocus(edit()) };
+        }
         _ => {}
     }
 }
@@ -1122,7 +1140,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             menu(h, &[
                 (t!("Файл", "File", tw: "檔案", uk: "Файл"), &[(1, t!("Новая вкладка\tCtrl+N", "New tab\tCtrl+N", tw: "新增索引標籤\tCtrl+N", uk: "Нова вкладка\tCtrl+N")), (2, t!("Открыть…\tCtrl+O", "Open…\tCtrl+O", tw: "開啟…\tCtrl+O", uk: "Відкрити…\tCtrl+O")), (3, t!("Сохранить\tCtrl+S", "Save\tCtrl+S", tw: "儲存\tCtrl+S", uk: "Зберегти\tCtrl+S")), (4, t!("Сохранить как…", "Save as…", tw: "另存新檔…", uk: "Зберегти як…")), (9, t!("Печать…\tCtrl+P", "Print…\tCtrl+P", tw: "列印…\tCtrl+P", uk: "Друк…\tCtrl+P")), (0, ""), (10, t!("Закрыть вкладку\tCtrl+W", "Close tab\tCtrl+W", tw: "關閉索引標籤\tCtrl+W", uk: "Закрити вкладку\tCtrl+W")), (5, t!("Выход", "Exit", tw: "結束", uk: "Вихід"))]),
                 (t!("Правка", "Edit", tw: "編輯", uk: "Редагування"), &[(11, t!("Отменить\tCtrl+Z", "Undo\tCtrl+Z", tw: "復原\tCtrl+Z", uk: "Скасувати\tCtrl+Z")), (12, t!("Повторить\tCtrl+Y", "Redo\tCtrl+Y", tw: "重做\tCtrl+Y", uk: "Повторити\tCtrl+Y")), (0, ""), (6, t!("Найти…\tCtrl+F", "Find…\tCtrl+F", tw: "尋找…\tCtrl+F", uk: "Знайти…\tCtrl+F")), (7, t!("Найти далее\tF3", "Find next\tF3", tw: "找下一個\tF3", uk: "Знайти далі\tF3")), (13, t!("Заменить…\tCtrl+H", "Replace…\tCtrl+H", tw: "取代…\tCtrl+H", uk: "Замінити…\tCtrl+H")), (8, t!("Выделить всё\tCtrl+A", "Select all\tCtrl+A", tw: "全選\tCtrl+A", uk: "Виділити все\tCtrl+A"))]),
-                (t!("Вид", "View", tw: "檢視", uk: "Вигляд"), &[(14, t!("Шрифт…", "Font…", tw: "字型…", uk: "Шрифт…")), (15, t!("Крупнее\tCtrl++", "Zoom in\tCtrl++", tw: "放大\tCtrl++", uk: "Збільшити\tCtrl++")), (16, t!("Мельче\tCtrl+-", "Zoom out\tCtrl+-", tw: "縮小\tCtrl+-", uk: "Зменшити\tCtrl+-")), (17, t!("Обычный размер\tCtrl+0", "Reset zoom\tCtrl+0", tw: "重設縮放\tCtrl+0", uk: "Звичайний розмір\tCtrl+0")), (0, ""), (19, "Markdown\tCtrl+M")]),
+                (t!("Вид", "View", tw: "檢視", uk: "Вигляд"), &[(14, t!("Шрифт…", "Font…", tw: "字型…", uk: "Шрифт…")), (15, t!("Крупнее\tCtrl++", "Zoom in\tCtrl++", tw: "放大\tCtrl++", uk: "Збільшити\tCtrl++")), (16, t!("Мельче\tCtrl+-", "Zoom out\tCtrl+-", tw: "縮小\tCtrl+-", uk: "Зменшити\tCtrl+-")), (17, t!("Обычный размер\tCtrl+0", "Reset zoom\tCtrl+0", tw: "重設縮放\tCtrl+0", uk: "Звичайний розмір\tCtrl+0")), (0, ""), (19, "Markdown\tCtrl+M"), (NEPALI, t!("Непальский ввод\tF9", "Nepali typing\tF9"))]),
             ]);
             // the menus open from buttons under the tabs, not from a bar above them
             unsafe {
@@ -1132,7 +1150,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             for (i, name) in [t!("Файл", "File", tw: "檔案", uk: "Файл"), t!("Правка", "Edit", tw: "編輯", uk: "Редагування"), t!("Вид", "View", tw: "檢視", uk: "Вигляд")].into_iter().enumerate() {
                 set_kind(ctl(h, "BUTTON", name, BS_PUSHBUTTON as u32, 0, MENUS + i), KIND_FLAT);
             }
-            for (i, name) in std::iter::once("Markdown").chain(FORMATS.iter().map(|f| f.0)).enumerate() {
+            for (i, name) in std::iter::once("Markdown").chain(FORMATS.iter().map(|f| f.0)).chain(["नेपाली"]).enumerate() {
                 set_kind(ctl(h, "BUTTON", name, BS_PUSHBUTTON as u32, 0, FORMAT + i), KIND_FLAT);
             }
             unsafe { DragAcceptFiles(h, 1) };
@@ -1156,6 +1174,8 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 titles();
             } else if code == BN_CLICKED && (FORMAT..FORMAT + 1 + FORMATS.len()).contains(&id) {
                 command(19 + id - FORMAT);
+            } else if code == BN_CLICKED && id == FORMAT + 1 + FORMATS.len() {
+                command(NEPALI);
             } else if code == BN_CLICKED && id == 90 {
                 new_tab();
             } else if code == BN_CLICKED && (MENUS..MENUS + 3).contains(&id) {
@@ -1188,7 +1208,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             unsafe { DragFinish(drop) };
             files.into_iter().for_each(open);
         }
-        WM_CLOSE => close_all(),
+        WM_CLOSE => {
+            typing::finish();
+            close_all();
+        }
         WM_QUERYENDSESSION => return DOCS.with_borrow(|d| d.clone()).iter().all(|d| !modified(d.edit as HWND)) as LRESULT,
         WM_DESTROY => unsafe { PostQuitMessage(0) },
         _ => return unsafe { DefWindowProcW(h, msg, wp, lp) },
@@ -1202,6 +1225,7 @@ pub fn run(path: Option<PathBuf>) {
         return;
     }
     unsafe { LoadLibraryW(w("Msftedit.dll").as_ptr()) };
+    typing::load();
     let h = window("wintools-notepad", "", 860, 600, proc, MAIN, 0);
     new_tab();
     if let Some(p) = path {
@@ -1217,7 +1241,7 @@ pub fn run(path: Option<PathBuf>) {
     crate::gui::run(h, &[
         ctrl(b'N' as u16, 1), ctrl(b'O' as u16, 2), ctrl(b'S' as u16, 3), ctrl(b'F' as u16, 6), (false, VK_F3, 7), ctrl(b'A' as u16, 8), ctrl(b'P' as u16, 9),
         ctrl(b'W' as u16, 10), ctrl(b'H' as u16, 13), ctrl(b'Y' as u16, 12), ctrl(VK_OEM_PLUS, 15), ctrl(VK_OEM_MINUS, 16), ctrl(b'0' as u16, 17), ctrl(VK_TAB, 18),
-        ctrl(b'M' as u16, 19), ctrl(b'B' as u16, 21), ctrl(b'I' as u16, 22), ctrl(b'K' as u16, 25),
+        ctrl(b'M' as u16, 19), ctrl(b'B' as u16, 21), ctrl(b'I' as u16, 22), ctrl(b'K' as u16, 25), (false, VK_F9, NEPALI),
     ]);
 }
 

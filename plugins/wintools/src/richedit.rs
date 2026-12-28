@@ -14,6 +14,7 @@ pub const EM_PASTESPECIAL: u32 = WM_USER + 64;
 pub const EM_SETBKGNDCOLOR: u32 = WM_USER + 67;
 pub const EM_SETCHARFORMAT: u32 = WM_USER + 68;
 pub const EM_SETEVENTMASK: u32 = WM_USER + 69;
+pub const EM_GETTEXTRANGE: u32 = WM_USER + 75;
 pub const EM_SETUNDOLIMIT: u32 = WM_USER + 82;
 pub const EM_REDO: u32 = WM_USER + 84;
 pub const EM_SETTEXTMODE: u32 = WM_USER + 89;
@@ -40,6 +41,12 @@ pub const GTL_NUMCHARS: u32 = 8;
 pub struct CHARRANGE {
     pub cpMin: i32,
     pub cpMax: i32,
+}
+
+#[repr(C)]
+pub struct TEXTRANGEW {
+    pub chrg: CHARRANGE,
+    pub lpstrText: *mut u16,
 }
 
 #[repr(C)]

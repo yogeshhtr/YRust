@@ -373,13 +373,17 @@ pub fn safe_project_name(project: &str) -> bool {
         && n.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-'))
 }
 
+/// `CON`, `com1.txt` and the like: a device, not a file, also with an extension.
+pub fn is_device_name(n: &str) -> bool {
+    let stem = n.split('.').next().unwrap_or(n).trim_end().to_ascii_uppercase();
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.ends_with(|c: char| c.is_ascii_digit()))
+}
+
 /// A name Windows takes literally: it drops trailing dots and spaces, reads `:` as a drive or a stream, and `CON`,
 /// `com1.txt` and the like are devices.
 fn safe_file_name(n: &str) -> bool {
-    let stem = n.split('.').next().unwrap_or(n).trim_end().to_ascii_uppercase();
-    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
-        || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.ends_with(|c: char| c.is_ascii_digit()));
-    !n.is_empty() && !device && !n.ends_with(['.', ' ']) && !n.contains(|c: char| c.is_control() || "<>:\"/\\|?*".contains(c))
+    !n.is_empty() && !is_device_name(n) && !n.ends_with(['.', ' ']) && !n.contains(|c: char| c.is_control() || "<>:\"/\\|?*".contains(c))
 }
 
 /// Per-user install folder for an approved project (never under Program Files).

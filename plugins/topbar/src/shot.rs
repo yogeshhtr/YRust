@@ -140,7 +140,12 @@ pub(crate) unsafe fn save_bitmap(bmp: HBITMAP, app: &str) -> Option<String> {
 pub(crate) unsafe fn copy_bitmap(bmp: HBITMAP) -> bool {
     use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
     let mut ok = false;
-    if OpenClipboard(BAR.load(Relaxed) as HWND) != 0 {
+    // another program may hold the clipboard for a moment: the picture was lost then without a word
+    let open = (0..10).any(|i| {
+        if i > 0 { std::thread::sleep(std::time::Duration::from_millis(20)); }
+        OpenClipboard(BAR.load(Relaxed) as HWND) != 0
+    });
+    if open {
         EmptyClipboard();
         ok = !SetClipboardData(2, bmp as _).is_null();
         CloseClipboard();

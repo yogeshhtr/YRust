@@ -524,7 +524,6 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_DRAWITEM | WM_MEASUREITEM if menu::message(h, m, lp) => 1,
             WM_INITMENUPOPUP => {
                 let result = sh::menu_msg(m, wp, lp);
-                sh::strip_system_zip(windows::Win32::UI::WindowsAndMessaging::HMENU(wp as _));
                 if menu::themed_shell_active() { menu::init_shell_popup(wp as HMENU); }
                 result.unwrap_or_else(|| DefWindowProcW(h, m, wp, lp))
             }
@@ -1227,10 +1226,10 @@ mod tests {
         let _ = fs::remove_dir_all(real[0].parent().unwrap());
     }
 
-    /// By hand (needs the real shell): `cargo test -p rust-explorer system_zip -- --ignored --nocapture`.
+    /// By hand (needs the real shell): `cargo test -p rust-explorer shell_menu_dump -- --ignored --nocapture`.
     #[test]
     #[ignore]
-    fn system_zip_is_not_in_the_menu() {
+    fn shell_menu_dump() {
         sh::init();
         let f = std::env::temp_dir().join("rx-menu-dump.txt");
         std::fs::write(&f, "x").unwrap();
@@ -1239,7 +1238,6 @@ mod tests {
         println!("{}", menu.join("
 "));
         assert!(menu.iter().any(|l| l.contains("Se&nd to") || l.contains("Send to") || l.contains("&Delete") || l.contains("Delete")), "the menu is there");
-        if let Some(n) = sh::system_zip_name() { assert!(!menu.iter().any(|l| l.trim().starts_with(&n)), "{n} should be gone"); }
     }
 
     use super::*;

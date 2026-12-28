@@ -8,6 +8,8 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+mod mark;
+
 // ---------- CRC-32 ----------
 
 const fn crc_tables() -> [[u32; 256]; 8] {
@@ -1179,7 +1181,8 @@ pub fn safe_path(out: &Path, name: &str) -> Result<Option<PathBuf>, String> {
             ".." => return Err(format!("{name}: the name leads out of the folder")),
             _ if Path::new(c).components().any(|k| !matches!(k, Component::Normal(_))) || c.contains(':') => return Err(format!("{name}: bad name")),
             _ => {
-                p.push(c);
+                // "NUL" or "aux.h" is a device to Windows: such a file would vanish or fail
+                if yrust_common::store::is_device_name(c) { p.push(format!("_{c}")); } else { p.push(c); }
                 any = true;
             }
         }
@@ -1265,6 +1268,7 @@ fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<Strin
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
     total(entries.iter().filter(|e| pick(&e.name).is_some()).map(|e| e.usize).sum());
     let mut dirs = vec![];
+    let mark = mark::of(archive);
     for e in entries {
         let Some(rel) = pick(&e.name) else { continue };
         let Some(path) = safe_path(out, &rel)? else { continue };
@@ -1292,6 +1296,7 @@ fn extract_where(archive: &Path, out: &Path, pick: impl Fn(&str) -> Option<Strin
             _ => path,
         };
         let mut w = BufWriter::with_capacity(1 << 20, fs::File::create(&path).map_err(ctx)?);
+        if let Some(m) = &mark { mark::put(&path, m); } // before set_modified: it changes the time
         let src = io::BufReader::with_capacity(1 << 16, (&mut f).take(e.csize));
         let (crc, size) = match e.method {
             0 => {
@@ -1430,6 +1435,9 @@ mod tests {
         assert!(safe_path(o, "a:b.txt").is_err());
         assert_eq!(safe_path(o, "/abs/ok.txt").unwrap(), Some(o.join("abs").join("ok.txt")));
         assert_eq!(safe_path(o, "").unwrap(), None);
+        assert_eq!(safe_path(o, "src/aux.h").unwrap(), Some(o.join("src").join("_aux.h")));
+        assert_eq!(safe_path(o, "NUL").unwrap(), Some(o.join("_NUL")));
+        assert_eq!(safe_path(o, "auxiliary.h").unwrap(), Some(o.join("auxiliary.h")));
         // a flipped byte in the data is caught by the checksum or by the decoder
         let d = tmp("bad");
         fs::write(d.join("a.txt"), sample(50_000, 8)).unwrap();

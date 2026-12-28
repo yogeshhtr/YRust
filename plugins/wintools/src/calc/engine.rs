@@ -650,7 +650,7 @@ impl Engine {
             "min" => a.iter().copied().fold(f64::INFINITY, f64::min),
             "max" => a.iter().copied().fold(f64::NEG_INFINITY, f64::max),
             "mean" | "avg" => a.iter().sum::<f64>() / a.len() as f64,
-            "mod" => x - a[1] * (x / a[1]).floor(),
+            "mod" => modulo(x, a[1]),
             "hypot" => a.iter().map(|v| v * v).sum::<f64>().sqrt(),
             "deg" => x.to_degrees(),
             "rad" => x.to_radians(),
@@ -792,6 +792,14 @@ fn arrange(n: f64, r: f64) -> f64 {
         return f64::INFINITY;
     }
     (0..r as u32).fold(1.0, |v, i| v * (n - f64::from(i)))
+}
+
+/// The rest with the sign of the divisor. 0.1 is stored a little too large, so 0.3 mod 0.1 left almost 0.1: a rest that differs
+/// from 0 or from the divisor by no more than the rounding of `a` is 0.
+fn modulo(a: f64, b: f64) -> f64 {
+    let (r, slack) = (a - b * (a / b).floor(), a.abs() * 2.0 * f64::EPSILON);
+    let whole = slack < b.abs() * 1e-3 && (r.abs() <= slack || (b - r).abs() <= slack);
+    if whole { 0.0 } else { r }
 }
 
 fn gcd(a: f64, b: f64) -> Res<f64> {
@@ -961,7 +969,7 @@ mod tests {
     fn natural_typing() {
         for (s, v) in [("2+3*4", 14.0), ("-2^2", -4.0), ("2^-1", 0.5), ("2(3+4)", 14.0), ("2π", TAU), ("2pi", TAU), ("5!", 120.0), ("20%", 0.2), ("√16", 4.0),
             ("(-8)^(1/3)", -2.0), ("3E2", 300.0), ("1.5E-3", 0.0015), ("e", E), ("2^2^3", 256.0), ("|3 - 10|", 7.0), ("nCr(5, 2)", 10.0), ("mod(7, 3)", 1.0),
-            ("7 mod 4", 3.0), ("log(16, 2)", 4.0), ("(1+2", 3.0), ("3×4÷2−1", 5.0), ("5²", 25.0), ("4⁻¹", 0.25), ("1,234.5+1", 1235.5), ("0,1+0,2", 0.3),
+            ("7 mod 4", 3.0), ("0.3 mod 0.1", 0.0), ("1 mod 0.1", 0.0), ("5.5 mod 2", 1.5), ("-7 mod 4", 1.0), ("log(16, 2)", 4.0), ("(1+2", 3.0), ("3×4÷2−1", 5.0), ("5²", 25.0), ("4⁻¹", 0.25), ("1,234.5+1", 1235.5), ("0,1+0,2", 0.3),
             ("lcm(4, 6)", 12.0), ("gcd(4, 6)", 2.0), ("√√16", 2.0), ("sqrt(16", 4.0)] {
             near(s, v, 1e-12);
         }

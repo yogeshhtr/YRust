@@ -388,10 +388,31 @@ pub(crate) fn can_make_shortcuts(paths: &[PathBuf], dir: &Path) -> bool {
     !this_pc(dir) && !paths.is_empty() && paths.iter().all(|p| p.is_absolute() && p.file_name().is_some() && !is_bin(p))
 }
 
-/// Whether to run the default verb after "open" returned `r`, with the thread's last `error`.
-pub(crate) fn try_default_verb(r: isize, error: u32) -> bool {
-    r <= 32 && error != windows_sys::Win32::Foundation::ERROR_CANCELLED // declined UAC prompt: no means no
+/// Whether to run the default verb after "open" failed (`ok` = it did not), with the thread's last `error`.
+fn try_default_verb(ok: bool, error: u32) -> bool {
+    !ok && error != windows_sys::Win32::Foundation::ERROR_CANCELLED // declined UAC prompt: no means no
 }
+
+/// Opens `path` from a thread that ends right after it. NOASYNC: the shell finishes the launch before it returns; without it
+/// the thread could be gone before a slow handler had the file, and nothing opened.
+pub(crate) unsafe fn open_from_worker(hw: HWND, path: &Path, params: Option<&str>) { unsafe {
+    // like Explorer: the program starts in the file's folder (games look for files next to it)
+    let (open, file, params) = (w("open"), w(&path.to_string_lossy()), params.map(w));
+    let dir = path.parent().map(|d| w(&d.to_string_lossy()));
+    let run = |verb: *const u16, quiet: u32| {
+        let mut sei: SHELLEXECUTEINFOW = std::mem::zeroed();
+        sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
+        sei.fMask = SEE_MASK_NOASYNC | quiet;
+        (sei.hwnd, sei.lpVerb, sei.lpFile, sei.nShow) = (hw, verb, file.as_ptr(), SW_SHOWNORMAL);
+        sei.lpParameters = params.as_ref().map_or(ptr::null(), |p| p.as_ptr());
+        sei.lpDirectory = dir.as_ref().map_or(ptr::null(), |d| d.as_ptr());
+        let ok = ShellExecuteExW(&mut sei) != 0;
+        (ok, if ok { 0 } else { GetLastError() })
+    };
+    // no error box from the first try: a type that has no "open" verb keeps the default one
+    let (ok, error) = run(open.as_ptr(), SEE_MASK_FLAG_NO_UI);
+    if try_default_verb(ok, error) { run(ptr::null(), 0); }
+}}
 
 pub(super) fn paste_shortcut_label() -> &'static str {
     t!("Вставить ярлык", "Paste shortcut", ja: "ショートカットの貼り付け", pt: "Colar atalho", zh: "粘贴快捷方式", cs: "Vložit zástupce", es: "Pegar acceso directo", de: "Verknüpfung einfügen", fr: "Coller le raccourci", tr: "Kısayol yapıştır", tw: "貼上捷徑", ko: "바로 가기 붙여넣기", uk: "Вставити ярлик")
@@ -525,14 +546,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
         let path = p;
         std::thread::spawn(move || unsafe {
             let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
-            // like Explorer: the program starts in the file's folder (games look for files next to it)
-            let (file, dir) = (w(&path.to_string_lossy()), path.parent().map(|d| w(&d.to_string_lossy())));
-            let dir_ptr = dir.as_ref().map_or(ptr::null(), |d| d.as_ptr());
-            let r = ShellExecuteW(hw as HWND, w("open").as_ptr(), file.as_ptr(), ptr::null(), dir_ptr, SW_SHOWNORMAL);
-            if try_default_verb(r as isize, windows_sys::Win32::Foundation::GetLastError()) {
-                // a type that has no "open" verb keeps the default one
-                ShellExecuteW(hw as HWND, ptr::null(), file.as_ptr(), ptr::null(), dir_ptr, SW_SHOWNORMAL);
-            }
+            open_from_worker(hw as HWND, &path, None);
             // an unassociated file makes Windows show its "How do you want to open this file?" chooser, which lands partly off
             // screen without Explorer as the shell (#191): pull it back in, as the context menu's own dialogs already are
             sh::keep_on_screen(sh::top_windows());

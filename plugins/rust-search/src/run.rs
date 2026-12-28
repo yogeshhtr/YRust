@@ -24,6 +24,12 @@ fn has_scheme(line: &str) -> bool {
     line.split_once(':').is_some_and(|(s, _)| s.len() > 1 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-+.".contains(c)))
 }
 
+/// Whether the text says where to look. A bare name is for the shell to find: "powershell" was taken for the folder of that name
+/// in System32, where the launcher's task runs.
+pub fn has_path(file: &str) -> bool {
+    file.contains(['\\', '/', ':'])
+}
+
 /// Run offers elevation for programs, shortcuts and bare command names. No URL handlers.
 pub fn can_admin(file: &str) -> bool {
     !file.is_empty() && !has_scheme(file) && (!file.contains([':', '/', '\\', '.']) || yrust_common::launch::is_program(file)
@@ -415,6 +421,13 @@ mod tests {
         for file in ["", r"C:\", r"C:\Users", "readme.txt", "shell:startup", "ms-settings:display", "https://example.com/a.lnk"] {
             assert!(!can_admin(file));
             assert_eq!(menu_len(file), 1);
+        }
+    }
+
+    #[test]
+    fn a_bare_name_is_no_folder() {
+        for (file, path) in [("powershell", false), ("cmd.exe", false), (r"C:\Windows", true), (r"\\server\share", true), ("sub/folder", true), ("D:", true)] {
+            assert_eq!(has_path(file), path, "{file}");
         }
     }
 

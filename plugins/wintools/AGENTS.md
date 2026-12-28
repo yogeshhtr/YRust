@@ -16,6 +16,8 @@ registry. Do not run those paths to try a change; test pure logic only. Every re
 | `theme.rs`, `anim.rs`, `draw.rs`, `smooth.rs`, `look_order.rs` | painting in the style from `common::style` (or a tool's own `Look`); motion; hand-painted surfaces; anti-aliased shapes; RichEdit look order |
 | `notepad.rs`, `richedit.rs` | tabbed RichEdit editor and the declarations `windows-sys` lacks |
 | `md.rs`, `live.rs` | Markdown: reading a line (no Windows calls); styling a RichEdit while it is typed. The text is never changed by the styling, and Undo does not see it |
+| `typing.rs` | Nepali typing in Notepad: the word being typed, the strip of suggestions, the picked words (`%APPDATA%\YRust\nepali.txt`) |
+| `nepali.rs`, `nepali/read.rs` | Roman letters to Nepali words, after NepType; no Windows calls. The lists in `data/` are made by `scripts/nepali-data.py`; licences in `data/NOTICES.md` |
 | `calc.rs`, `calc/` | the calculator, after Yogi Calc: the window; `engine.rs` (formulas, saved names, equations), `calculus.rs`, `units.rs`, `prog.rs` have no Windows calls |
 | `regedit.rs`, `regsearch.rs`, `regperm.rs` | registry editor, search, permissions |
 | `events.rs` | event log viewer |

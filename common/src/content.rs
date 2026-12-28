@@ -199,14 +199,16 @@ fn slot(t: &[u8], len: usize) -> (usize, u8) {
 const BLOOM_MAX: usize = 4 << 10;
 // A new number when `extract` finds text in files it used to take for empty: the old cache would go on hiding them.
 const MAGIC: &[u8; 8] = b"RSTXT002";
-// shortcut: entries of deleted files stay; the whole cache starts over past this size.
-const CACHE_MAX: u64 = 512 << 20;
+const RECORD_HEAD: usize = 24;
+// The writer stays within what the reader accepts, or every new search would build the whole cache again.
+const CACHE_MAX: usize = 512 << 20;
 
 /// What earlier searches learned about each file, so a file that cannot hold the phrase is not opened again.
 /// %LOCALAPPDATA%\rs-search\content.bin, written only after a search: nothing runs in the background.
 #[derive(Default)]
 struct Cache {
     files: HashMap<String, ((u64, u64), Vec<u8>)>,
+    bytes: usize, // of all records as written, without MAGIC
     dirty: bool,
     loaded: bool, // holds what is on disk: only then may it be written back
 }
@@ -222,6 +224,17 @@ impl Cache {
     }
 
     fn put(&mut self, path: &str, stamp: (u64, u64), bloom: Vec<u8>) {
+        self.put_within(path, stamp, bloom, CACHE_MAX);
+    }
+
+    /// No room: the file is searched all the same, only not remembered.
+    fn put_within(&mut self, path: &str, stamp: (u64, u64), bloom: Vec<u8>, limit: usize) {
+        let old = self.files.get(path).map_or(0, |(_, b)| RECORD_HEAD + path.len() + b.len());
+        let bytes = self.bytes - old + RECORD_HEAD + path.len() + bloom.len();
+        if bytes > limit - MAGIC.len() {
+            return;
+        }
+        self.bytes = bytes;
         self.files.insert(path.to_string(), (stamp, bloom));
         self.dirty = true;
     }
@@ -243,7 +256,7 @@ impl Cache {
     fn from_bytes(data: &[u8]) -> Cache {
         let mut c = Cache::default();
         let Some(mut d) = data.strip_prefix(MAGIC) else { return c };
-        while let Some((head, rest)) = d.split_at_checked(24) {
+        while let Some((head, rest)) = d.split_at_checked(RECORD_HEAD) {
             let num = |at: usize, n: usize| head[at..at + n].iter().rev().fold(0u64, |v, &b| v << 8 | b as u64);
             let (path, blen) = (num(0, 4) as usize, num(4, 4) as usize);
             let Some((path, rest)) = rest.split_at_checked(path) else { break };
@@ -252,9 +265,10 @@ impl Cache {
             if !(b.is_empty() || b.len().is_power_of_two()) {
                 break;
             }
-            c.files.insert(String::from_utf8_lossy(path).into_owned(), ((num(8, 8), num(16, 8)), b.to_vec()));
+            c.put(&String::from_utf8_lossy(path), (num(8, 8), num(16, 8)), b.to_vec());
             d = rest;
         }
+        c.dirty = false;
         c
     }
 
@@ -267,7 +281,7 @@ impl Cache {
     }
 
     fn read() -> Cache {
-        let read = |f: PathBuf| fs::metadata(&f).is_ok_and(|m| m.len() <= CACHE_MAX).then(|| fs::read(f).ok()).flatten();
+        let read = |f: PathBuf| fs::metadata(&f).is_ok_and(|m| m.len() <= CACHE_MAX as u64).then(|| fs::read(f).ok()).flatten();
         Self::file().and_then(read).map_or_else(Cache::default, |d| Self::from_bytes(&d))
     }
 
@@ -292,6 +306,21 @@ mod tests {
         assert_eq!(parse("text:"), None);
         assert_eq!(parse("text: *.rs"), None);
         assert_eq!(parse("notes"), None);
+    }
+
+    #[test]
+    fn a_full_cache_stays_readable_and_is_not_written_again() {
+        let limit = MAGIC.len() + RECORD_HEAD + 1 + 16;
+        let mut c = Cache::default();
+        c.put_within("a", (1, 1), vec![0; 16], limit - 1);
+        assert!(!c.dirty && c.files.is_empty());
+        c.put_within("a", (1, 1), vec![0; 16], limit);
+        assert!(c.dirty && c.to_bytes().len() == limit);
+        let mut back = Cache::from_bytes(&c.to_bytes());
+        back.put_within("b", (1, 1), vec![], limit);
+        assert!(!back.dirty && back.files.len() == 1 && back.bytes == c.bytes);
+        back.put_within("a", (2, 1), vec![0; 8], limit); // a changed file gives its old room back
+        assert_eq!(back.to_bytes().len(), limit - 8);
     }
 
     #[test]

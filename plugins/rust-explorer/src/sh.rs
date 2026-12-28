@@ -817,43 +817,6 @@ pub fn menu_msg(m: u32, wp: usize, lp: isize) -> Option<isize> {
     }
 }
 
-/// Localized display name of Windows' "Send to > Compressed (zipped) folder", cached once to avoid per-click disk I/O.
-pub(crate) fn system_zip_name() -> Option<String> {
-    static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    NAME.get_or_init(|| {
-        let dir = PathBuf::from(std::env::var_os("APPDATA")?).join(r"Microsoft\Windows\SendTo");
-        let f = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path())
-            .find(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ZFSendToTarget")))?;
-        let mut fi: super::SHFILEINFOW = unsafe { std::mem::zeroed() };
-        let ok = unsafe { super::SHGetFileInfoW(wide(&f).as_ptr(), 0, &mut fi, size_of::<super::SHFILEINFOW>() as u32, super::SHGFI_DISPLAYNAME) };
-        if ok != 0 {
-            let end = fi.szDisplayName.iter().position(|&c| c == 0).unwrap_or(fi.szDisplayName.len());
-            let s = String::from_utf16_lossy(&fi.szDisplayName[..end]);
-            if !s.is_empty() { return Some(s); }
-        }
-        f.file_stem().map(|s| s.to_string_lossy().into_owned())
-    }).clone()
-}
-
-/// Strips matching Windows "Compressed (zipped) folder" rows from a single populated menu level without expanding submenus.
-pub(crate) unsafe fn strip_system_zip(menu: HMENU) {
-    let Some(name) = system_zip_name() else { return };
-    unsafe { strip_menu_name(menu, &name); }
-}
-
-unsafe fn strip_menu_name(menu: HMENU, name: &str) {
-    use windows::Win32::UI::WindowsAndMessaging::{DeleteMenu, GetMenuItemCount, GetMenuStringW, MF_BYPOSITION};
-    unsafe {
-        for i in (0..GetMenuItemCount(Some(menu)).max(0)).rev() {
-            let mut b = [0u16; 256];
-            let n = GetMenuStringW(menu, i as u32, Some(&mut b), MF_BYPOSITION);
-            if String::from_utf16_lossy(&b[..n.max(0) as usize]).replace('&', "").eq_ignore_ascii_case(name) {
-                let _ = DeleteMenu(menu, i as u32, MF_BYPOSITION);
-            }
-        }
-    }
-}
-
 fn is_plain_command(ftype: u32, has_submenu: bool, id: u32) -> bool {
     (1..=0x7FFF).contains(&id) && !has_submenu && (ftype & (MFT_SEPARATOR.0 | MFT_OWNERDRAW.0)) == 0
 }
@@ -929,7 +892,7 @@ unsafe extern "system" fn menu_host_proc(h: windows_sys::Win32::Foundation::HWND
             super::WM_DRAWITEM | super::WM_MEASUREITEM if super::menu::message(h, m, lp) => 1,
             super::WM_INITMENUPOPUP => {
                 let res = menu_msg(m, wp, lp);
-                strip_system_zip(HMENU(wp as *mut c_void));
+                // the rows of "Send to" stay as they are: its handler finds the chosen one by position, so with one row less it took the next
                 if super::menu::themed_shell_active() { super::menu::init_shell_popup(wp as _); }
                 res.unwrap_or_else(|| windows_sys::Win32::UI::WindowsAndMessaging::DefWindowProcW(h, m, wp, lp))
             }
@@ -967,7 +930,6 @@ unsafe fn show_inline(hwnd: HWND, paths: &[PathBuf], extra: &[(u32, &str)], pt: 
         let menu = CreatePopupMenu()?;
         let mut popup = super::menu::Popup::new(menu.0);
         cm.QueryContextMenu(menu, 0, 1, 0x7FFF, if shift { CMF_NORMAL | CMF_EXTENDEDVERBS } else { CMF_NORMAL }).ok()?;
-        strip_system_zip(menu);
         if extra.iter().any(|&(id, _)| id == super::MENU_PIN) { hide_shell_pins(&cm, menu); }
         if !extra.is_empty() {
             let _ = InsertMenuW(menu, 0, MF_BYPOSITION | MF_SEPARATOR, 0, PCWSTR::null());
@@ -1125,7 +1087,6 @@ pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option
             };
             if cancel_w.load(Relaxed) { return; }
 
-            strip_system_zip(menu);
             if extra_owned.iter().any(|&(id, _)| id == super::MENU_PIN) { hide_shell_pins(&cm, menu); }
             if !extra_owned.is_empty() {
                 let _ = InsertMenuW(menu, 0, MF_BYPOSITION | MF_SEPARATOR, 0, PCWSTR::null());
@@ -1228,7 +1189,6 @@ pub fn menu_dump(paths: &[PathBuf]) -> Vec<String> {
     use windows::Win32::UI::WindowsAndMessaging::{GetMenuItemCount, GetMenuItemID, GetMenuStringW, GetSubMenu, MF_BYPOSITION};
     fn walk(cm2: Option<&IContextMenu2>, m: HMENU, depth: usize, out: &mut Vec<String>) {
         unsafe {
-            strip_system_zip(m);
             for i in 0..GetMenuItemCount(Some(m)).max(0) as u32 {
                 let mut b = [0u16; 256];
                 let n = GetMenuStringW(m, i, Some(&mut b), MF_BYPOSITION);
@@ -1265,24 +1225,6 @@ mod menu_hang_tests {
         assert!(!is_plain_command(MFT_OWNERDRAW.0, false, 42));
         assert!(!is_plain_command(MFT_STRING.0, false, 0));
         assert!(!is_plain_command(MFT_STRING.0, false, 0x9001));
-    }
-
-    #[test]
-    fn strip_menu_name_removes_matching_entry_case_insensitively() {
-        unsafe {
-            let m = CreatePopupMenu().unwrap();
-            let a = super::super::w("蓝牙设备");
-            let b = super::super::w("压缩(zipped)文件夹");
-            let c = super::super::w("桌面快捷方式");
-            let _ = AppendMenuW(m, MF_STRING, 1, PCWSTR(a.as_ptr()));
-            let _ = AppendMenuW(m, MF_STRING, 2, PCWSTR(b.as_ptr()));
-            let _ = AppendMenuW(m, MF_STRING, 3, PCWSTR(c.as_ptr()));
-            strip_menu_name(m, "压缩(zipped)文件夹");
-            assert_eq!(GetMenuItemCount(Some(m)), 2);
-            assert_eq!(GetMenuItemID(m, 0), 1);
-            assert_eq!(GetMenuItemID(m, 1), 3);
-            let _ = DestroyMenu(m);
-        }
     }
 
     #[test]
@@ -1352,20 +1294,10 @@ fn drop_args(paths: &[PathBuf]) -> String {
 pub fn open_with_files(h: HWND, target: &Path, paths: &[PathBuf]) {
     let params = drop_args(paths);
     let target = target.to_path_buf();
-    let dir = target.parent().map(|p| p.to_path_buf());
     let hw = h.0 as usize;
     std::thread::spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let ut = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
-        let (file, args) = (ut(target.as_os_str()), params.encode_utf16().chain([0]).collect::<Vec<u16>>());
-        let d = dir.as_ref().map(|p| ut(p.as_os_str()));
-        let dptr = d.as_ref().map_or(std::ptr::null(), |d| d.as_ptr());
-        let open = ut(std::ffi::OsStr::new("open"));
-        let hw = HWND(hw as *mut c_void);
-        let r = ShellExecuteW(Some(hw), PCWSTR(open.as_ptr()), PCWSTR(file.as_ptr()), PCWSTR(args.as_ptr()), PCWSTR(dptr), SW_SHOWNORMAL);
-        if crate::actions::try_default_verb(r.0 as isize, GetLastError().0) {
-            ShellExecuteW(Some(hw), PCWSTR::null(), PCWSTR(file.as_ptr()), PCWSTR(args.as_ptr()), PCWSTR(dptr), SW_SHOWNORMAL);
-        }
+        crate::actions::open_from_worker(hw as _, &target, Some(&params));
     });
 }
 
