@@ -162,7 +162,7 @@ unsafe fn changed(h: HWND, mut c: Changed) { unsafe {
     FILLING.set((c.now, Some(std::time::Instant::now())));
     // Only enumerate selected items when we actually need to replace the rows.
     let paths = selected().2;
-    let range = ST.with_borrow(|st| RangeAnchor::capture(st));
+    let range = ST.with_borrow(RangeAnchor::capture);
     load_rows(h, c.dir, c.now, c.rows);
     let (list, again) = ST.with_borrow(|st| (st.list, selection_indices(&st.dir, &st.rows, &paths)));
     let first = again.first().copied();
