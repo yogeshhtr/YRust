@@ -142,8 +142,19 @@ pub fn finish() -> bool {
         save();
     }
     if word != roman {
-        live::select(e, r);
-        send(e, EM_REPLACESEL, 1, w(&word).as_ptr() as isize);
+        let put = |r: Range<usize>, s: &str| {
+            live::select(e, r);
+            send(e, EM_REPLACESEL, 1, w(s).as_ptr() as isize);
+        };
+        if word.is_ascii() || live::units(e).iter().any(|c| (0x0900..0x0980).contains(c)) {
+            put(r, &word);
+        } else {
+            // the first Nepali in a text makes RichEdit forget its undo steps: with the letters removed after it, undo still has them
+            put(r.end..r.end, &word);
+            put(r.clone(), "");
+            let end = r.start + word.encode_utf16().count();
+            live::select(e, end..end);
+        }
     }
     !word.is_ascii()
 }
@@ -314,8 +325,9 @@ mod tests {
 
     fn keys(e: HWND, s: &str) {
         for c in s.encode_utf16() {
-            if c == b'\r' as u16 {
-                send(e, WM_KEYDOWN, VK_RETURN as usize, 0);
+            // RichEdit acts on these two as keys
+            if c == b'\r' as u16 || c == 8 {
+                send(e, WM_KEYDOWN, c as usize, 0);
             }
             send(e, WM_CHAR, c as usize, 0);
         }
@@ -340,11 +352,14 @@ mod tests {
             assert_eq!(after("ghar\u{8}\u{8}ar, "), "घर, ");
             // undo gives the letters back
             set_text(e, "");
-            keys(e, "nepal ");
-            assert_eq!(text(e), "नेपाल ");
-            send(e, EM_UNDO, 0, 0);
-            send(e, EM_UNDO, 0, 0);
-            assert!(text(e).starts_with("nepal"), "{}", text(e));
+            keys(e, "nepal mero ");
+            assert_eq!(text(e), "नेपाल मेरो ");
+            let undo = |n: usize| {
+                (0..n).for_each(|_| _ = send(e, EM_UNDO, 0, 0));
+                text(e)
+            };
+            assert_eq!(undo(2), "नेपाल mero");
+            assert_eq!(undo(3), "nepal");
             // Esc keeps the letters; so does adding to a word that was there
             set_text(e, "");
             keys(e, "nepal");
