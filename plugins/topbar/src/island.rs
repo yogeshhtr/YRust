@@ -6,12 +6,18 @@
 //! previous / play-pause / next, or the time and date, and four buttons (mute, next sound output, screenshot, timer).
 //! A click keeps it open (a second click lets it go), a right click closes it. It hides while a fullscreen app runs.
 //!
+//! Under the open island a strip switches to its other pages: tasks, notes and a shelf for files (island/pages.rs).
+//!
 //! The window is layered with per-pixel alpha (UpdateLayeredWindow): GDI draws the content on an opaque canvas,
 //! GDI+ draws the pill's anti-aliased outline as a mask, and the mask becomes the alpha, so the corners stay smooth at
 //! any size (a window region would be jagged).
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState};
+
+mod files;
+mod pages;
+mod todo;
 
 const CLASS: &str = "topbar_island";
 const TIMER: usize = 1;
@@ -241,8 +247,7 @@ fn dims(s: Size, wide: bool, has_media: bool) -> (f32, f32) {
         Size::Compact if stats() => COMPACT_STATS,
         Size::Compact => COMPACT,
         Size::Hud => HUD,
-        Size::Expanded if has_media => EXPANDED,
-        Size::Expanded => EXPANDED_IDLE,
+        Size::Expanded => pages::size(if has_media { EXPANDED } else { EXPANDED_IDLE }),
     };
     // the notch's extra height is for what it shows; the line at rest stays as thin as it is
     (w, h + if notch() && !matches!(s, Size::Hidden | Size::Nub) { NOTCH_EXTRA } else { 0.0 })
@@ -305,6 +310,16 @@ fn month_gap() -> i32 {
     (COMPACT.1 + if notch() { NOTCH_EXTRA } else { 0.0 }) as i32 + 10
 }
 
+/// How much of an open window `h` px tall the island's own page has: all of it but the strip of the pages. It is laid out
+/// at its full height while the island still grows.
+fn own_height(h: i32, has_media: bool) -> i32 {
+    if !pages::on() {
+        return h;
+    }
+    let full = if has_media { EXPANDED.1 } else { EXPANDED_IDLE.1 } + if notch() { NOTCH_EXTRA } else { 0.0 };
+    (h - sc(pages::STRIP as i32)).max(sc(full as i32))
+}
+
 /// The open island is tall enough for its buttons (they appear once it has grown).
 fn has_controls(h: i32) -> bool {
     h > sc(68)
@@ -345,6 +360,7 @@ pub(crate) unsafe fn update() {
         } else {
             dims(target(false, false, rest_mode(), false, covered(), false), false, false)
         };
+        pages::accept_drops(h);
         ST.with_borrow_mut(|s| {
             s.hwnd = h;
             HWND_ISL.store(h as isize, Relaxed);
@@ -688,8 +704,14 @@ unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
     let (time, _) = clock_texts();
     let timer = timer_end != 0;
     let left_ms = timer_end.saturating_sub(now()) as i64 + 999;
-    if lh > (COMPACT.1 + EXPANDED_IDLE.1) / 2.0 {
-        // open
+    let open = lh > (COMPACT.1 + EXPANDED_IDLE.1) / 2.0;
+    if open && pages::on() {
+        pages::draw(dc, w, h, &pages::Colours { bg, white, dim, accent }, &fonts);
+    }
+    if open && pages::away() {
+        // drawn above
+    } else if open {
+        let h = own_height(h, m.is_some());
         let y = |v: i32| top_pad + sc(v);
         let btns = buttons(w, h, m.is_some(), timer, DATE_W.get());
         let muted = VOL.get().1;
@@ -1013,13 +1035,18 @@ fn next_output() {
 /// The button of the open island at this window point.
 unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
     let (w, hh, timer) = ST.with_borrow(|s| (sc(s.w as i32), sc(s.h as i32), s.timer_end != 0));
-    if !has_controls(hh) {
+    let media = media().is_some();
+    let hh = own_height(hh, media);
+    if pages::away() || !has_controls(hh) {
         return None;
     }
-    buttons(w, hh, media().is_some(), timer, DATE_W.get()).into_iter().find(|(r, _)| hit(r, x, y))
+    buttons(w, hh, media, timer, DATE_W.get()).into_iter().find(|(r, _)| hit(r, x, y))
 }
 
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if let Some(r) = pages::message(h, msg, wp, lp) {
+        return r;
+    }
     match msg {
         WM_TIMER if wp == TIMER => {
             let t = now();
@@ -1034,6 +1061,15 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             // a pressed button is a drag (a window carried to the top edge) or a click meant for what is under the line
             // (a click on the open island never gets here as one: it is open already)
             let pressed = GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0;
+            // files carried to the edge open it as the pointer alone does, with the shelf to drop them on
+            let carrying = pressed && over.is_some() && pages::on() && pages::files_in_the_air();
+            if carrying {
+                pages::show_files();
+            }
+            let pressed = pressed && !carrying;
+            pages::pointer(over.filter(|_| was_open));
+            // a page is read and typed in: it stays open under the pointer, and while it is typed in or dragged from
+            let held = !fs && (pages::busy() || (pages::away() && over.is_some()));
             let mut pt: POINT = zeroed();
             GetCursorPos(&mut pt);
             let (changed, waiting, open) = ST.with_borrow_mut(|s| {
@@ -1064,11 +1100,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                     }
                 }
                 let quiet = t.saturating_sub(if over.is_some() { s.moved } else { s.left });
-                if s.pinned && !stays_open(over.is_some(), quiet, true) {
+                if s.pinned && !held && !stays_open(over.is_some(), quiet, true) {
                     s.pinned = false;
                 }
                 let hover = if s.hover {
-                    let stays = !s.block && stays_open(over.is_some(), quiet, s.pinned && over.is_some());
+                    let stays = !s.block && (held || stays_open(over.is_some(), quiet, s.pinned && over.is_some()));
                     if !stays && over.is_some() {
                         s.block = true; // closed under a pointer that lies there: not again until it has left
                     }
@@ -1081,6 +1117,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 (c, over.is_some() && !hover && !s.block, hover || s.pinned)
             });
             set_through(h, !open);
+            if open && !was_open && !carrying {
+                pages::opened();
+            } else if was_open && !open {
+                pages::stop_typing(h);
+            }
             if ST.with_borrow(|s| t.saturating_sub(s.last_watch) >= 80) {
                 ST.with_borrow_mut(|s| s.last_watch = t);
                 watch(t);

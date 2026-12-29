@@ -36,6 +36,9 @@ The taskbar replacement. `main.rs` holds types, shared state, the window procedu
 | `hist.rs` | Win+V without Explorer (#171): the bar listens to the clipboard and keeps the last texts copied; Win+V lists t |
 | `icon_contrast.rs` | readable variants of tray and app icons |
 | `island.rs` | the Dynamic Island, a pill (or a notch hanging from the top edge) in the middle of the top of the primary scre |
+| `island/pages.rs` | the open island's other pages and the strip that switches them; typing in it |
+| `island/todo.rs` | the tasks (`%APPDATA%\YRust\todo.txt`); one with a time is a reminder too |
+| `island/files.rs` | the file shelf (`%APPDATA%\YRust\shelf.txt`): dropped with WM_DROPFILES (the bar is elevated, OLE drops do not reach it), carried out with OLE |
 | `lang.rs` | the keyboard layout button |
 | `launch.rs` | starting our other programs and media keys. |
 | `link.rs` | Which network icon the bar shows: the connection in use, not just any adapter that happens to be connected. Pu |
@@ -76,5 +79,6 @@ The taskbar replacement. `main.rs` holds types, shared state, the window procedu
 | `widgets/net.rs` | the network speed: adapter counters read on a worker. |
 | `widgets.rs` | the built-in processor, memory, graphics and network widgets (#205) |
 | `tools.rs` | always on top, paste as plain text, keep awake, scratchpad, next window of the same program, Win + drag, low-memory warning |
+| `when.rs` | "call mum friday 6pm" into words and a time (pure, tested; from PixelPerch: `NOTICES.md`) |
 | `wmi.rs` | WMI over COM: what used to be a PowerShell `Get-CimInstance` (~0.5 s and a new process per call). / Connects t |
 | `workarea.rs` | The strip the bar reserves on a monitor: pure geometry, kept apart from the Win32 code so it also compiles and |

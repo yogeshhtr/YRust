@@ -138,7 +138,10 @@ pub(super) fn rem_commit() {
             REM_TEXT.set(text);
             REM_PAST.set(true);
         }
-        Some(r) => crate::rem::add(r),
+        Some(r) => {
+            SELDAY.set((r.at.0, r.at.1, r.at.2)); // "friday" named another day: its reminders are shown
+            crate::rem::add(r);
+        }
         None => REM_TEXT.set(text),
     }
 }

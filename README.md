@@ -26,6 +26,7 @@ YRust is made by [Yogesh SN](https://yogeshsn.com.np). It is a fork of [WinRust]
 | **Low-memory warning** | Says when memory runs low and which program uses the most | Bar settings → Tools |
 | **YRust window for uploads** | Browsers, other apps and YRust's own programs pick files in a YRust window, several at once. Off by default: they use the Windows file window | YRust Settings → Default apps |
 | **Switch user** | A button in place of Hibernate on the bar and in Start, and an item in Win+X, that opens the sign-in screen on the next account while your programs keep running. Shows when the PC has another account | Bar settings → Buttons on the bar |
+| **Island** | A pill at the top of the screen (bar settings → Dynamic Island): music, clock, timer, a to-do list ("pay rent friday 6pm" also reminds you), notes, and a shelf that holds files while you go to another folder |
 | **Nepali date** | The Bikram Sambat date under the time and in the calendar, in English letters or Nepali script. Works offline; dates after 2083 BS are estimates | Bar settings → Clock |
 | **Rename many files** | Select several files and press F2: replace a piece of text in all the names, or give them one name with numbers. Ctrl+Z undoes it | YRust Explorer |
 | **Other programs in the right-click menu** | "Open Git Bash here", "Play with VLC" and the like are in YRust's own menu. The few entries that need the program's DLL are in Windows' menu: Shift + right-click | YRust Explorer |
@@ -299,6 +300,7 @@ The app window still lists projects approved by WinRust, from its index. How it 
 - [Claude](https://claude.com) by Anthropic, which wrote YRust's changes to WinRust with Yogesh SN.
 - The Nepali calendar follows [yogeshsn.com.np/patro](https://yogeshsn.com.np/patro/).
 - Nepali typing in Notepad uses the reading rules and word lists of [NepType](https://github.com/anuphunt/nep-type) by Anup Dhakal and contributors (MIT), with word counts from Nepali Wikipedia (CC BY-SA 4.0) and English words from SCOWL: [licences](plugins/wintools/data/NOTICES.md).
+- The island's to-do, notes and file shelf follow [PixelPerch](https://github.com/Rover1218/PixelPerch) by Rover1218 (MIT); reading "call mum friday 6pm" is its code: [licence](plugins/topbar/NOTICES.md).
 - Ideas, not code: [Arke](https://github.com/Koimsurai/Arke) (quick look), [PowerToys](https://github.com/microsoft/PowerToys) (the tools), [earlyoom](https://github.com/rfjakob/earlyoom) (the low-memory warning) and [i3](https://i3wm.org) (the scratchpad).
 
 The WinRust project asks that its work not be used to train Anthropic's models: [its statement](ANTHROPIC-AI-TRAINING-REFUSAL.md).

@@ -156,7 +156,7 @@ unsafe fn reset_section(h: HWND, s: usize) {
             relook(false);
         }
         5 => {
-            off!(Opt::Island, Opt::IslandNotch, Opt::IslandStats, Opt::IslandSpeed, Opt::IslandDelay, Opt::IslandQuiet, Opt::IslandFullscreen, Opt::IslandRest);
+            off!(Opt::Island, Opt::IslandNotch, Opt::IslandStats, Opt::IslandSpeed, Opt::IslandDelay, Opt::IslandQuiet, Opt::IslandFullscreen, Opt::IslandRest, Opt::IslandPlain);
             island::update();
         }
         6 => off!(Opt::NoSnip, Opt::ShotAlways, Opt::PrtScRegion, Opt::ShotNoClip, Opt::ShotNoFile, Opt::ShotFormat, Opt::ShotQuality, Opt::ShotUpload, Opt::ShotKey, Opt::ShotLens, Opt::ColorRgb, Opt::ShotHint, Opt::RecNoSound),
@@ -1289,6 +1289,10 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 }),
                 choice(t!("Форма", "Shape", ja: "形", pt: "Forma", zh: "形状", tw: "形狀", uk: "Форма"), &shapes, crate::opt(Opt::IslandNotch), |v| {
                     crate::set_opt(Opt::IslandNotch, v);
+                    island::update();
+                }),
+                toggle(t!("Задачи, заметки и полка для файлов", "To-do, notes and a file shelf"), crate::opt(Opt::IslandPlain) == 0, || {
+                    flip(Opt::IslandPlain);
                     island::update();
                 }),
                 choice(t!("В покое", "At rest", tw: "閒置時", zh: "空闲时", uk: "У спокої"), &rests, crate::opt(Opt::IslandRest), |v| {
