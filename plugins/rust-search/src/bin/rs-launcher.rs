@@ -474,6 +474,9 @@ unsafe fn refresh(h: HWND) {
         res.extend(apps);
         res.extend(quick::answers(&q, yrust_common::proc::list));
         res.extend(found);
+        if res.is_empty() {
+            res.extend(quick::web(&q));
+        }
         if QUERY_SEQ.load(SeqCst) == seq {
             *ANSWER.lock().unwrap() = Some((seq, res));
             unsafe { PostMessageW(hw as HWND, WM_RESULTS, 0, 0) };
@@ -666,6 +669,8 @@ fn not_found(file: &str) {
 unsafe fn quick_act(h: HWND, act: &str) {
     if let Some(text) = act.strip_prefix("copy:") {
         set_clip(text);
+    } else if let Some(url) = act.strip_prefix("web:") {
+        open_path(url.to_string());
     } else if let Some(cmd) = act.strip_prefix("run:") {
         let (file, args) = command_parts(cmd);
         start_cmd(file, args, false, None);

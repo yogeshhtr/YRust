@@ -869,7 +869,73 @@ pub(crate) fn preview_of() -> i32 {
     PV_BTN.get()
 }
 
+/// The whole window of the preview card under the pointer, shown in its place without bringing it forward (the idea: Muelle).
+/// A click-through window behind the previews carries DWM's live picture of it.
+struct Peek {
+    host: HWND,   // made when first needed
+    over: HWND,   // the card's window the pointer rests on
+    since: u64,   // from when
+    shown: Option<Thumbnail>,
+}
+
+const PEEK_MS: u64 = 400;
+
+thread_local!(static PEEK: RefCell<Peek> = const { RefCell::new(Peek { host: null_mut(), over: null_mut(), since: 0, shown: None }) });
+
+unsafe extern "system" fn peek_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    DefWindowProcW(hwnd, msg, wp, lp)
+}
+
+/// Asked on the previews' own timer. A minimized window has no whole picture to show, the one in front needs none.
+unsafe fn peek_step(pv: HWND, inside: bool) {
+    let card = if inside && opt(Opt::NoPeek) == 0 && !mouse_down() {
+        PV.with_borrow(|p| p.sel.and_then(|k| p.cards.get(k)).and_then(PreviewCard::window_hwnd))
+    } else {
+        None
+    };
+    let Some(w) = card.filter(|&w| IsWindowVisible(w) != 0 && IsIconic(w) == 0 && w != GetForegroundWindow()) else { return hide_peek() };
+    let (host, due) = PEEK.with_borrow_mut(|p| {
+        let shown = p.shown.is_some();
+        if p.over != w {
+            // from one card straight to the next: no second wait
+            (p.over, p.since) = (w, if shown { 0 } else { now_ms() });
+            p.shown.take().into_iter().for_each(|t| _ = DwmUnregisterThumbnail(t.id));
+        }
+        (p.host, p.shown.is_none() && now_ms().saturating_sub(p.since) >= PEEK_MS)
+    });
+    if !due {
+        return;
+    }
+    let host = if host.is_null() { make_peek() } else { host };
+    let r = crate::snap::frame(w);
+    let Some(t) = register_one_thumb(host, w, RECT { left: 0, top: 0, right: r.right - r.left, bottom: r.bottom - r.top }) else { return hide_peek() };
+    let d = t.destination;
+    PEEK.with_borrow_mut(|p| (p.host, p.shown) = (host, Some(t)));
+    SetWindowRgn(host, CreateRectRgn(d.left, d.top, d.right, d.bottom), 0);
+    SetWindowPos(host, pv, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+unsafe fn make_peek() -> HWND {
+    let (class, hi) = (wide("topbar_peek"), GetWindowLongPtrW(PVWND.get(), GWLP_HINSTANCE) as _);
+    RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(peek_proc), hInstance: hi, lpszClassName: class.as_ptr(), ..zeroed() });
+    let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT, class.as_ptr(), null(), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), hi, null());
+    SetLayeredWindowAttributes(h, 0, 255, LWA_ALPHA);
+    h
+}
+
+unsafe fn hide_peek() {
+    let (host, shown) = PEEK.with_borrow_mut(|p| {
+        p.over = null_mut();
+        (p.host, p.shown.take())
+    });
+    if let Some(t) = shown {
+        ShowWindow(host, SW_HIDE);
+        DwmUnregisterThumbnail(t.id);
+    }
+}
+
 pub(crate) unsafe fn hide_preview() {
+    hide_peek();
     let pv = PVWND.get();
     if !pv.is_null() && IsWindowVisible(pv) != 0 {
         KillTimer(pv, 1);
@@ -1028,8 +1094,12 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                         SetTimer(hwnd, 1, 150, None);
                     }
                 }
-                HoldStep::Hide => hide_preview(),
+                HoldStep::Hide => {
+                    hide_preview();
+                    return 0;
+                }
             }
+            peek_step(hwnd, inside);
         }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }

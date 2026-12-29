@@ -115,7 +115,7 @@ unsafe fn reset_section(h: HWND, s: usize) {
     match s {
         0 => {
             st::Theme { name: String::new(), style: Style::Normal, colors: [u32::MAX; 7], opacity: 100 }.apply();
-            off!(Opt::PreviewGlass);
+            off!(Opt::PreviewGlass, Opt::NoPeek);
             relook(false);
         }
         1 => {
@@ -817,6 +817,7 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 st::set_bar_opacity(v);
                 relook(false);
             }));
+            v.push(toggle(t!("Показывать окно целиком при наведении на превью", "Show the whole window when resting on its preview"), crate::opt(Opt::NoPeek) == 0, || flip(Opt::NoPeek)));
             v.push(toggle(t!("Прозрачный фон превью окон", "Transparent preview background", ja: "プレビューの背景を透過", pt: "Fundo transparente nas prévias", zh: "透明预览背景", tw: "視窗預覽透明背景", uk: "Прозорий фон попереднього перегляду вікон"), opt(Opt::PreviewGlass) != 0, || flip(Opt::PreviewGlass)));
             v
         }

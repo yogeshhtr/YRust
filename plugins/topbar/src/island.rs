@@ -1067,7 +1067,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 pages::show_files();
             }
             let pressed = pressed && !carrying;
-            pages::pointer(over.filter(|_| was_open));
+            if pages::pointer(h, over.filter(|_| was_open)) {
+                ST.with_borrow_mut(|s| s.dirty = true);
+            }
             // a page is read and typed in: it stays open under the pointer, and while it is typed in or dragged from
             let held = !fs && (pages::busy() || (pages::away() && over.is_some()));
             let mut pt: POINT = zeroed();

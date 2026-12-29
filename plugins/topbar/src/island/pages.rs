@@ -72,8 +72,21 @@ pub(super) fn busy() -> bool {
     TYPING.get() || DRAGGING.get()
 }
 
-pub(super) fn pointer(at: Option<(i32, i32)>) {
+fn caret_on() -> bool {
+    (unsafe { GetTickCount64() } / 530) & 1 == 0
+}
+
+/// Where the pointer is, asked on every tick; true: something under it, or the caret, has to be drawn again.
+pub(super) unsafe fn pointer(h: HWND, at: Option<(i32, i32)>) -> bool {
+    thread_local!(static DRAWN: Cell<(Option<Spot>, bool)> = const { Cell::new((None, false)) });
     AT.set(at.unwrap_or((-1, -1)));
+    if !on() {
+        return false;
+    }
+    let mut r: RECT = zeroed();
+    GetClientRect(h, &mut r);
+    let look = (at.and_then(|at| under(&all_spots(r.right, r.bottom), at)), TYPING.get() && caret_on());
+    DRAWN.replace(look) != look
 }
 
 /// Files are being dragged somewhere on the screen: the shell draws them on a window of its own. The bar may run elevated, and
@@ -308,7 +321,7 @@ unsafe fn field(dc: HDC, r: RECT, page: Page, now: i64, c: &Colours, fonts: &Fon
         text(dc, &when, RECT { left: inner.right - ww - sc(4), ..inner }, c.accent, DT_RIGHT);
         inner.right -= ww + sc(12);
     }
-    let caret = if TYPING.get() && GetTickCount64() / 530 % 2 == 0 { "|" } else { "" };
+    let caret = if TYPING.get() && caret_on() { "|" } else { "" };
     let mut tail: &str = s.char_indices().rev().nth(59).map_or(s.as_str(), |(i, _)| &s[i..]);
     while text_size(dc, fonts.small, &format!("{tail}|")).0 > inner.right - inner.left && !tail.is_empty() {
         tail = &tail[tail.chars().next().map_or(0, char::len_utf8)..];

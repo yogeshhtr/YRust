@@ -16,7 +16,7 @@ The client side of the pipe is in `common/src/search.rs`; topbar uses it too.
 | File under `src/` | What |
 |---|---|
 | `common.rs` | NTFS drive list and helpers shared by both programs |
-| `quick.rs` | instant rows above file results: calculator, Windows tools and settings by name |
+| `quick.rs` | instant rows above file results: calculator, Windows tools and settings by name, `yt cats` on a site |
 | `recent.rs` | search history |
 | `run.rs` | Run mode (topbar's stand-in when the Windows Run box cannot start) and its history |
 | `regsweep.rs` | registry traces of a deleted file: scan, back up to a `.reg`, then delete |

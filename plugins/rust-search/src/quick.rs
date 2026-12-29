@@ -18,6 +18,34 @@ pub fn split(r: &str) -> Option<(&str, &str, &str, &str)> {
     Some((it.next()?, it.next()?, it.next()?, it.next()?))
 }
 
+/// `yt cats` searches one site: the word, its name, and the address the words are put after (the idea: Muelle).
+const SITES: [(&str, &str, &str); 5] = [
+    ("yt", "YouTube", "https://www.youtube.com/results?search_query="),
+    ("gh", "GitHub", "https://github.com/search?q="),
+    ("wiki", "Wikipedia", "https://en.wikipedia.org/wiki/Special:Search?search="),
+    ("maps", "Google Maps", "https://www.google.com/maps/search/?api=1&query="),
+    ("web", "DuckDuckGo", WEB),
+];
+const WEB: &str = "https://duckduckgo.com/?q=";
+
+fn site_row(name: &str, url: &str, words: &str) -> String {
+    let act = format!("web:{url}{}", yrust_common::store::url_encode(words));
+    row(&tf!("{name}: искать «{words}»", "Search {name} for \"{words}\""), t!("Откроется в браузере", "Opens in your browser"), "\u{E774}", &act)
+}
+
+fn site(q: &str) -> Option<String> {
+    let (word, rest) = q.trim().split_once(char::is_whitespace)?;
+    let s = SITES.iter().find(|s| s.0.eq_ignore_ascii_case(word))?;
+    (!rest.trim().is_empty()).then(|| site_row(s.1, s.2, rest.trim()))
+}
+
+/// The row for words nothing on this PC matches. Nothing is sent anywhere unless it is picked.
+pub fn web(q: &str) -> Option<String> {
+    let q = q.trim();
+    // a path or a pattern is no question for the web
+    (q.chars().count() > 1 && !q.contains(['\\', '*', ':'])).then(|| site_row("DuckDuckGo", WEB, q))
+}
+
 pub fn answers(q: &str, procs: impl FnOnce() -> Vec<(u32, String)>) -> Vec<String> {
     answers_for_language(q, procs, yrust_common::lang!())
 }
@@ -35,6 +63,7 @@ fn answers_for_language(q: &str, procs: impl FnOnce() -> Vec<(u32, String)>, lan
         v.push(row(t!("Магазин приложений", "App store", ja: "アプリストア", pt: "Loja de apps", zh: "应用商店", cs: "Obchod s aplikacemi", es: "Tienda de apps", de: "App-Store", fr: "Boutique d’applications", tr: "Uygulama mağazası", tw: "應用程式商店", ko: "앱 스토어", uk: "Магазин застосунків"), t!("Одобренные проекты YRust", "Approved YRust projects", ja: "承認済み YRust プロジェクト", pt: "Projetos YRust aprovados", zh: "已批准的 YRust 项目", cs: "Schválené projekty YRust", es: "Proyectos aprobados de YRust", de: "Freigegebene YRust-Projekte", fr: "Projets YRust approuvés", tr: "Onaylanmış YRust projeleri", tw: "已核准的 YRust 專案", ko: "승인된 YRust 프로젝트", uk: "Схвалені проєкти YRust"), "\u{E719}", "apps"));
         return v;
     }
+    v.extend(site(q));
     if let Some(x) = calc(q) {
         let s = num(x);
         v.push(row(&format!("= {s}"), t!("Калькулятор  ·  ↵ копировать", "Calculator  ·  ↵ copy", ja: "電卓  ·  ↵ コピー", pt: "Calculadora  ·  ↵ copiar", zh: "计算器  ·  ↵ 复制", es: "Calculadora  ·  ↵ copiar", de: "Rechner  ·  ↵ kopieren", fr: "Calculatrice  ·  ↵ copier", tr: "Hesap makinesi · kopyalamak için Enter", tw: "小算盤  ·  ↵ 複製", uk: "Калькулятор  ·  ↵ копіювати"), "\u{E8EF}", &format!("copy:{s}")));
@@ -193,6 +222,16 @@ mod tests {
         assert_eq!(split(&k[0]).map(|x| x.3), Some("kill:10"));
         assert!(answers("редактор реестра", Vec::new).iter().any(|r| split(r).is_some_and(|x| x.3 == "run:regedit")));
         assert_eq!(split(r"C:\a.txt"), None);
+    }
+
+    #[test]
+    fn words_after_a_sites_name_search_it() {
+        let act = |q: &str| answers(q, Vec::new).first().and_then(|r| split(r).map(|x| x.3.to_string()));
+        assert_eq!(act("yt cats & dogs").as_deref(), Some("web:https://www.youtube.com/results?search_query=cats+%26+dogs"));
+        assert_eq!(act("WIKI नेपाल").as_deref(), Some("web:https://en.wikipedia.org/wiki/Special:Search?search=%E0%A4%A8%E0%A5%87%E0%A4%AA%E0%A4%BE%E0%A4%B2"));
+        assert_eq!((act("yt"), act("yt "), act("ytx cats")), (None, None, None));
+        assert!(web("some words").is_some());
+        assert!([r"C:\x", "*.rs", "a", " "].iter().all(|q| web(q).is_none()));
     }
 
     #[test]
