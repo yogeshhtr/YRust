@@ -115,6 +115,7 @@ unsafe fn reset_section(h: HWND, s: usize) {
     match s {
         0 => {
             st::Theme { name: String::new(), style: Style::Normal, colors: [u32::MAX; 7], opacity: 100 }.apply();
+            let _ = st::save_glass(&st::GlassCfg { font: st::glass_cfg().font, ..st::GLASS_DEFAULT });
             off!(Opt::PreviewGlass, Opt::NoPeek);
             relook(false);
         }
@@ -778,6 +779,40 @@ unsafe fn shot_rows() -> Vec<Row> {
     v
 }
 
+/// Changes one of the Mac style's settings and shows it.
+unsafe fn mac_set(change: impl FnOnce(&mut i18n::style::GlassCfg)) {
+    let mut c = i18n::style::glass_cfg();
+    change(&mut c);
+    let _ = i18n::style::save_glass(&c);
+    reload_icons(); // their size may be another one
+    refresh_buttons();
+    second::invalidate();
+    relook(true);
+}
+
+/// What only the Mac style has, under the themes while it is on.
+unsafe fn mac_rows() -> Vec<Row> {
+    let c = i18n::style::glass_cfg();
+    let auto = || t!("Авто", "Auto").to_string();
+    let sizes = |all: &[u8]| -> Vec<(u8, String)> { std::iter::once((0, auto())).chain(all.iter().map(|&n| (n, format!("{n} px")))).collect() };
+    vec![
+        head(t!("Док в стиле Mac", "The Mac dock")),
+        toggle(t!("Значки растут под указателем", "Icons grow under the pointer"), c.grow, || unsafe { mac_set(|c| c.grow = !c.grow) })
+            .hint(t!("Не растут, если анимация Windows выключена", "Not while Windows' animation effects are off")),
+        choice(t!("Оттенок", "Light or dark"), &[(2u8, t!("Как в Windows", "As Windows").to_string()), (0, t!("Светлый", "Light").to_string()), (1, t!("Тёмный", "Dark").to_string())], c.appearance, |v| unsafe { mac_set(|c| c.appearance = v) }),
+        choice(t!("Углы", "Corners"), &[(10u8, t!("Почти прямые", "Nearly square").to_string()), (60, t!("Скруглённые", "Rounded").to_string()), (100, t!("Капсула", "Capsule").to_string())], c.round, |v| unsafe { mac_set(|c| c.round = v) }),
+        choice(t!("Размер значков", "Icon size"), &sizes(&i18n::style::DOCK_ICONS), c.icon, |v| unsafe { mac_set(|c| c.icon = v) }),
+        choice(t!("Высота дока", "Dock height"), &sizes(&i18n::style::DOCK_HEIGHTS), c.dock, |v| unsafe { mac_set(|c| c.dock = v) }),
+        choice(t!("Поиск в доке", "Search on the dock"), &[(1u8, t!("Поле", "Field").to_string()), (2, t!("Значок", "Icon").to_string()), (0, t!("Нет", "None").to_string())], c.search, |v| unsafe { mac_set(|c| c.search = v) }),
+        toggle(t!("Кнопка представления задач", "Task View button"), c.taskview, || unsafe { mac_set(|c| c.taskview = !c.taskview) }),
+        toggle(t!("Колокольчик уведомлений", "Notification bell"), c.bell, || unsafe { mac_set(|c| c.bell = !c.bell) }),
+        toggle(t!("Метка под запущенными программами", "Mark under running apps"), c.dots, || unsafe { mac_set(|c| c.dots = !c.dots) }),
+        toggle(t!("Развёрнутые окна заходят под док", "Maximized windows reach under the dock"), c.fill, || unsafe { mac_set(|c| c.fill = !c.fill) })
+            .hint(t!("Док уходит и возвращается, когда указатель у нижнего края", "The dock slides away and comes back when the pointer is at the bottom edge")),
+        toggle(t!("Вырез с программами, пока док спрятан", "A small tab with the apps while the dock is away"), c.shelf, || unsafe { mac_set(|c| c.shelf = !c.shelf) }),
+    ]
+}
+
 /// The rows of section `s`, with what each one does.
 unsafe fn rows(s: usize) -> Vec<Row> {
     use i18n::style::{self as st, ALL, PALS, Side, Theme};
@@ -792,6 +827,9 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                     st::set_style(s);
                     relook(false);
                 }).swatch(PALS[k].accent).hint(if s.beta() { "BETA" } else { "" }));
+            }
+            if style() == Style::Mac {
+                v.extend(mac_rows());
             }
             v.push(head(t!("Цвета поверх темы", "Colors on top of the theme", ja: "テーマの上に適用する色", pt: "Cores sobre o tema", zh: "在主题之上的颜色", es: "Colores sobre el tema", de: "Farben über dem Design", fr: "Couleurs personnalisées par-dessus le thème", tr: "Temanın üstüne renk ekle", tw: "覆蓋於佈景主題上的色彩", ko: "테마 색상 사용자 지정", uk: "Кольори поверх теми")));
             let names = [
@@ -2382,10 +2420,10 @@ mod tests {
         let look = Theme { name: "Mine".into(), style: Style::Normal, colors, opacity: 100 };
         let mut other = Theme { style: Style::Mac, ..look.clone() };
         assert!(look_is_on(&look, &look));
-        assert!(look_is_on(&look, &other)); // same colors, Oxid base
+        assert!(look_is_on(&look, &other)); // same colors, Mac base
         other.colors[0] = 0x445566;
         assert!(!look_is_on(&look, &other));
-        let theme_only = Theme { name: "Oxid".into(), style: Style::Mac, colors: [u32::MAX; 7], opacity: 100 };
+        let theme_only = Theme { name: "Mac".into(), style: Style::Mac, colors: [u32::MAX; 7], opacity: 100 };
         assert!(!look_is_on(&theme_only, &look.clone()));
         assert!(look_is_on(&theme_only, &Theme { style: Style::Mac, ..theme_only.clone() }));
     }
@@ -2461,8 +2499,9 @@ mod tests {
     }
 
     #[test]
-    fn oxid_uses_its_official_name_in_the_theme_picker() {
-        assert_eq!(style_name(i18n::style::Style::Mac), "Oxid");
+    fn the_mac_style_has_its_name_and_its_rows() {
+        assert_eq!(style_name(i18n::style::Style::Mac), "Mac");
+        assert_eq!(unsafe { mac_rows() }.len(), 12);
     }
 
     #[test]

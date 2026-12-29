@@ -45,7 +45,9 @@ YRust is made by [Yogesh SN](https://yogeshsn.com.np). It is a fork of [WinRust]
 
 Except for quick look and the shortcuts, all of these are off until you turn them on. The shortcuts can be changed in YRust Shortcuts. If Microsoft PowerToys is installed too, some of its shortcuts may clash.
 
-**What YRust leaves out** to stay small: the mod store with its script engine, the Oxid glass style with its 3D engine, and every language but English. The programs inside the installer are compressed.
+**The Mac theme** (Bar settings → Theme → Mac): one slim dock in the middle of the bottom edge, app icons that grow under the pointer, a grid of favourites in Start. Its own settings stand under the themes while it is on. It is new and marked BETA.
+
+**What YRust leaves out** to stay small: the mod store with its script engine, the 3D glass engine of the Oxid style (its dock is here as the **Mac** theme), and every language but English. The programs inside the installer are compressed.
 
 ## See it
 

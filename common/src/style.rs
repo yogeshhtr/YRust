@@ -22,10 +22,10 @@ pub enum Style {
     Win7,     // sleek dark with a blue accent, wide labeled buttons, two-column Start menu, tools dropdown
     Win11Light,
     Win11Dark,
-    Mac,      // Oxid, which YRust removed: never in `ALL`, so no setting can turn it on
+    Mac,      // one slim dock as wide as what is on it, its icons growing under the pointer (WinRust's Oxid without its glass)
 }
 
-pub const ALL: [Style; 10] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win11Light, Style::Win11Dark];
+pub const ALL: [Style; 11] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win11Light, Style::Win11Dark, Style::Mac];
 pub const OPACITIES: [u8; 6] = [100, 85, 70, 55, 40, 0];
 pub const ICON_SIZES: [u8; 6] = [50, 60, 70, 80, 90, 100];
 pub const SIDES: [Side; 4] = [Side::Bottom, Side::Top, Side::Left, Side::Right];
@@ -202,7 +202,7 @@ impl Style {
             Style::Win7 => "win7",
             Style::Win11Light => "win11-light",
             Style::Win11Dark => "win11-dark",
-            Style::Mac => "oxid",
+            Style::Mac => "mac",
         }
     }
     /// The name the user sees.
@@ -218,11 +218,14 @@ impl Style {
             Style::Win7 => "Windows 7",
             Style::Win11Light => crate::t!("Windows 11 (светлая)", "Windows 11 Light", ja: "Windows 11 ライト", pt: "Windows 11 claro", zh: "Windows 11 浅色", tw: "Windows 11 淺色", uk: "Windows 11 (світла)"),
             Style::Win11Dark => crate::t!("Windows 11 (тёмная)", "Windows 11 Dark", ja: "Windows 11 ダーク", pt: "Windows 11 escuro", zh: "Windows 11 深色", tw: "Windows 11 深色", uk: "Windows 11 (темна)"),
-            Style::Mac => "Oxid",
+            Style::Mac => "Mac",
         }
     }
-    /// Unknown or empty text (no file yet, a hand edit, the removed Oxid) is the normal style.
+    /// Unknown or empty text (no file yet, a hand edit) is the normal style.
     pub fn parse(s: &str) -> Style {
+        if ["oxid", "macos"].iter().any(|n| s.trim().eq_ignore_ascii_case(n)) {
+            return Style::Mac; // its names in WinRust
+        }
         ALL.into_iter().find(|v| v.name().eq_ignore_ascii_case(s.trim())).unwrap_or(Style::Normal)
     }
     /// Square corners everywhere.
@@ -232,12 +235,11 @@ impl Style {
     }
     /// Still unfinished: the menu marks it with a red BETA.
     pub fn beta(self) -> bool {
-        matches!(self, Style::Win98)
+        matches!(self, Style::Win98 | Style::Mac)
     }
-    /// A layered glass surface: only Oxid had one. A constant, so the compiler drops the code behind it.
-    #[inline(always)]
-    pub const fn glass(self) -> bool {
-        false
+    /// Its windows are layered pictures with soft corners of their own (topbar's liquid.rs).
+    pub fn glass(self) -> bool {
+        self == Style::Mac
     }
     pub fn mono(self) -> bool {
         self == Style::Terminal
@@ -681,7 +683,7 @@ pub const fn rgb(r: u8, g: u8, b: u8) -> u32 {
 }
 
 /// In the order of `ALL`. Neutral, low-contrast surfaces and one restrained accent (the look of macOS / modern fintech apps).
-pub const PALS: [Pal; 10] = [
+pub const PALS: [Pal; 11] = [
     // normal: graphite with the Apple system blue
     Pal { bg: rgb(22, 22, 24), line: rgb(46, 46, 50), hover: rgb(36, 36, 40), active: rgb(44, 44, 49), accent: rgb(10, 132, 255), text: rgb(245, 245, 247), dim: rgb(142, 142, 147) },
     // terminal: green on black
@@ -702,6 +704,8 @@ pub const PALS: [Pal; 10] = [
     Pal { bg: rgb(243, 243, 243), line: rgb(229, 229, 229), hover: rgb(234, 234, 234), active: rgb(214, 214, 214), accent: rgb(0, 103, 192), text: rgb(26, 26, 26), dim: rgb(97, 97, 97) },
     // Windows 11 dark: charcoal surfaces and the brighter dark-mode system accent
     Pal { bg: rgb(32, 32, 32), line: rgb(59, 59, 59), hover: rgb(42, 42, 42), active: rgb(51, 51, 51), accent: rgb(96, 205, 255), text: rgb(255, 255, 255), dim: rgb(157, 157, 157) },
+    // mac: window graphite, separator grey, the system blue, label white and secondary label grey
+    Pal { bg: rgb(30, 30, 32), line: rgb(62, 62, 66), hover: rgb(50, 50, 54), active: rgb(64, 64, 68), accent: rgb(10, 132, 255), text: rgb(242, 242, 247), dim: rgb(152, 152, 158) },
 ];
 
 /// Status colours shared by every style (Apple's dark-mode system green, yellow, red).
@@ -747,7 +751,7 @@ fn custom_pal(base: &Pal, o: [u32; 7]) -> Pal {
 /// settings app). Re-read once a second, like colors.txt.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct GlassCfg {
-    /// Liquid Glass (Oxid only, removed; kept so that an old glass.txt is still read).
+    /// WinRust's Liquid Glass, which YRust does not draw (kept so that an old glass.txt is still read).
     pub liquid: bool,
     /// 0 = clear glass .. 100 = fully tinted.
     pub tint: u8,
@@ -797,6 +801,8 @@ pub struct GlassCfg {
     pub look: u8,
     /// The apps opened most fill the places the pinned ones leave in Start's grid (off: only what is pinned).
     pub mostused: bool,
+    /// The dock's app icons grow under the pointer.
+    pub grow: bool,
 }
 
 /// What Start can list at its right, in the order shown: (symbol of the icon font, label in ru/en/ja/pt/zh, target).
@@ -835,7 +841,7 @@ pub fn start_links(mask: u32) -> Vec<usize> {
     (0..START_LINKS.len()).filter(|i| mask & (1 << i) != 0).collect()
 }
 
-pub const GLASS_DEFAULT: GlassCfg = GlassCfg { liquid: true, tint: 35, clarity: 35, appearance: 2, search: 1, taskview: true, bell: true, fill: false, float: false, shelf: true, icon: 0, dock: 0, favorites: true, rows: 2, dots: true, seconds: false, font: 0, round: 60, recent: 6, links: START_LINKS_DEFAULT, store: false, look: 2, mostused: true };
+pub const GLASS_DEFAULT: GlassCfg = GlassCfg { liquid: true, tint: 35, clarity: 35, appearance: 2, search: 1, taskview: true, bell: true, fill: false, float: false, shelf: true, icon: 0, dock: 0, favorites: true, rows: 2, dots: true, seconds: false, font: 0, round: 60, recent: 6, links: START_LINKS_DEFAULT, store: false, look: 2, mostused: true, grow: true };
 
 /// The sizes the settings offer for the dock's app icons and for its height, logical px: XS to XL.
 pub const DOCK_ICONS: [u8; 5] = [24, 28, 32, 35, 38];
@@ -918,6 +924,7 @@ pub fn parse_glass(text: &str) -> GlassCfg {
             "store" => c.store = n != 0,
             "look" => c.look = n.min(10) as u8,
             "mostused" => c.mostused = n != 0,
+            "grow" => c.grow = n != 0,
             _ => {}
         }
     }
@@ -926,8 +933,8 @@ pub fn parse_glass(text: &str) -> GlassCfg {
 
 pub fn glass_text(c: &GlassCfg) -> String {
     format!(
-        "liquid={}\ntint={}\nclarity={}\nappearance={}\nsearch={}\ntaskview={}\nbell={}\nfill={}\nfloat={}\nshelf={}\nicon={}\ndock={}\nfavorites={}\nrows={}\ndots={}\nseconds={}\nfont={}\nround={}\nrecent={}\nlinks={}\nstore={}\nlook={}\nmostused={}\n",
-        c.liquid as u8, c.tint, c.clarity, c.appearance, c.search, c.taskview as u8, c.bell as u8, c.fill as u8, c.float as u8, c.shelf as u8, c.icon, c.dock, c.favorites as u8, c.rows, c.dots as u8, c.seconds as u8, c.font, c.round, c.recent, c.links, c.store as u8, c.look, c.mostused as u8
+        "liquid={}\ntint={}\nclarity={}\nappearance={}\nsearch={}\ntaskview={}\nbell={}\nfill={}\nfloat={}\nshelf={}\nicon={}\ndock={}\nfavorites={}\nrows={}\ndots={}\nseconds={}\nfont={}\nround={}\nrecent={}\nlinks={}\nstore={}\nlook={}\nmostused={}\ngrow={}\n",
+        c.liquid as u8, c.tint, c.clarity, c.appearance, c.search, c.taskview as u8, c.bell as u8, c.fill as u8, c.float as u8, c.shelf as u8, c.icon, c.dock, c.favorites as u8, c.rows, c.dots as u8, c.seconds as u8, c.font, c.round, c.recent, c.links, c.store as u8, c.look, c.mostused as u8, c.grow as u8
     )
 }
 
@@ -1604,10 +1611,12 @@ mod tests {
     }
 
     #[test]
-    fn the_removed_oxid_style_reads_as_normal() {
-        assert_eq!(Style::parse(" Oxid "), Style::Normal);
-        assert_eq!(Style::parse("MACOS"), Style::Normal);
-        assert!(!ALL.contains(&Style::Mac));
+    fn the_mac_style_is_read_by_its_old_names_too() {
+        assert_eq!(Style::parse(" Oxid "), Style::Mac);
+        assert_eq!(Style::parse("MACOS"), Style::Mac);
+        assert_eq!(Style::Mac.name(), "mac");
+        assert!(Style::Mac.beta() && Style::Mac.glass());
+        assert_eq!(PALS[ALL.iter().position(|&s| s == Style::Mac).unwrap()].accent, rgb(10, 132, 255));
     }
 
     #[test]

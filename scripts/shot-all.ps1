@@ -1,7 +1,7 @@
 # A PNG of the ordinary windows in the light and dark styles, for QA to look through (docs/agents/qa.md).
 # Uses YRUST_STYLE, so neither Windows nor the saved YRust style changes.
 # Not wiztree: it asks for admin rights (UAC).
-#   shot-all.ps1 [-Styles win11-light,win11-dark,oxid]
+#   shot-all.ps1 [-Styles win11-light,win11-dark,mac]
 param([string[]]$Styles = @('win11-light', 'win11-dark'))
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing

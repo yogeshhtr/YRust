@@ -1,7 +1,7 @@
 // The macOS style: one slim bar of Liquid Glass (liquid.rs) as wide as what is on it. Left to right: Start, a search
 // pill, the apps (a soft tile behind the one in front, a short line under each running one), the tray and status
-// icons, and the time and date on one line. No rim, no shadow, nothing that moves under the pointer: hovering only
-// lights a tile, so a frame is cheap. App icons are scaled smoothly from hi-res sources by GDI+.
+// icons, and the time and date on one line. No rim, no shadow; hovering lights a tile, so a frame is cheap. The app
+// icons growing under the pointer are drawn over the dock by grow.rs. Icons are scaled smoothly by GDI+.
 use super::*;
 use windows_sys::Win32::Graphics::GdiPlus::{
     ColorAdjustTypeDefault, ColorMatrix, ColorMatrixFlagsDefault, GdipAddPathArc, GdipClosePathFigure, GdipCreateBitmapFromScan0, GdipCreateImageAttributes, GdipCreatePath, GdipDeletePath, GdipDisposeImage,
@@ -150,7 +150,8 @@ pub(crate) fn cell() -> i32 {
 
 /// The size app icons are loaded at.
 pub(crate) fn icon_load_px() -> i32 {
-    icon_rest().round() as i32 // drawn at this size: no scaling
+    // drawn at this size: no scaling; icons that grow are read at the size they grow to, to stay sharp there
+    (icon_rest() * if i18n::style::glass_cfg().grow { crate::grow::MOST } else { 1.0 }).round() as i32
 }
 
 /// The air a divider stands in.
@@ -630,10 +631,14 @@ pub(crate) unsafe fn canvas(dc: HDC) -> *mut GpGraphics {
     if GdipCreateFromHDC(dc, &mut g) != 0 {
         return null_mut();
     }
+    smooth_canvas(g);
+    g
+}
+
+pub(crate) unsafe fn smooth_canvas(g: *mut GpGraphics) {
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetInterpolationMode(g, InterpolationModeHighQualityBicubic);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHighQuality);
-    g
 }
 
 /// Draws bitmap `b` at (x, y) `s` px wide, smoothly scaled; `dark` 0..1 dims it (pressed).
@@ -645,13 +650,31 @@ unsafe fn draw_bitmap(dc: HDC, b: *mut GpBitmap, x: f32, y: f32, s: f32, dark: f
     if g.is_null() {
         return false;
     }
+    bitmap_on(g, b, x, y, s, dark);
+    GdipDeleteGraphics(g);
+    true
+}
+
+/// `ic` can be drawn by `draw_icon_on` (GDI+ could read it).
+pub(crate) unsafe fn readable(ic: HICON) -> bool {
+    !bitmap_of(ic).is_null()
+}
+
+/// `draw_icon` on a canvas that is there already.
+pub(crate) unsafe fn draw_icon_on(g: *mut GpGraphics, ic: HICON, x: f32, y: f32, s: f32, dark: f32) {
+    let b = bitmap_of(ic);
+    if !b.is_null() {
+        bitmap_on(g, b, x, y, s, dark);
+    }
+}
+
+unsafe fn bitmap_on(g: *mut GpGraphics, b: *mut GpBitmap, x: f32, y: f32, s: f32, dark: f32) {
     let (mut bw, mut bh) = (0u32, 0u32);
     windows_sys::Win32::Graphics::GdiPlus::GdipGetImageWidth(b as *mut GpImage, &mut bw);
     windows_sys::Win32::Graphics::GdiPlus::GdipGetImageHeight(b as *mut GpImage, &mut bh);
-    if (s - bw as f32).abs() < 0.5 {
-        // drawn at its own size: nothing to resample
-        GdipSetInterpolationMode(g, windows_sys::Win32::Graphics::GdiPlus::InterpolationModeNearestNeighbor);
-    }
+    // drawn at its own size: nothing to resample
+    let same = (s - bw as f32).abs() < 0.5 && x.fract() == 0.0 && y.fract() == 0.0;
+    GdipSetInterpolationMode(g, if same { windows_sys::Win32::Graphics::GdiPlus::InterpolationModeNearestNeighbor } else { InterpolationModeHighQualityBicubic });
     let mut attrs: *mut GpImageAttributes = null_mut();
     if dark > 0.01 {
         let k = 1.0 - 0.45 * dark.min(1.0);
@@ -668,8 +691,6 @@ unsafe fn draw_bitmap(dc: HDC, b: *mut GpBitmap, x: f32, y: f32, s: f32, dark: f
     if !attrs.is_null() {
         GdipDisposeImageAttributes(attrs);
     }
-    GdipDeleteGraphics(g);
-    true
 }
 
 /// Draws `ic` at (x, y) `s` px wide, smoothly scaled; `dark` 0..1 dims it (pressed). Falls back to DrawIconEx.
@@ -963,6 +984,8 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         let air = (sc(18) as f32 * l.bw as f32 / cell().max(1) as f32).round().clamp(sc(4) as f32, sc(18) as f32);
         rest.min((l.bw as f32 - air).max(sc(10) as f32))
     };
+    let grows = crate::grow::on();
+    let mut grown = Vec::new();
     let saved = SaveDC(dc);
     IntersectClipRect(dc, a0, 0, apps_limit, h);
     BTNS.with_borrow(|btns| {
@@ -985,8 +1008,11 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
                 None => b.icon,
             };
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic };
-            if !ic.is_null() {
-                draw_icon(dc, ic, (cx - s / 2.0).round(), ((h as f32 - s) / 2.0 - sc(1) as f32 - lift).round(), s, tp);
+            let y = ((h as f32 - s) / 2.0 - sc(1) as f32 - lift).round();
+            if grows && readable(ic) {
+                grown.push(crate::grow::Icon { ic, cx, y, s, dark: tp });
+            } else if !ic.is_null() {
+                draw_icon(dc, ic, (cx - s / 2.0).round(), y, s, tp);
             }
             if !b.wins.is_empty() && i18n::style::glass_cfg().dots {
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
@@ -998,6 +1024,9 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         }
     });
     RestoreDC(dc, saved);
+    if grows {
+        crate::grow::draw(BAR.load(Relaxed) as HWND, grown, l.bw);
+    }
     let apps_right = if n > 1 { (a0 + (n - 1) * l.bw).min(apps_limit) } else { a0 - divider_room() };
     divider(dc, apps_right + divider_room() / 2, h);
 

@@ -31,6 +31,7 @@ mod alt_order; // Alt+Tab order: normal windows before always-on-top overlays
 mod slider; // the sliders' arithmetic, kept pure so it can be tested without Windows
 mod file_manager;
 mod mac; // the macOS style's dock
+mod grow; // its app icons growing under the pointer
 mod liquid; // layered surfaces with soft corners, and the frame trace
 mod fade; // the glass going over from one look to the next, pure
 mod quick;
@@ -1328,6 +1329,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 }
                 InvalidateRect(hwnd, null(), 0);
             } else { tray::hover::moved(hwnd); }
+            grow::poke(hwnd);
         }
         WM_MOUSELEAVE => {
             tray::hover::leave(hwnd);

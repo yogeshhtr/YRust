@@ -34,10 +34,8 @@ pub(super) fn dock() -> bool {
     floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), opt(Opt::FloatDock) != 0)
 }
 /// The macOS style.
-/// Always false: YRust has no Oxid (macOS) style. A constant, so the compiler drops the code behind it.
-#[inline(always)]
-pub(super) const fn mac() -> bool {
-    false
+pub(super) fn mac() -> bool {
+    style() == Style::Mac
 }
 /// The macOS dock: a glass shelf as wide as its icons, magnifying under the pointer.
 pub(super) fn mac_dock() -> bool {

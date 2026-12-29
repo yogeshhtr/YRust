@@ -33,6 +33,7 @@ The taskbar replacement. `main.rs` holds types, shared state, the window procedu
 | `gesture.rs` | three-finger touchpad swipes: which gesture a stream of contacts is, and whether Windows' setting leaves it to the bar (pure, tested). |
 | `geometry.rs` | where the bar and its parts go: sides, floating mode, DPI scaling and widths. |
 | `grouping.rs` | Which taskbar buttons windows share. One button per app, but a generic host process (Store apps in Application |
+| `grow.rs` | the macOS style's icons growing under the pointer: a clear click-through window owned by the dock, only while the pointer is on it |
 | `hist.rs` | Win+V without Explorer (#171): the bar listens to the clipboard and keeps the last texts copied; Win+V lists t |
 | `icon_contrast.rs` | readable variants of tray and app icons |
 | `island.rs` | the Dynamic Island, a pill (or a notch hanging from the top edge) in the middle of the top of the primary scre |
