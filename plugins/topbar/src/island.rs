@@ -16,8 +16,12 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState};
 
 mod files;
+mod lyrics;
 mod pages;
+mod privacy;
+mod screentime;
 mod todo;
+mod weather;
 
 const CLASS: &str = "topbar_island";
 const TIMER: usize = 1;
@@ -369,11 +373,20 @@ pub(crate) unsafe fn update() {
     }
     poll_media();
     watch_media();
+    privacy::start();
     let h = ST.with_borrow_mut(|s| {
         s.dirty = true;
         s.hwnd
     });
     SetTimer(h, TIMER, FRAME_MS, None); // step() fades it in or out and slows the timer when it rests
+}
+
+/// Has the island drawn anew: from any thread.
+fn redraw() {
+    let h = HWND_ISL.load(Relaxed) as HWND;
+    if !h.is_null() {
+        unsafe { PostMessageW(h, WM_MEDIA, 0, 0) };
+    }
 }
 
 /// Reads the media session on a worker thread (WinRT calls wait); one at a time.
@@ -400,10 +413,7 @@ fn watch_media() {
         };
         fn refresh() {
             crate::quick::read_media();
-            let h = HWND_ISL.load(Relaxed) as HWND;
-            if !h.is_null() {
-                unsafe { PostMessageW(h, WM_MEDIA, 0, 0) };
-            }
+            redraw();
         }
         // the session whose events we hear, with its two tokens; swapped when another player becomes current
         static CUR: std::sync::Mutex<Option<(Session, i64, i64)>> = std::sync::Mutex::new(None);
@@ -521,6 +531,10 @@ unsafe fn watch(t: u64) {
     if rang {
         windows_sys::Win32::System::Diagnostics::Debug::MessageBeep(0x40);
     }
+    if let Some((glyph, what)) = privacy::news() {
+        ST.with_borrow_mut(|s| s.flash(glyph, what, -1, 4000));
+    }
+    screentime::look(t);
     if !hud_on() {
         return;
     }
@@ -690,7 +704,8 @@ unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
     let (bg, line, white, dim, accent) = if crate::mac() { (rgb(6, 6, 8), rgb(46, 46, 50), rgb(255, 255, 255), rgb(152, 152, 160), p.accent) } else { (p.bg, p.line, p.text, p.dim, p.accent) };
     // the line at rest is a neutral grey, seen on a light and on a dark screen alike; it turns into the pill as it grows
     let grown = ((lh - NUB.1) / (COMPACT.1 - NUB.1)).clamp(0.0, 1.0);
-    let (bg, line) = (mix(mix(bg, white, 0.5), bg, grown), mix(mix(bg, white, 0.5), line, grown));
+    let rest = privacy::colour().unwrap_or_else(|| mix(bg, white, 0.5));
+    let (bg, line) = (mix(rest, bg, grown), mix(rest, line, grown));
     let wash = |k: f32| mix(bg, white, k);
     let dib = |c: u32| (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255); // COLORREF -> DIB pixel
     px.fill(dib(line));
@@ -737,7 +752,8 @@ unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
                 let title = if m.title.is_empty() { t!("Без названия", "Untitled", ja: "タイトルなし", pt: "Sem título", zh: "无标题", es: "Sin título", de: "Ohne Titel", fr: "Sans titre", tr: "Başlıksız", tw: "未命名", uk: "Без назви") } else { &m.title };
                 text(dc, title, RECT { left: sc(60), top: y(12), right, bottom: y(31) }, white, DT_LEFT);
                 SelectObject(dc, fonts.small);
-                text(dc, label.as_deref().unwrap_or(&m.artist), RECT { left: sc(60), top: y(31), right, bottom: y(47) }, dim, DT_LEFT);
+                let sung = lyrics::line(&m.title, &m.artist, m.len, pos_now(m));
+                text(dc, label.as_deref().or(sung.as_deref()).unwrap_or(&m.artist), RECT { left: sc(60), top: y(31), right, bottom: y(47) }, dim, DT_LEFT);
                 if m.playing {
                     equalizer(dc, w - sc(36), y(30), phase, accent);
                 }
@@ -857,6 +873,12 @@ unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>) {
             SelectObject(dc, fonts.semi);
             text(dc, &time, RECT { left: 0, top: top_pad, right: w, bottom: h }, white, DT_CENTER);
         }
+    }
+
+    // the camera or the microphone is on: a dot at the right end of the pill
+    if let Some(c) = privacy::colour().filter(|_| !open && h > sc(16)) {
+        let d = sc(6);
+        round_fill(dc, RECT { left: w - sc(6) - d, top: mid - d / 2, right: w - sc(6), bottom: mid - d / 2 + d }, c, d as f32);
     }
 
     // 3. coverage -> premultiplied alpha; GDI left alpha 0 everywhere, so it is set from the mask alone

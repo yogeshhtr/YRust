@@ -39,6 +39,10 @@ The taskbar replacement. `main.rs` holds types, shared state, the window procedu
 | `island/pages.rs` | the open island's other pages and the strip that switches them; typing in it |
 | `island/todo.rs` | the tasks (`%APPDATA%\YRust\todo.txt`); one with a time is a reminder too |
 | `island/files.rs` | the file shelf (`%APPDATA%\YRust\shelf.txt`): dropped with WM_DROPFILES (the bar is elevated, OLE drops do not reach it), carried out with OLE |
+| `island/weather.rs`, `lyrics.rs` | Open-Meteo for a typed place; LRCLIB's timed lyrics (setting, off) |
+| `island/screentime.rs` | seconds in front per app and day (`%APPDATA%\YRust\screentime.txt`), only once switched on |
+| `island/privacy.rs` | which app uses the camera or the microphone, from Windows' ConsentStore key |
+| `net.rs`, `json.rs` | https requests through Windows' curl.exe, on a worker thread; a small JSON reader |
 | `lang.rs` | the keyboard layout button |
 | `launch.rs` | starting our other programs and media keys. |
 | `link.rs` | Which network icon the bar shows: the connection in use, not just any adapter that happens to be connected. Pu |

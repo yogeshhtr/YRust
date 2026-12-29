@@ -16,7 +16,12 @@ pub(super) enum Page {
     Todo,
     Notes,
     Files,
+    Weather,
+    Time, // screen time
 }
+
+const PAGES: [Page; 6] = [Page::Home, Page::Todo, Page::Notes, Page::Files, Page::Weather, Page::Time];
+const TAB: i32 = 44;
 
 /// What can be clicked.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -31,6 +36,7 @@ enum Spot {
     All,  // the handle that drags every file
     Copy,
     Clear,
+    Count, // screen time: begin, or stop and forget
 }
 
 thread_local! {
@@ -111,6 +117,9 @@ fn go(p: Page) {
     if PAGE.replace(p) != p {
         FIRST.set(0); // what was typed stays: it can go on another page
     }
+    if p == Page::Weather {
+        weather::refresh(super::now());
+    }
     if p == Page::Notes {
         let s = std::fs::read(file("notes.md")).unwrap_or_default();
         let s = String::from_utf8_lossy(&s);
@@ -132,6 +141,7 @@ fn count(p: Page) -> usize {
     match p {
         Page::Todo => todo::list().len(),
         Page::Files => files::with(|l| l.len()),
+        Page::Time => screentime::on() as usize,
         _ => 0,
     }
 }
@@ -139,11 +149,11 @@ fn count(p: Page) -> usize {
 /// Everything that can be clicked, in window px; of two that overlap the first counts. `top`: above the content; `rows`: how many
 /// the list has; `first`: the one it starts with.
 fn spots(w: i32, h: i32, top: i32, page: Page, typed: bool, rows: usize, first: usize) -> Vec<(RECT, Spot)> {
-    let mut v = Vec::with_capacity(4 + 3 * ROWS);
+    let mut v = Vec::with_capacity(PAGES.len() + 3 * ROWS);
     let mut put = |left: i32, t: i32, right: i32, b: i32, s: Spot| v.push((RECT { left, top: t, right, bottom: b }, s));
-    let (y0, tab) = (h - sc(STRIP as i32), sc(48));
-    for (i, p) in [Page::Home, Page::Todo, Page::Notes, Page::Files].into_iter().enumerate() {
-        let x = w / 2 - 2 * tab + i as i32 * tab;
+    let (y0, tab) = (h - sc(STRIP as i32), sc(TAB));
+    for (i, p) in PAGES.into_iter().enumerate() {
+        let x = w / 2 - PAGES.len() as i32 * tab / 2 + i as i32 * tab;
         put(x + sc(3), y0, x + tab - sc(3), y0 + sc(24), Spot::Tab(p));
     }
     let (l, r, y) = (sc(14), w - sc(14), top + sc(12));
@@ -155,7 +165,15 @@ fn spots(w: i32, h: i32, top: i32, page: Page, typed: bool, rows: usize, first: 
             put(l, y, r - sc(100), y + sc(28), Spot::All);
         }
         Page::Files => {}
-        Page::Todo | Page::Notes => {
+        Page::Time => {
+            if rows > 0 {
+                put(r - sc(50), y - sc(2), r, y + sc(20), Spot::Count);
+            } else {
+                put(w / 2 - sc(60), y0 - sc(60), w / 2 + sc(60), y0 - sc(32), Spot::Count);
+            }
+            return v;
+        }
+        Page::Todo | Page::Notes | Page::Weather => {
             if typed {
                 put(r - sc(28), y, r, y + sc(28), Spot::Add);
             }
@@ -163,6 +181,9 @@ fn spots(w: i32, h: i32, top: i32, page: Page, typed: bool, rows: usize, first: 
         }
     }
     let y = y + sc(36);
+    if page == Page::Weather {
+        return v;
+    }
     if page == Page::Notes {
         put(l, y, r, y0 - sc(4), Spot::Open);
         return v;
@@ -196,6 +217,7 @@ fn under(v: &[(RECT, Spot)], (x, y): (i32, i32)) -> Option<Spot> {
 /// "18:00", "Tomorrow 18:00", "Fri 18:00", "12 Jan".
 unsafe fn due_text(due: i64, now: i64) -> String {
     let at = crate::rem::at_of(due);
+    let day = crate::when::Day::from_number(due.div_euclid(crate::when::DAY_MIN));
     let days = due.div_euclid(crate::when::DAY_MIN) - now.div_euclid(crate::when::DAY_MIN);
     let clock = format!("{:02}:{:02}", at.3, at.4);
     let picture = match days {
@@ -204,11 +226,16 @@ unsafe fn due_text(due: i64, now: i64) -> String {
         2..=6 => "ddd",
         _ => "d MMM",
     };
-    let t = SYSTEMTIME { wYear: at.0 as u16, wMonth: at.1 as u16, wDay: at.2 as u16, ..zeroed() };
+    let day = day_text(day, picture);
+    if days > 1 && days < 7 { format!("{day} {clock}") } else { day }
+}
+
+/// A day as Windows writes it: "ddd", "d MMM".
+unsafe fn day_text(d: crate::when::Day, picture: &str) -> String {
+    let t = SYSTEMTIME { wYear: d.year as u16, wMonth: d.month.into(), wDay: d.day.into(), ..zeroed() };
     let mut b = [0u16; 32];
     let n = GetDateFormatW(0x0400, 0, &t, wide(picture).as_ptr(), b.as_mut_ptr(), 32).max(1) as usize - 1;
-    let day = String::from_utf16_lossy(&b[..n]);
-    if days > 1 && days < 7 { format!("{day} {clock}") } else { day }
+    String::from_utf16_lossy(&b[..n])
 }
 
 /// The colours the island draws with.
@@ -244,6 +271,8 @@ pub(super) unsafe fn draw(dc: HDC, w: i32, h: i32, c: &Colours, fonts: &Fonts) {
                     Page::Todo => "\u{E9D5}",
                     Page::Notes => "\u{E70B}",
                     Page::Files => "\u{E8B7}",
+                    Page::Weather => "\u{E706}",
+                    Page::Time => "\u{E823}",
                 };
                 SelectObject(dc, fonts.glyph);
                 text(dc, g, *r, if p == page { c.accent } else { c.white }, DT_CENTER);
@@ -286,10 +315,15 @@ pub(super) unsafe fn draw(dc: HDC, w: i32, h: i32, c: &Colours, fonts: &Fonts) {
                 let what = if n == 1 { t!("1 файл: перетащите", "1 file: drag it out").to_string() } else { tf!("{} файлов: перетащите все", "{} files: drag them all", n) };
                 text(dc, &what, RECT { left: r.left + sc(4), ..*r }, if lit { c.accent } else { c.white }, DT_LEFT);
             }
-            Spot::Copy | Spot::Clear => {
+            Spot::Copy | Spot::Clear | Spot::Count => {
                 round_fill(dc, *r, wash(if lit { 0.22 } else { 0.11 }), sc(14) as f32);
                 SelectObject(dc, fonts.small);
-                text(dc, if *s == Spot::Copy { t!("Копия", "Copy") } else { t!("Очистить", "Clear") }, *r, c.white, DT_CENTER);
+                let what = match *s {
+                    Spot::Copy => t!("Копия", "Copy"),
+                    Spot::Count if !screentime::on() => t!("Начать считать", "Start counting"),
+                    _ => t!("Очистить", "Clear"),
+                };
+                text(dc, what, *r, c.white, DT_CENTER);
             }
         }
     }
@@ -297,7 +331,13 @@ pub(super) unsafe fn draw(dc: HDC, w: i32, h: i32, c: &Colours, fonts: &Fonts) {
         SelectObject(dc, fonts.glyph);
         text(dc, "\u{E710}", *r, if hot == Some(Spot::Add) { c.white } else { c.accent }, DT_CENTER);
     }
+    match page {
+        Page::Weather => return weather_page(dc, w, c, fonts),
+        Page::Time if screentime::on() => return time_page(dc, w, c, fonts),
+        _ => {}
+    }
     let empty = match page {
+        Page::Time => t!("Сколько времени какая программа впереди. Считается и хранится только здесь", "Counts how long you use each app, on this PC only"),
         Page::Todo if list.is_empty() => t!("Задач нет", "Nothing to do"),
         Page::Files if count(page) == 0 => t!("Перетащите файлы сюда, а потом — куда нужно", "Drop files here, then drag them where you need them"),
         _ => return,
@@ -306,13 +346,87 @@ pub(super) unsafe fn draw(dc: HDC, w: i32, h: i32, c: &Colours, fonts: &Fonts) {
     text(dc, empty, RECT { left: sc(14), top: sc(90), right: w - sc(14), bottom: sc(120) }, c.dim, DT_CENTER);
 }
 
+unsafe fn weather_page(dc: HDC, w: i32, c: &Colours, fonts: &Fonts) {
+    let (l, r) = (sc(18), w - sc(18));
+    let s = weather::state();
+    let Some(now) = s.report else {
+        SelectObject(dc, fonts.small);
+        let what = match s.trouble {
+            _ if s.busy => t!("Узнаю погоду…", "Asking for the weather…"),
+            Some(weather::Trouble::NoSuchPlace) => t!("Такого места не нашлось", "No such place was found"),
+            Some(weather::Trouble::Offline) => t!("Нет ответа от Open-Meteo", "Open-Meteo does not answer"),
+            None => t!("Название места отправляется на open-meteo.com, больше ничего", "The place is sent to open-meteo.com, nothing else is"),
+        };
+        return text(dc, what, RECT { left: l, top: sc(90), right: r, bottom: sc(120) }, c.dim, DT_CENTER);
+    };
+    let emoji = |px: i32| CreateFontW(-sc(px), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide("Segoe UI Emoji").as_ptr());
+    let (large, small) = (emoji(28), emoji(17));
+    let (glyph, words) = weather::describe(now.code, now.is_day);
+    let old = SelectObject(dc, large);
+    text(dc, glyph, RECT { left: l, top: sc(50), right: l + sc(44), bottom: sc(92) }, c.accent, DT_CENTER);
+    SelectObject(dc, fonts.big);
+    let deg = |t: f64| weather::degrees(t, now.fahrenheit);
+    text(dc, &format!("{}{}", deg(now.now), if now.fahrenheit { "F" } else { "C" }), RECT { left: l + sc(52), top: sc(50), right: l + sc(134), bottom: sc(92) }, c.white, DT_LEFT);
+    let right = RECT { left: l + sc(138), top: sc(52), right: r, bottom: sc(71) };
+    SelectObject(dc, fonts.semi);
+    text(dc, &now.place, right, c.white, DT_LEFT);
+    SelectObject(dc, fonts.small);
+    text(dc, &tf!("{words}, ощущается {}", "{words}, feels {}", deg(now.feels)), RECT { top: sc(71), bottom: sc(90), ..right }, c.dim, DT_LEFT);
+    let each = (r - l) / now.days.len().max(1) as i32;
+    for (i, d) in now.days.iter().enumerate() {
+        let x = l + i as i32 * each;
+        let at = |top: i32, bottom: i32| RECT { left: x, top: sc(top), right: x + each, bottom: sc(bottom) };
+        SelectObject(dc, fonts.small);
+        text(dc, &day_text(d.day, "ddd"), at(106, 124), c.dim, DT_CENTER);
+        text(dc, &format!("{}  {}", deg(d.high), deg(d.low)), at(156, 174), c.white, DT_CENTER);
+        SelectObject(dc, small);
+        text(dc, weather::describe(d.code, true).0, at(126, 154), c.accent, DT_CENTER);
+    }
+    SelectObject(dc, old);
+    DeleteObject(large);
+    DeleteObject(small);
+}
+
+/// Today's hours, a bar for each of the last seven days, and the apps used most today.
+unsafe fn time_page(dc: HDC, w: i32, c: &Colours, fonts: &Fonts) {
+    let (l, r) = (sc(18), w - sc(18));
+    let (days, apps) = screentime::week();
+    let today = days[days.len() - 1];
+    SelectObject(dc, fonts.semi);
+    text(dc, &tf!("Сегодня: {}", "Today: {}", screentime::text(today)), RECT { left: l, top: sc(10), right: r - sc(60), bottom: sc(32) }, c.white, DT_LEFT);
+    let most = days.iter().copied().max().unwrap_or(0).max(1);
+    let (each, base, tall) = ((r - l) / days.len() as i32, sc(80), sc(42));
+    let number = crate::rem::minutes(crate::rem::now()).div_euclid(crate::when::DAY_MIN) - screentime::WEEK + 1;
+    SelectObject(dc, fonts.small);
+    for (i, secs) in days.iter().enumerate() {
+        let x = l + i as i32 * each;
+        let high = ((tall as i64 * i64::from(*secs) / i64::from(most)) as i32).max(sc(2));
+        let last = i == days.len() - 1;
+        round_fill(dc, RECT { left: x + sc(8), top: base - high, right: x + each - sc(8), bottom: base }, if last { c.accent } else { mix(c.bg, c.white, 0.25) }, sc(5) as f32);
+        text(dc, &day_text(crate::when::Day::from_number(number + i as i64), "ddd"), RECT { left: x, top: base + sc(2), right: x + each, bottom: base + sc(18) }, c.dim, DT_CENTER);
+    }
+    for (i, (app, secs)) in apps.iter().take(5).enumerate() {
+        let y = sc(106) + i as i32 * sc(21);
+        let row = RECT { left: l, top: y, right: r, bottom: y + sc(19) };
+        let full = i64::from(r - l) * i64::from(*secs) / i64::from(apps[0].1.max(1));
+        round_fill(dc, RECT { left: l - sc(4), right: l - sc(4) + (full as i32).max(sc(10)), ..row }, mix(c.bg, c.accent, 0.2), sc(8) as f32);
+        text(dc, app, RECT { left: l + sc(4), right: r - sc(84), ..row }, c.white, DT_LEFT);
+        text(dc, &screentime::text(*secs), RECT { left: r - sc(80), ..row }, c.dim, DT_RIGHT);
+    }
+}
+
 /// The typed line, its end when it is longer than the field, and the time read from it.
 unsafe fn field(dc: HDC, r: RECT, page: Page, now: i64, c: &Colours, fonts: &Fonts) {
     let s = TEXT.with_borrow(Clone::clone);
     let mut inner = RECT { left: r.left + sc(10), right: r.right - sc(if s.is_empty() { 8 } else { 30 }), ..r };
     if s.is_empty() && !TYPING.get() {
         SelectObject(dc, fonts.small);
-        let hint = if page == Page::Todo { t!("Новая задача: оплатить счёт friday 6pm", "Add a task: pay rent friday 6pm") } else { t!("Новая строка заметок", "Add a line to your notes") };
+        let hint = match page {
+            Page::Todo => t!("Новая задача: оплатить счёт friday 6pm", "Add a task: pay rent friday 6pm"),
+            Page::Weather if weather::state().report.is_some() => t!("Другое место", "Another place"),
+            Page::Weather => t!("Ваш город: Kathmandu", "Your town: Kathmandu"),
+            _ => t!("Новая строка заметок", "Add a line to your notes"),
+        };
         return text(dc, hint, inner, c.dim, DT_LEFT);
     }
     if let Some(due) = Some(page).filter(|p| *p == Page::Todo).and_then(|_| todo::parse(&s, now)).and_then(|t| t.due) {
@@ -377,6 +491,12 @@ fn commit() {
     let ok = match PAGE.get() {
         Page::Todo => todo::add(&s, crate::rem::minutes(crate::rem::now())),
         Page::Notes => s.trim().is_empty() || add_note(s.trim()).is_ok(),
+        Page::Weather => {
+            if !s.trim().is_empty() {
+                weather::set_place(s.trim(), super::now());
+            }
+            true
+        }
         _ => true,
     };
     if !ok {
@@ -443,6 +563,7 @@ unsafe fn click(h: HWND, x: i32, y: i32) -> bool {
             }
         }
         Some(Spot::Clear) => files::clear(),
+        Some(Spot::Count) => screentime::set(!screentime::on()),
         Some(s @ (Spot::Row(_) | Spot::All)) if PAGE.get() == Page::Files => {
             let mut p = POINT { x, y };
             ClientToScreen(h, &mut p);
@@ -499,7 +620,7 @@ mod tests {
     #[test]
     fn everything_is_on_the_island_and_a_click_finds_it() {
         let (w, h) = (sc(SIZE.0 as i32), sc(SIZE.1 as i32));
-        for page in [Page::Todo, Page::Notes, Page::Files] {
+        for page in PAGES {
             for (rows, first) in [(0, 0), (3, 0), (40, 34)] {
                 let v = spots(w, h, 0, page, true, rows, first);
                 for (r, s) in &v {
@@ -517,7 +638,7 @@ mod tests {
     fn the_strip_fits_the_islands_own_page() {
         for home in [EXPANDED, EXPANDED_IDLE] {
             let v = spots(sc(home.0 as i32), sc((home.1 + STRIP) as i32), 0, Page::Home, false, 0, 0);
-            assert_eq!(v.len(), 4);
+            assert_eq!(v.len(), PAGES.len());
             assert!(v.iter().all(|(r, _)| r.left > 0 && r.right < sc(home.0 as i32) && r.top >= sc(home.1 as i32)));
         }
     }

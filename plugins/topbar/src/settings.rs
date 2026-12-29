@@ -156,7 +156,7 @@ unsafe fn reset_section(h: HWND, s: usize) {
             relook(false);
         }
         5 => {
-            off!(Opt::Island, Opt::IslandNotch, Opt::IslandStats, Opt::IslandSpeed, Opt::IslandDelay, Opt::IslandQuiet, Opt::IslandFullscreen, Opt::IslandRest, Opt::IslandPlain);
+            off!(Opt::Island, Opt::IslandNotch, Opt::IslandStats, Opt::IslandSpeed, Opt::IslandDelay, Opt::IslandQuiet, Opt::IslandFullscreen, Opt::IslandRest, Opt::IslandPlain, Opt::Lyrics, Opt::NoInUse);
             island::update();
         }
         6 => off!(Opt::NoSnip, Opt::ShotAlways, Opt::PrtScRegion, Opt::ShotNoClip, Opt::ShotNoFile, Opt::ShotFormat, Opt::ShotQuality, Opt::ShotUpload, Opt::ShotKey, Opt::ShotLens, Opt::ColorRgb, Opt::ShotHint, Opt::RecNoSound),
@@ -1292,8 +1292,13 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                     crate::set_opt(Opt::IslandNotch, v);
                     island::update();
                 }),
-                toggle(t!("Задачи, заметки и полка для файлов", "To-do, notes and a file shelf"), crate::opt(Opt::IslandPlain) == 0, || {
+                toggle(t!("Страницы: задачи, заметки, файлы, погода, время за экраном", "Pages: to-do, notes, files, weather, screen time"), crate::opt(Opt::IslandPlain) == 0, || {
                     flip(Opt::IslandPlain);
+                    island::update();
+                }),
+                toggle(t!("Текст песни во время воспроизведения (название уходит на lrclib.net)", "Lyrics while a song plays (its title is sent to lrclib.net)"), crate::opt(Opt::Lyrics) != 0, || flip(Opt::Lyrics)),
+                toggle(t!("Показывать, кто использует камеру и микрофон", "Show which app uses the camera or microphone"), crate::opt(Opt::NoInUse) == 0, || {
+                    flip(Opt::NoInUse);
                     island::update();
                 }),
                 choice(t!("В покое", "At rest", tw: "閒置時", zh: "空闲时", uk: "У спокої"), &rests, crate::opt(Opt::IslandRest), |v| {

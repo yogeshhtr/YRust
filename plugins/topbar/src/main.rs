@@ -36,6 +36,7 @@ mod fade; // the glass going over from one look to the next, pure
 mod quick;
 mod tray;
 mod tray_icon; // the NIF_ICON rule, testable without Windows
+mod json;
 mod link; // the network icon's state: which connection is in use (pure, tested on the host)
 mod status;
 mod devbat; // the battery of connected mice, headsets and controllers
@@ -58,7 +59,8 @@ mod dropopen; // what a drop on an app's button does: pure, testable on the host
 mod notif; // notifications under the calendar
 mod rem; // reminders of the calendar
 mod tools; // always on top, paste as plain text, keep awake
-mod nepali; // Nepali (Bikram Sambat) dates of the clock and the calendar, pure so they can be tested on the host
+mod nepali;
+mod net; // Nepali (Bikram Sambat) dates of the clock and the calendar, pure so they can be tested on the host
 mod shelf; // the notch a dock that got out of the way leaves at the bottom edge
 mod argus; // Argus's taskbar readings, hosted on the bar when its own taskbar is hidden
 mod barmenu; // the bar's right-click menu: which items it has, in what order
@@ -305,8 +307,8 @@ struct Cds {
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, NepaliDate, Awake, MemSaver, MemWarn, GrabMove, SwitchUser, IslandPlain, NoPeek }
-pub(crate) const OPTS: [(Opt, &str); 80] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, NepaliDate, Awake, MemSaver, MemWarn, GrabMove, SwitchUser, IslandPlain, NoPeek, Lyrics, ScreenTime, NoInUse }
+pub(crate) const OPTS: [(Opt, &str); 83] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -387,6 +389,9 @@ pub(crate) const OPTS: [(Opt, &str); 80] = [
     (Opt::SwitchUser, "topbar-switch-user.txt"), // 1: the pill has Switch user in place of Hibernate, when the PC has another account
     (Opt::IslandPlain, "topbar-island-plain.txt"), // 1: the open island has no tasks, notes and file shelf
     (Opt::NoPeek, "topbar-no-peek.txt"), // 1: resting on a window's preview does not show the window itself
+    (Opt::Lyrics, "topbar-lyrics.txt"), // 1: the line being sung, asked from lrclib.net
+    (Opt::ScreenTime, "topbar-screen-time.txt"), // 1: counts how long each app is in front
+    (Opt::NoInUse, "topbar-no-in-use.txt"), // 1: the island does not say that the camera or the microphone is used
 ];
 
 thread_local! {
