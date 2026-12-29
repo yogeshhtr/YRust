@@ -131,7 +131,6 @@ pub(super) unsafe fn taskband_links() -> Vec<((String, String), PathBuf)> {
     out
 }
 
-/// Pinned apps (the .lnk files Windows keeps for the taskbar) with their icons and target exe.
 thread_local! {
     static PIN_STAMP: Cell<u64> = const { Cell::new(0) }; // the pin folder as it was last read
 }
@@ -155,6 +154,7 @@ pub(super) unsafe fn rescan_pins() {
     }
 }
 
+/// Pinned apps (the .lnk files Windows keeps for the taskbar) with their icons and target exe.
 pub(super) unsafe fn load_pins() {
     read_pins();
     if let Some(s) = pin_stamp() { PIN_STAMP.set(s); } // after: reading them can put one right

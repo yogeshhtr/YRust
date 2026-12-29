@@ -925,6 +925,7 @@ fn a_verb_starts_in_the_folder_of_the_selection() {
 /// `wait`: CMIC_MASK_ASYNCOK on a thread with a message loop, CMIC_MASK_NOASYNC on one that ends after the call.
 /// `dir`: where the verb's program starts, the folder on screen as in Explorer; without it that is our own folder.
 unsafe fn invoke_shell_verb(cm: &IContextMenu, hwnd: HWND, id: i32, pt: POINT, wait: u32, dir: Option<&Path>) -> Result<()> {
+    const CMIC_MASK_UNICODE: u32 = 0x4000;
     let wide: Option<Vec<u16>> = dir.map(|d| d.as_os_str().encode_wide().chain([0]).collect());
     let ansi: Option<Vec<u8>> = dir.and_then(|d| d.to_str()).filter(|d| d.is_ascii()).map(|d| d.bytes().chain([0]).collect());
     let ci = CMINVOKECOMMANDINFOEX {
