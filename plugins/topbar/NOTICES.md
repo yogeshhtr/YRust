@@ -1,8 +1,9 @@
 # Code from other projects
 
 `src/when.rs` is adapted from [PixelPerch](https://github.com/Rover1218/PixelPerch) (`src/calendar/words.rs` and `dates.rs`),
-`src/island/lyrics.rs` and `src/island/weather.rs` from its `src/music/lyrics.rs` and `src/widgets/weather.rs`.
-The pages of the island follow its idea; their code is YRust's own.
+`src/ics.rs` from its `src/calendar/ics.rs` and `repeat.rs`, `src/island/lyrics.rs` and `src/island/weather.rs` from its
+`src/music/lyrics.rs` and `src/widgets/weather.rs`. `src/feeds.rs` and the pages of the island follow its idea; their code is
+YRust's own.
 
 ```text
 MIT License

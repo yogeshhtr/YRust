@@ -809,6 +809,12 @@ unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
             if crate::opt(crate::Opt::OwnMonitor) != 0 {
                 wins.retain(|&w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
             }
+            if msg == WM_LBUTTONDOWN && let Some(group) = crate::pin_groups::of_button(i) {
+                let cx = at_monitor(hwnd, || button_cx(hwnd, i)).unwrap_or_default();
+                crate::pin_groups::open_menu(&group, cx);
+                fly::move_menu(cx, hwnd, at_top());
+                return;
+            }
             match msg {
                 // several windows: honor GroupClick if set, otherwise cycle (the list menu belongs to the primary bar)
                 WM_LBUTTONDOWN if wins.len() > 1 => {

@@ -75,6 +75,8 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
         Admin,
         CopyPath,
         Pin,
+        Group,
+        Ungroup,
         Left,
         Right,
         Start,
@@ -112,6 +114,8 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
         (n, true) => tf!("Закреплено · {}", "Pinned · {}", ja: "固定済み · {}", pt: "Fixado · {}", zh: "已固定 · {}", es: "Anclado · {}", de: "Angeheftet · {}", fr: "Épinglé · {}", tr: "Sabitlenmiş · {}", tw: "已釘選 · {}", uk: "Закріплено · {}", windows_ru(n)),
         (n, false) => tf!("Запущено · {}", "Running · {}", ja: "実行中 · {}", pt: "Em execução · {}", zh: "运行中 · {}", es: "En ejecución · {}", de: "Aktiv · {}", fr: "En cours · {}", tr: "Çalışıyor · {}", tw: "執行中 · {}", uk: "Запущено · {}", windows_ru(n)),
     };
+    let group = pin_groups::of_button(h);
+    let name = group.as_deref().map_or(name, pin_groups::name);
     let icon = if picon.is_null() { bicon } else { picon };
     let admin = if !lnk.is_empty() {
         terminal.or_else(|| fly::Launcher::for_pin(&launch, manager.is_some() || program, package.as_deref().unwrap_or_default()))
@@ -162,6 +166,12 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
         items.push((fly::MItem::new(t!("Открепить от панели", "Unpin from the bar", ja: "バーから固定を外す", pt: "Desafixar da barra", zh: "从任务栏取消固定", es: "Desanclar de la barra", de: "Von Leiste lösen", fr: "Désépingler de la barre", tr: "Çubuktan kaldır", tw: "從工作列取消釘選", uk: "Відкріпити від панелі")), A::Pin));
     } else if !exe.is_empty() && (store.is_some() || !is_app_frame(&exe)) {
         items.push((fly::MItem::new(t!("Закрепить на панели", "Pin to the bar", ja: "バーに固定する", pt: "Fixar na barra", zh: "固定到任务栏", es: "Anclar a la barra", de: "An Leiste anheften", fr: "Épingler à la barre", tr: "Çubuğa sabitle", tw: "釘選到工作列", uk: "Закріпити на панелі")), A::Pin));
+    }
+    if pin.is_some() && manager.is_none() && !lnk.is_empty() {
+        items.push(match group {
+            Some(_) => (fly::MItem::new(t!("Вернуть приложения на панель", "Put the apps back on the bar")), A::Ungroup),
+            None => (fly::MItem::new(t!("В группу", "Move to a group")), A::Group),
+        });
     }
     if let Some(p) = pin.filter(|_| !lnk.is_empty()) {
         let n = PINS.with_borrow(|p| p.len());
@@ -238,6 +248,8 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
                 }
                 refresh_buttons(); // the buttons hold indices into PINS: a stale one would index past the end on the next paint
             }
+            Some(A::Group) => pin_groups::choose(lnk, cx),
+            Some(A::Ungroup) => if let Some(group) = &group { pin_groups::ungroup(group) },
             Some(a @ (A::Left | A::Right)) => {
                 // by path again; the new order is saved and load_pins takes it
                 if let Some(p) = PINS.with_borrow(|p| p.iter().position(|x| wstr_of(&x.lnk) == lnk)) {

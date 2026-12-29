@@ -266,6 +266,12 @@ pub(super) unsafe fn lnk_icon_at(lnk: &[u16], px: i32) -> HICON {
 
 /// The target's own icon: SHGetFileInfo on the .lnk adds the shortcut arrow, so that is only the fallback.
 pub(super) unsafe fn lnk_icon(lnk: &[u16], target: &str) -> HICON {
+    if pin_groups::is_group(target) {
+        let ic = pin_groups::icon(target, icon_px());
+        if !ic.is_null() {
+            return ic;
+        }
+    }
     let ic = msix_exe_icon(target, || lnk_aumid(lnk));
     if !ic.is_null() {
         return ic;
@@ -372,6 +378,11 @@ unsafe fn item_icon_at(f: &windows::Win32::UI::Shell::IShellItemImageFactory, px
             return null_mut();
         }
     }
+    bitmap_icon(color, mw, mh)
+}
+
+/// An icon of a 32-bit picture with alpha, which it takes over.
+pub(super) unsafe fn bitmap_icon(color: HBITMAP, mw: i32, mh: i32) -> HICON {
     let Some(len) = (mw as usize).div_ceil(16).checked_mul(2).and_then(|s| s.checked_mul(mh as usize)) else {
         DeleteObject(color);
         return null_mut();

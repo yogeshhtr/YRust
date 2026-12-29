@@ -457,6 +457,7 @@ unsafe fn field_char(h: HWND, ch: u32) {
 }
 
 thread_local! {
+    static FEED_NOTE: Cell<Option<&'static str>> = const { Cell::new(None) }; // why the calendar was not added
     static WIN: Cell<HWND> = const { Cell::new(null_mut()) };
     static SEC: Cell<usize> = const { Cell::new(0) };
     static FOCUS: Cell<Option<usize>> = const { Cell::new(None) }; // the keyboard's row in the content
@@ -464,7 +465,7 @@ thread_local! {
     static KEYS: Cell<bool> = const { Cell::new(false) }; // the last input was a key: the focus ring shows
     static HOVER: Cell<Option<Hit>> = const { Cell::new(None) };
     static SCROLL: Cell<i32> = const { Cell::new(0) }; // logical px
-    static ARMED: Cell<bool> = const { Cell::new(false) }; // a confirm row was clicked once
+    static ARMED: Cell<Option<usize>> = const { Cell::new(None) }; // the confirm row that was clicked once
     static RESET_ARMED: Cell<bool> = const { Cell::new(false) }; // the section reset was clicked once (it asks twice)
     static Q: RefCell<String> = const { RefCell::new(String::new()) }; // what is typed to find a setting
     static SEARCH_F: Cell<bool> = const { Cell::new(false) }; // the search field holds the keyboard (its caret shows)
@@ -506,7 +507,7 @@ fn sections() -> [(&'static str, &'static str, &'static str); 11] {
         ("\u{E7F4}", t!("Окна и уведомления", "Windows and notifications", ja: "ウィンドウと通知", pt: "Janelas e notificações", zh: "窗口与通知", es: "Ventanas y notificaciones", de: "Fenster und Benachrichtigungen", fr: "Fenêtres et notifications", tr: "Pencereler ve bildirimler", tw: "視窗與通知", ko: "창 및 알림", uk: "Вікна та сповіщення"), t!("Как ведут себя окна, мониторы и уведомления", "How windows, monitors and notifications behave", ja: "ウィンドウ、モニター、通知の動作", pt: "Como janelas, monitores e notificações se comportam", zh: "窗口、显示器和通知的行为", es: "Cómo se comportan las ventanas, los monitores y las notificaciones", de: "Wie sich Fenster, Monitore und Benachrichtigungen verhalten", fr: "Comportement des fenêtres, des écrans et des notifications", tr: "Pencereler, ekranlar ve bildirimler nasıl davransın?", tw: "視窗、顯示器與通知的運作方式", ko: "창, 모니터 및 알림 동작 설정", uk: "Як поводяться вікна, монітори та сповіщення")),
         ("\u{E7F8}", t!("Динамический остров", "Dynamic Island", ja: "ダイナミック アイランド", pt: "Ilha dinâmica", zh: "灵动岛", tw: "動態島", uk: "Динамічний острів"), t!("Капсула вверху экрана: часы, музыка, батарея", "A pill at the top of the screen: clock, music, battery", ja: "画面上部のピル: 時計、音楽、バッテリー", pt: "Uma cápsula no topo da tela: relógio, música, bateria", zh: "屏幕顶部的胶囊：时钟、音乐、电池", tw: "螢幕頂端的膠囊列：時鐘、音樂、電池", uk: "Капсула вгорі екрана: годинник, музика, батарея")),
         ("\u{E722}", t!("Снимки экрана", "Screenshots", tw: "螢幕擷取畫面", zh: "截图", uk: "Знімки екрана"), t!("Клавиша, куда сохранять, формат и загрузка", "Hotkey, where to save, format and upload", tw: "快速鍵、儲存位置、格式與上傳", zh: "快捷键、保存位置、格式和上传", uk: "Клавіша, куди зберігати, формат і завантаження")),
-        ("\u{E823}", t!("Часы", "Clock"), t!("Непальская дата и секунды", "The Nepali date and the seconds")),
+        ("\u{E823}", t!("Часы", "Clock"), t!("Непальская дата, секунды, календари", "The Nepali date, seconds, your calendars")),
         ("\u{E777}", t!("Сброс", "Reset", ja: "リセット", pt: "Restaurar", zh: "重置", es: "Restablecer", de: "Zurücksetzen", fr: "Réinitialiser", tr: "Sıfırla", tw: "重設", ko: "초기화", uk: "Скидання"), t!("Тема, цвета, панель. Сохранённые виды останутся", "Theme, colors, bar. Saved looks stay", ja: "テーマ、色、バー。保存した外観は残ります", pt: "Tema, cores, barra. As aparências salvas permanecem", zh: "主题、颜色、任务栏。已保存的外观保留", es: "Tema, colores, barra. Los aspectos guardados se conservan", de: "Design, Farben, Leiste. Gespeicherte Designs bleiben erhalten", fr: "Thème, couleurs et barre. Les apparences enregistrées sont conservées", tr: "Tema, renkler ve çubuk sıfırlanır. Kayıtlı görünümler kalır", tw: "佈景主題、色彩、工作列。已儲存的外觀會保留", ko: "테마, 색상, 작업 표시줄을 초기화합니다. 저장한 모양은 유지됩니다.", uk: "Тема, кольори, панель. Збережені вигляди залишаться")),
         ("\u{E700}", t!("Меню панели", "Bar menu", ja: "バーのメニュー", pt: "Menu da barra", zh: "任务栏菜单", es: "Menú de la barra", de: "Leistenmenü", fr: "Menu de la barre", tr: "Çubuk menüsü", tw: "工作列選單", ko: "작업 표시줄 메뉴", uk: "Меню панелі"), t!("Что открывает правый клик по панели, и в каком порядке", "What a right click on the bar opens, and in what order", ja: "バーを右クリックしたときの項目とその順序", pt: "O que um clique direito na barra abre, e em que ordem", zh: "右键点击任务栏打开的内容及其顺序", es: "Lo que abre un clic derecho en la barra, y en qué orden", de: "Was ein Rechtsklick auf die Leiste öffnet, und in welcher Reihenfolge", fr: "Ce qu'ouvre un clic droit sur la barre, et dans quel ordre", tr: "Çubuğa sağ tıklamanın açtığı şey ve sırası", tw: "右鍵點擊工作列會開啟的項目及其順序", ko: "작업 표시줄을 오른쪽 클릭했을 때 열리는 항목과 순서", uk: "Що відкриває правий клік по панелі та в якому порядку")),
         ("\u{E90F}", t!("Инструменты", "Tools"), t!("Окно поверх остальных, вставка без формата, ПК без сна", "Always on top, paste as plain text, keep awake")),
@@ -1323,7 +1324,8 @@ unsafe fn rows(s: usize) -> Vec<Row> {
             ]
         }
         6 => shot_rows(),
-        7 => vec![
+        7 => {
+            let mut v = vec![
             head(t!("Часы на панели", "The clock on the bar")),
             choice(t!("Непальская дата", "Nepali date"),
                 &[(0, t!("Нет", "Off").to_string()), (1, "8 Poush 2083".to_string()), (2, "\u{96E} पौष \u{968}\u{966}\u{96E}\u{969}".to_string())],
@@ -1336,7 +1338,18 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 crate::toggle_seconds();
                 second::invalidate();
             }),
-        ],
+            head(t!("Календари", "Calendars")),
+            ];
+            for (i, (name, state)) in crate::feeds::all().into_iter().enumerate() {
+                v.push(Row { confirm: true, ..Row::new(name, Kind::Danger, move |_| crate::feeds::remove(i)).hint(tf!("{} · убрать", "{} · remove", state)) });
+            }
+            v.push(Row::new(t!("Добавить календарь", "Add the copied calendar address"), Kind::Action, |_| {
+                let copied = crate::hist::get_text_capped(WIN.get(), 4096).unwrap_or_default();
+                FEED_NOTE.set(crate::feeds::add(&copied, WIN.get() as usize).err());
+            }).hint(FEED_NOTE.get().unwrap_or_default()));
+            v.push(Row::new(t!("Скопируйте секретный адрес iCal", "In Google Calendar: Settings, your calendar, Integrate calendar, copy the Secret address in iCal format. Outlook: Settings, Shared calendars, Publish, copy the ICS link. Then click the row above. Events show under the month, and the island tells you ten minutes before one. The address stays on this PC, locked to your Windows account"), Kind::Note, |_| {}));
+            v
+        }
         10 => {
             use i18n::shortcuts::Action;
             let mut v = vec![
@@ -1616,7 +1629,7 @@ pub(crate) unsafe fn bar_settings() {
     GetMonitorInfoW(crate::barmon::hmon(), &mut mi); // not the hidden bar's own place: that can be on another monitor
     let a = mi.rcWork;
     let (ww, wh) = (sc(840).min(a.right - a.left), sc(600).min(a.bottom - a.top));
-    SEC.set(0); FOCUS.set(None); IN_SIDE.set(true); SCROLL.set(0); ARMED.set(false); HOVER.set(None);
+    SEC.set(0); FOCUS.set(None); IN_SIDE.set(true); SCROLL.set(0); ARMED.set(None); HOVER.set(None);
     let h = CreateWindowExW(0, class.as_ptr(), wide(title()).as_ptr(), WS_OVERLAPPEDWINDOW & !WS_MAXIMIZEBOX, a.left + (a.right - a.left - ww) / 2, a.top + (a.bottom - a.top - wh) / 2, ww, wh, null_mut(), null_mut(), hi, null());
     if h.is_null() {
         return;
@@ -1649,7 +1662,7 @@ unsafe fn content_h(h: HWND) -> i32 {
 unsafe fn goto(h: HWND, s: usize) {
     RESET_ARMED.set(false); // a reset that was asked for the last section stays behind
     if s != SEC.get() {
-        SEC.set(s); FOCUS.set(None); SCROLL.set(0); ARMED.set(false);
+        SEC.set(s); FOCUS.set(None); SCROLL.set(0); ARMED.set(None);
         FIELD.with(|f| *f.borrow_mut() = None);
         COPIED.set(None);
     }
@@ -1667,9 +1680,9 @@ unsafe fn activate(h: HWND, i: usize, opt: Option<usize>) {
         return; // the policy forbids changing bar settings
     }
     let Some(r) = current_rows().into_iter().nth(i).filter(Row::live) else { return };
-    let armed = ARMED.replace(false);
+    let armed = ARMED.take() == Some(i);
     if r.confirm && !armed {
-        ARMED.set(true);
+        ARMED.set(Some(i));
     } else if opt.is_some() || !matches!(r.kind, Kind::Choice(..) | Kind::MenuList) {
         (r.act)(opt.unwrap_or(0));
     }
@@ -2023,7 +2036,7 @@ unsafe fn paint(h: HWND) {
             Kind::Head | Kind::Note | Kind::Field => {}
             Kind::MenuList => {} // the picture draws itself (and its own chips) above
         }
-        let hint = if r.confirm && ARMED.get() { t!("Нажмите ещё раз, чтобы подтвердить", "Click again to confirm", ja: "もう一度クリックして確定", pt: "Clique de novo para confirmar", zh: "再次点击以确认", es: "Haz clic otra vez para confirmar", de: "Zum Bestätigen erneut klicken", fr: "Cliquez à nouveau pour confirmer", tr: "Onaylamak için tekrar tıkla", tw: "再按一下以確認", ko: "한 번 더 눌러 확인", uk: "Натисніть ще раз, щоб підтвердити") } else { r.hint.as_str() };
+        let hint = if r.confirm && ARMED.get() == Some(i) { t!("Нажмите ещё раз, чтобы подтвердить", "Click again to confirm", ja: "もう一度クリックして確定", pt: "Clique de novo para confirmar", zh: "再次点击以确认", es: "Haz clic otra vez para confirmar", de: "Zum Bestätigen erneut klicken", fr: "Cliquez à nouveau pour confirmer", tr: "Onaylamak için tekrar tıkla", tw: "再按一下以確認", ko: "한 번 더 눌러 확인", uk: "Натисніть ще раз, щоб підтвердити") } else { r.hint.as_str() };
         let mut hint_w = 0;
         if !hint.is_empty() {
             SelectObject(dc, f_small);

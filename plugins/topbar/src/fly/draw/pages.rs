@@ -211,7 +211,7 @@ pub(super) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_small: HFONT, f_
             } else {
                 text(dc, &d.to_string(), cell, if today { pal().bg } else { pal().text }, DT_CENTER);
             }
-            if !crate::rem::on_day((y, m, d)).is_empty() {
+            if !crate::rem::on_day((y, m, d)).is_empty() || crate::feeds::any_on((y, m, d)) {
                 // a dot: something is set for this day; top-right when the Nepali line uses the bottom
                 let (cx, cy) = if has_nepali {
                     (cell.right - sc(mz(9)), cell.top + sc(mz(9)))
@@ -257,8 +257,16 @@ pub(super) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_small: HFONT, f_
             text(dc, "\u{E711}", x, pal().dim, DT_CENTER);
             SelectObject(dc, f_small);
         }
-        if rems.len() > REM_ROWS {
-            text(dc, &format!("+{}", rems.len() - REM_ROWS), r(20, CAL_H + 74 + 30 * REM_ROWS as i32 - 4, w - 20, CAL_H + REM_H), pal().dim, DT_RIGHT);
+        // the events of the calendars the user added, in the rows the reminders leave
+        let events = crate::feeds::on_day(picked);
+        for (i, (time, title)) in (rems.len()..REM_ROWS).zip(&events) {
+            let top = CAL_H + 74 + 30 * i as i32;
+            text(dc, if time.is_empty() { t!("День", "All day") } else { time }, r(20, top, 66, top + 26), pal().dim, DT_LEFT);
+            text(dc, title, r(68, top, w - 20, top + 26), pal().text, DT_LEFT | DT_END_ELLIPSIS);
+        }
+        let all = rems.len() + events.len();
+        if all > REM_ROWS {
+            text(dc, &format!("+{}", all - REM_ROWS), r(20, CAL_H + 74 + 30 * REM_ROWS as i32 - 4, w - 20, CAL_H + REM_H), pal().dim, DT_RIGHT);
         }
         // notifications
         fill(dc, r(16, NOTE_Y - 2, w - 16, NOTE_Y - 1), pal().line, 0);

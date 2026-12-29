@@ -59,8 +59,11 @@ mod dropopen; // what a drop on an app's button does: pure, testable on the host
 mod notif; // notifications under the calendar
 mod rem; // reminders of the calendar
 mod tools; // always on top, paste as plain text, keep awake
-mod nepali;
-mod net; // Nepali (Bikram Sambat) dates of the clock and the calendar, pure so they can be tested on the host
+mod nepali; // Nepali (Bikram Sambat) dates of the clock and the calendar, pure so they can be tested on the host
+mod net; // what the bar asks the internet, through Windows' curl
+mod feeds; // calendars by their secret address, under the month
+mod ics; // the iCalendar format, pure (tested on the host)
+mod pin_groups; // folders of shortcuts on the bar
 mod shelf; // the notch a dock that got out of the way leaves at the bottom edge
 mod argus; // Argus's taskbar readings, hosted on the bar when its own taskbar is hidden
 mod barmenu; // the bar's right-click menu: which items it has, in what order
@@ -742,6 +745,9 @@ unsafe fn click_after_press(h: i32, left: bool, mid: bool, press: Option<ToggleP
                 return;
             }
             let (wins, pin) = BTNS.with_borrow(|b| b.get(h as usize).map(|b| (b.wins.clone(), b.pin))).unwrap_or_default();
+            if let Some(group) = pin_groups::of_button(h).filter(|_| left) {
+                return pin_groups::open_menu(&group, tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), h));
+            }
             match (wins.first(), left) {
                 // not running: launch the pinned app (a Store app may have updated since the pins were loaded)
                 (None, true) => {

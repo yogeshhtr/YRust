@@ -38,7 +38,7 @@ fn unique_by_key<T>(v: &mut Vec<T>, key_of: impl Fn(&T) -> (String, String)) {
 
 /// The bar runs elevated and the folders under %APPDATA% are the user's to change: it deletes there only when no part
 /// of the path below %APPDATA% is a junction or a symlink.
-fn real_dir(dir: &std::path::Path) -> bool {
+pub(super) fn real_dir(dir: &std::path::Path) -> bool {
     let Some(mut p) = std::env::var_os("APPDATA").map(PathBuf::from) else { return false };
     let Ok(rest) = dir.strip_prefix(&p) else { return false };
     rest.components().all(|c| {
@@ -54,7 +54,7 @@ fn has_link_header(mut input: impl std::io::Read) -> bool {
     input.read_exact(&mut header).is_ok() && header.starts_with(&LINK_SIGNATURE)
 }
 
-fn copy_pin(source: &std::path::Path, dest: &std::path::Path) {
+pub(super) fn copy_pin(source: &std::path::Path, dest: &std::path::Path) {
     use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
     // Hold the source against writes and renames from the header check until the copy finishes.
@@ -338,15 +338,29 @@ unsafe fn new_pin(lnk: Vec<u16>, exe: &str, args: String, file_manager: bool) ->
 
 /// A free name: two pins of one exe with different arguments (two browser profiles) must not overwrite each other.
 fn free_pin_file(name: &str) -> Option<PathBuf> {
-    (1..).map(|n| pin_dir().join(if n == 1 { format!("{name}.lnk") } else { format!("{name} ({n}).lnk") })).find(|p| !p.exists())
+    free_file(&pin_dir(), name)
+}
+
+pub(super) fn free_file(dir: &std::path::Path, name: &str) -> Option<PathBuf> {
+    (1..).map(|n| dir.join(if n == 1 { format!("{name}.lnk") } else { format!("{name} ({n}).lnk") })).find(|p| !p.exists())
 }
 
 /// Pinned again: no longer on the unpinned list.
-fn forget_unpinned(key: &(String, String)) {
+pub(super) fn forget_unpinned(key: &(String, String)) {
     let line = key_line(key);
     if let Ok(t) = std::fs::read_to_string(unpinned_file()) {
         let _ = std::fs::write(unpinned_file(), t.lines().filter(|l| *l != line).map(|l| format!("{l}\n")).collect::<String>());
     }
+}
+
+/// Writes a shortcut.
+pub(super) unsafe fn save_link(lnk: &[u16], target: &str, args: &str) -> Option<()> {
+    let sl: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+    sl.SetPath(PCWSTR(wide(target).as_ptr())).ok()?;
+    if !args.is_empty() {
+        sl.SetArguments(PCWSTR(wide(args).as_ptr())).ok()?;
+    }
+    sl.cast::<IPersistFile>().ok()?.Save(PCWSTR(lnk.as_ptr()), true).ok()
 }
 
 /// Pins an app: a shortcut to its exe (with `args`) in the folder where Windows keeps taskbar pins.
@@ -380,14 +394,7 @@ pub(super) unsafe fn pin_exe(path: &str, args: &str) {
     let ok = if is_lnk && std::fs::copy(path, &file).is_ok() {
         Some(())
     } else {
-        (|| -> Option<()> {
-            let sl: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
-            sl.SetPath(PCWSTR(wide(exe).as_ptr())).ok()?;
-            if !args.is_empty() {
-                sl.SetArguments(PCWSTR(wide(&args).as_ptr())).ok()?;
-            }
-            sl.cast::<IPersistFile>().ok()?.Save(PCWSTR(lnk.as_ptr()), true).ok()
-        })()
+        save_link(&lnk, exe, &args)
     };
     if ok.is_some() {
         forget_unpinned(&(exe.to_string(), args.to_lowercase()));
@@ -451,6 +458,8 @@ pub(super) unsafe fn drop_files(hwnd: HWND, h: i32, files: Vec<String>) {
             1 => tf!("Added to Start: {}", "Added to Start: {}", tw: "已將「{}」釘選到「開始」", uk: "Додано до Пуску: {}", name(added[0])),
             n => tf!("Added {n} items to Start", "Added {n} items to Start", tw: "已將 {n} 個項目釘選到「開始」", uk: "Додано елементів до Пуску: {n}"),
         });
+    } else if let Some(group) = pin_groups::of_button(h) {
+        pin_groups::drop_on(&group, &files);
     } else if let Some((exe, args, manager)) = button_app(h) {
         // the app that starts from here must be allowed to come to the front, the bar never holds the foreground
         AllowSetForegroundWindow(u32::MAX); // ASFW_ANY

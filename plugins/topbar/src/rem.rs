@@ -112,11 +112,15 @@ pub fn check() {
     for r in &due {
         crate::island::remind(&r.text); // the island shows it too, without taking the keyboard
     }
+    show(due.iter().map(|r| format!("{:02}:{:02}  {}", r.at.3, r.at.4, r.text)).collect());
+}
+
+/// A box with these lines over everything, until it is closed.
+pub(crate) fn show(lines: Vec<String>) {
     crate::shared::spawn(move || {
         use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW};
         let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-        let body: String = due.iter().map(|r| format!("{:02}:{:02}  {}", r.at.3, r.at.4, r.text)).collect::<Vec<_>>().join("\n");
-        unsafe { MessageBoxW(std::ptr::null_mut(), wide(&body).as_ptr(), wide("Reminder").as_ptr(), MB_TOPMOST | MB_SETFOREGROUND | MB_ICONINFORMATION) };
+        unsafe { MessageBoxW(std::ptr::null_mut(), wide(&lines.join("\n")).as_ptr(), wide("Reminder").as_ptr(), MB_TOPMOST | MB_SETFOREGROUND | MB_ICONINFORMATION) };
     });
 }
 

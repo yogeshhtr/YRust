@@ -303,6 +303,7 @@ pub(super) fn refresh_status() {
     let n = TICK.get();
     TICK.set(n + 1);
     rem::check(); // a reminder that fell due pops up
+    feeds::check();
     devbat::start();
     unsafe {
         shelf::update(); // the notch's clock and apps

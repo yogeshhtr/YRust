@@ -881,6 +881,9 @@ pub(crate) unsafe fn label(i: i32) -> String {
     if i == 0 {
         return t!("Пуск", "Start", ja: "スタート", pt: "Iniciar", zh: "开始", tw: "開始", uk: "Пуск").into();
     }
+    if let Some(group) = crate::pin_groups::of_button(i) {
+        return crate::pin_groups::name(&group);
+    }
     let Some((exe, w, pin_id, stem)) = button_app(i as usize) else { return String::new() };
     let name = real_name(&exe, w, &pin_id);
     if !name.is_empty() {
