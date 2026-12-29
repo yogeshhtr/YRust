@@ -983,7 +983,30 @@ unsafe fn update_marquee_selection(list: HWND, mr: RECT, base: &[usize]) -> RECT
     dirty
 }
 
+/// Bytes the list writes through lParam for these messages.
+fn output_bytes(m: u32, wp: WPARAM) -> usize {
+    match m {
+        LVM_GETITEMPOSITION | LVM_GETORIGIN => 8,
+        LVM_GETITEMRECT | LVM_GETVIEWRECT => 16,
+        LVM_HITTEST | LVM_SUBITEMHITTEST => 24,
+        LVM_GETWORKAREAS => wp.saturating_mul(16),
+        _ => 0,
+    }
+}
+
+/// Windows does not carry the pointers of LVM_* messages between programs: one that asks the desktop for icon positions with
+/// an address of its own made the list write there and brought the desktop down.
+unsafe fn writable(p: isize, need: usize) -> bool {
+    use windows_sys::Win32::System::Memory::*;
+    let mut mbi: MEMORY_BASIC_INFORMATION = std::mem::zeroed();
+    if p <= 0 || VirtualQuery(p as *const _, &mut mbi, size_of::<MEMORY_BASIC_INFORMATION>()) == 0 || mbi.State != MEM_COMMIT { return false; }
+    matches!(mbi.Protect & 0xFF, PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)
+        && (p as usize).saturating_add(need) <= (mbi.BaseAddress as usize).saturating_add(mbi.RegionSize)
+}
+
 unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    let need = output_bytes(m, wp);
+    if need > 0 && !writable(lp, need) { return 0; }
     let pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
     match m {
         WM_NCCALCSIZE => return 0, // desktop icon view spans the full virtual screen; never reserve scrollbar non-client strips

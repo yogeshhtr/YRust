@@ -902,6 +902,8 @@ pub fn perf_items<'a>(d: &'a Data) -> Vec<PerfItem<'a>> {
 
             PerfKind::Mem => {
                 let avail = total.saturating_sub(used);
+                // Windows does not count modified pages as available, so `used` has them already and they are drawn on their own below
+                let in_use = used.saturating_sub(d.sample.mem_modified);
                 let mh = &d.hw_mem;
                 let kind_txt = mh.kind();
                 let reserved = (mh.installed_mb() * 1_048_576).saturating_sub(total);
@@ -922,8 +924,8 @@ pub fn perf_items<'a>(d: &'a Data) -> Vec<PerfItem<'a>> {
                 }
                 let t = total.max(1) as f32;
                 let (mut seg, mut parts): (Vec<(f32, Rgb)>, Vec<String>) = (vec![], vec![]);
-                seg.push((used as f32 / t, col(1)));
-                parts.push(tf!("Используется {}", "In use {}", ja: "使用中 {}", pt: "Em uso {}", zh: "使用中 {}", es: "En uso {}", de: "In Verwendung {}", fr: "Utilisée {}", tr: "Kullanımda {}", tw: "使用中 {}", uk: "Використовується {}", gb(used)));
+                seg.push((in_use as f32 / t, col(1)));
+                parts.push(tf!("Используется {}", "In use {}", ja: "使用中 {}", pt: "Em uso {}", zh: "使用中 {}", es: "En uso {}", de: "In Verwendung {}", fr: "Utilisée {}", tr: "Kullanımda {}", tw: "使用中 {}", uk: "Використовується {}", gb(in_use)));
                 if d.sample.mem_modified > 0 {
                     seg.push((d.sample.mem_modified as f32 / t, col(1).lerp(Rgb(255, 255, 255), 0.25)));
                     parts.push(tf!("Изменено {}", "Modified {}", ja: "変更済み {}", pt: "Modificada {}", zh: "已修改 {}", es: "Modificada {}", de: "Geändert {}", fr: "Modifiée {}", tr: "Değiştirildi {}", tw: "已修改 {}", uk: "Змінено {}", gb(d.sample.mem_modified)));
@@ -945,7 +947,7 @@ pub fn perf_items<'a>(d: &'a Data) -> Vec<PerfItem<'a>> {
                     big_title: t!("Память", "Memory", ja: "メモリ", pt: "Memória", zh: "内存", es: "Memoria", de: "Arbeitsspeicher", fr: "Mémoire", tr: "Bellek", tw: "記憶體", uk: "Пам'ять").into(),
                     device: if kind_txt.is_empty() { gb(total) } else { format!("{} {}", gb(total), kind_txt) },
                     stats: vec![
-                        (if compressed > 0 { t!("Используется (сжато)", "In use (compressed)", ja: "使用中 (圧縮)", pt: "Em uso (comprimida)", zh: "使用中（已压缩）", es: "En uso (comprimida)", de: "In Verwendung (komprimiert)", fr: "Utilisée (compressée)", tr: "Kullanımda (sıkıştırılmış)", tw: "使用中（已壓縮）", uk: "Використовується (стиснуто)") } else { t!("Используется", "In use", ja: "使用中", pt: "Em uso", zh: "使用中", es: "En uso", de: "In Verwendung", fr: "Utilisée", tr: "Kullanımda", tw: "使用中", uk: "Використовується") }.into(), if compressed > 0 { format!("{} ({})", gb(used), gb(compressed)) } else { gb(used) }),
+                        (if compressed > 0 { t!("Используется (сжато)", "In use (compressed)", ja: "使用中 (圧縮)", pt: "Em uso (comprimida)", zh: "使用中（已压缩）", es: "En uso (comprimida)", de: "In Verwendung (komprimiert)", fr: "Utilisée (compressée)", tr: "Kullanımda (sıkıştırılmış)", tw: "使用中（已壓縮）", uk: "Використовується (стиснуто)") } else { t!("Используется", "In use", ja: "使用中", pt: "Em uso", zh: "使用中", es: "En uso", de: "In Verwendung", fr: "Utilisée", tr: "Kullanımda", tw: "使用中", uk: "Використовується") }.into(), if compressed > 0 { format!("{} ({})", gb(in_use), gb(compressed)) } else { gb(in_use) }),
                         (t!("Доступно", "Available", ja: "利用可能", pt: "Disponível", zh: "可用", es: "Disponible", de: "Verfügbar", fr: "Disponible", tr: "Kullanılabilir", tw: "可用", uk: "Доступно").into(), gb(avail)),
                         (t!("Выделено", "Committed", ja: "コミット済み", pt: "Confirmada", zh: "已提交", es: "Confirmada", de: "Zugesichert", fr: "Validée", tr: "Taahhüt edilen", tw: "已認可", uk: "Виділено").into(), format!("{}/{}", dec(m.commit_total as f64 / 1_073_741_824.0, 1), gb(m.commit_limit))),
                         (t!("Кэшировано", "Cached", ja: "キャッシュ済み", pt: "Em cache", zh: "已缓存", es: "En caché", de: "Zwischengespeichert", fr: "En cache", tr: "Önbelleğe alınmış", tw: "已快取", uk: "Кешовано").into(), gb(cached)),

@@ -410,17 +410,20 @@ fn choose<T: PartialEq>(current: Option<T>, previous: Option<T>, sessions: impl 
     if current.as_ref().is_some_and(&playing) {
         return current;
     }
-    let mut paused = None;
+    let (mut paused, mut any) = (None, None);
     for s in sessions {
         if playing(&s) {
             return Some(s);
         }
         if previous.as_ref() == Some(&s) {
             paused = Some(s);
+        } else if any.is_none() {
+            any = Some(s);
         }
     }
     // Keep the pause button bound to the same player while its session exists.
-    paused.or(current)
+    // Windows names no current one at times (without Explorer as the shell): any player is better than none
+    paused.or(current).or(any)
 }
 
 fn displayed_session() -> Option<Session> {
@@ -817,6 +820,7 @@ mod tests {
         assert_eq!(choose(Some(1), Some(2), [1, 2], |_| false), Some(2));
         assert_eq!(choose(Some(1), Some(2), [1], |_| false), Some(1));
         assert_eq!(choose(None, None, [2], |_| true), Some(2));
+        assert_eq!(choose(None, None, [2, 3], |_| false), Some(2));
     }
 
     #[test]

@@ -166,7 +166,8 @@ fn adapter_address(luid: (u32, i32)) -> Option<(u32, u32, u32)> {
         let ok = D3DKMTQueryAdapterInfo(&mut q) == 0;
         let mut h = open.handle;
         D3DKMTCloseAdapter(&mut h);
-        ok.then_some((a.bus, a.device, a.function))
+        // all ones: an adapter without a device of its own, one card's second entry in the list
+        ok.then_some((a.bus, a.device, a.function)).filter(|a| *a != (0xFFFF_FFFF, 0xFFFF, 0xFFFF))
     }
 }
 
@@ -215,8 +216,11 @@ pub fn adapters() -> Vec<Adapter> {
                 let luid = (u32::from_le_bytes([d[296], d[297], d[298], d[299]]), i32::from_le_bytes([d[300], d[301], d[302], d[303]]));
                 let key = AdapterKey { name: name.clone(), dedicated: u64_at(272), shared: u64_at(288), address: adapter_address(luid) };
                 // одна карта под несколькими adapter ID — дубль; две одинаковые карты различаются адресом (#59, #1152)
-                let dup = keys.iter().any(|k| k.same(&key));
-                if flags & 2 == 0 && !dup && !name.to_lowercase().contains("basic render") {
+                let dup = keys.iter().position(|k| k.same(&key));
+                // the entry without an address can come before the card itself: the card takes its place
+                let better = dup.filter(|&k| key.address.is_some() && keys[k].address.is_none());
+                if let Some(k) = better { keys.remove(k); out.remove(k); }
+                if flags & 2 == 0 && (dup.is_none() || better.is_some()) && !name.to_lowercase().contains("basic render") {
                     let location = key.address.and_then(|a| locs.iter().find(|l| l.1 == a)).or_else(|| locs.iter().find(|l| l.0.eq_ignore_ascii_case(&name))).map(|l| l.2.clone()).unwrap_or_default();
                     keys.push(key);
                     out.push(Adapter {

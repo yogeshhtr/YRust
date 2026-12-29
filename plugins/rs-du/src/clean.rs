@@ -196,16 +196,39 @@ fn lock(root: &Path) {
 fn quarantine(p: &Path, stamp: u64, n: usize) -> bool {
     let drive = p.to_string_lossy().chars().next().unwrap_or('C');
     let root = qroot(drive);
-    let dir = root.join(stamp.to_string());
+    let Some(_list) = ListLock::open(drive) else { return false };
+    // each run numbers its files from one, and the time is only exact to the second
+    let dir = root.join(format!("{stamp}-{}", std::process::id()));
     let to = dir.join(format!("{n}_{}", p.file_name().unwrap_or_default().to_string_lossy()));
     if linked(&root) { return false; } // before icacls, which would change the target's access list
     if fs::create_dir_all(&root).is_err() { return false; }
     lock(&root);
-    let made = fs::create_dir_all(&dir).is_ok() && !linked(&dir);
+    let made = fs::create_dir_all(&dir).is_ok() && !linked(&dir) && matches!(to.try_exists(), Ok(false));
     // the row goes down before the move: a moved file with no row could never be restored. A row whose move failed is
     // dropped by the next purge or restore, its quarantined path does not exist.
     made && fs::OpenOptions::new().append(true).create(true).open(mpath(drive)).and_then(|mut f| writeln!(f, "{stamp}\t{}\t{}", p.display(), to.display()).and_then(|_| f.sync_all())).is_ok()
         && fs::rename(p, &to).is_ok()
+}
+
+/// Held while the list of a drive is read and written: the hourly purge, a restore and the cleaner are separate processes, and one
+/// that saved the list it had read earlier lost the rows added since. A file of its own, because `save` replaces the list.
+struct ListLock { _file: fs::File }
+
+impl ListLock {
+    fn open(drive: char) -> Option<Self> { Self::at(&mpath(drive).with_extension("lock"), 600) }
+
+    /// Opened for this process alone; tried again every 100 ms, `tries` times.
+    fn at(path: &Path, tries: u32) -> Option<Self> {
+        use std::os::windows::fs::OpenOptionsExt;
+        for n in 0..tries {
+            match fs::OpenOptions::new().write(true).create(true).truncate(false).share_mode(0).open(path) {
+                Ok(f) => return Some(Self { _file: f }),
+                Err(e) if e.raw_os_error() == Some(32) && n + 1 < tries => std::thread::sleep(Duration::from_millis(100)), // in use
+                Err(e) => { eprintln!("{}: {e}", path.display()); return None; }
+            }
+        }
+        None
+    }
 }
 
 type Row = (u64, PathBuf, PathBuf); // (when, original path, quarantined path)
@@ -220,10 +243,11 @@ fn parse(text: &str, drive: char) -> Vec<Row> {
 }
 
 /// None when a list exists but cannot be read: treating that as empty would let `save` erase it.
-fn manifest(drive: char) -> Option<(PathBuf, Vec<Row>)> {
+fn manifest(drive: char) -> Option<(PathBuf, Vec<Row>, ListLock)> {
+    let held = ListLock::open(drive)?;
     let m = mpath(drive);
     match read_list(&m) {
-        Ok(text) => { let rows = parse(&text, drive); Some((m, rows)) }
+        Ok(text) => { let rows = parse(&text, drive); Some((m, rows, held)) }
         Err(e) => { eprintln!("{}: {e}", m.display()); None }
     }
 }
@@ -241,7 +265,7 @@ fn remove(p: &Path) { let _ = if p.is_dir() { fs::remove_dir_all(p) } else { fs:
 
 /// Deletes quarantined items older than 30 days (all of them with `all`). This is when the space really comes back.
 pub fn purge(drive: char, all: bool) {
-    let Some((m, rows)) = manifest(drive) else { return };
+    let Some((m, rows, _held)) = manifest(drive) else { return };
     let (mut keep, mut freed) = (vec![], 0);
     for r in rows {
         if all || now().saturating_sub(r.0) > QUAR_DAYS * 86400 {
@@ -260,7 +284,7 @@ pub fn purge(drive: char, all: bool) {
 
 /// Puts quarantined items back where they were.
 pub fn restore(drive: char) {
-    let Some((m, rows)) = manifest(drive) else { return };
+    let Some((m, rows, _held)) = manifest(drive) else { return };
     let mut keep = vec![];
     for r in rows {
         if !r.2.exists() { continue; }
@@ -348,6 +372,16 @@ pub fn clean(recs: &HashMap<u32, Rec>, tot: &HashMap<u32, u64>, drive: char, app
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_list_is_held_by_one_at_a_time() {
+        let path = env::temp_dir().join(format!("rs-du-lock-{}.lock", std::process::id()));
+        let held = ListLock::at(&path, 1).unwrap();
+        assert!(ListLock::at(&path, 1).is_none());
+        drop(held);
+        assert!(ListLock::at(&path, 1).is_some());
+        fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn select_defaults_all_none_and_numbers() {

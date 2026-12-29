@@ -129,8 +129,21 @@ fn set_pos(list: HWND, i: usize, (x, y): (i32, i32)) {
 pub fn snapshot(list: HWND) -> (String, Vec<String>) {
     let names = names();
     if names.is_empty() || put(list, LVM_GETITEMCOUNT, 0, 0) as usize != names.len() { return (String::new(), Vec::new()); }
-    let lines: String = names.iter().enumerate().map(|(i, n)| { let (x, y) = pos(list, i); format!("{x}\t{y}\t{n}\n") }).collect();
+    let icons: Vec<_> = names.iter().enumerate().map(|(i, n)| (pos(list, i), n.as_str())).collect();
+    let old = saved();
+    let lines = layout_text(&icons, |p, n| old.get(n) == Some(&p));
     (lines, names)
+}
+
+/// The saved form of a layout. A full desktop stacks the icons that no longer fit on the first cell, and the store refuses a
+/// layout where two share a position: one is written for each, the icon that has it saved (`owns`) or else the first.
+fn layout_text(icons: &[((i32, i32), &str)], owns: impl Fn((i32, i32), &str) -> bool) -> String {
+    let mut kept: std::collections::HashMap<(i32, i32), usize> = std::collections::HashMap::new();
+    for (i, &(p, n)) in icons.iter().enumerate() {
+        let k = kept.entry(p).or_insert(i);
+        if *k != i && !owns(p, icons[*k].1) && owns(p, n) { *k = i; }
+    }
+    icons.iter().enumerate().filter(|(i, (p, _))| kept[p] == *i).map(|(_, ((x, y), n))| format!("{x}\t{y}\t{n}\n")).collect()
 }
 
 pub fn save(list: HWND) {
@@ -238,9 +251,11 @@ fn layout_grid(list: HWND, persist_new: bool) {
     let (g, old) = (Grid::of(list), saved());
     let mut taken = HashSet::new();
     let mut later = vec![];
+    let mut shifted = false; // a grid that is only there for now (another scale, a bar not up yet) rounds a saved position to another place
     for (i, name) in names.iter().enumerate() {
-        match old.get(name).and_then(|&p| g.cell(p)).filter(|c| !taken.contains(c)) {
-            Some(c) => { taken.insert(c); set_pos(list, i, g.at(c)); }
+        let was = old.get(name).copied();
+        match was.and_then(|p| g.cell(p)).filter(|c| !taken.contains(c)) {
+            Some(c) => { shifted |= was != Some(g.at(c)); taken.insert(c); set_pos(list, i, g.at(c)); }
             None => later.push(i),
         }
     }
@@ -251,7 +266,7 @@ fn layout_grid(list: HWND, persist_new: bool) {
         taken.insert(c);
         set_pos(list, i, g.at(c));
     }
-    if persist_new && only_new { save(list); }
+    if persist_new && only_new && !shifted { save(list); }
     unsafe { desk_alpha::request_render(list) };
 }
 
@@ -731,6 +746,14 @@ mod tests {
             assert_eq!(PtInRegion(r, 5000, 1200), 0);
             DeleteObject(r);
         }
+    }
+
+    #[test]
+    fn a_desktop_with_more_icons_than_cells_can_be_saved() {
+        let icons = [((0, 0), "a"), ((0, 90), "b"), ((0, 0), "c"), ((0, 0), "d")];
+        assert_eq!(super::layout_text(&icons, |_, _| false), "0\t0\ta\n0\t90\tb\n");
+        // the place is saved for an icon further down the list
+        assert_eq!(super::layout_text(&icons, |p, n| p == (0, 0) && n == "c"), "0\t90\tb\n0\t0\tc\n");
     }
 
     #[test]

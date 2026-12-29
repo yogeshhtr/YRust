@@ -2019,6 +2019,10 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         WM_APP_APPS => {
             InvalidateRect(hw, null(), 0);
         }
+        WM_ACTIVATE if wp & 0xffff != 0 && !PREVIEW.load(Relaxed) => {
+            use windows_sys::Win32::UI::Input::KeyboardAndMouse as kb;
+            if kb::GetFocus() != hw { kb::SetFocus(hw); } // being activated does not always bring the keyboard
+        }
         WM_ACTIVATE if wp & 0xffff == 0 && !PREVIEW.load(Relaxed) => {
             // A file drag that began elsewhere (desktop icon, folder window) deactivates this panel with the button still
             // down: keep Start open so the drop can land on it, and close once the button is up (timer 6).
@@ -2195,7 +2199,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             } else if k == Kind::Start {
                 // Start paints its search field itself: no edit box takes the keyboard back on a click
                 use windows_sys::Win32::UI::Input::KeyboardAndMouse as kb;
-                if kb::GetActiveWindow() == hw && kb::GetFocus().is_null() { kb::SetFocus(hw); }
+                if !PREVIEW.load(Relaxed) && kb::GetFocus() != hw { crate::force_fg(hw); }
             }
             if FLY.get().is_some() {
                 InvalidateRect(hw, null(), 0);

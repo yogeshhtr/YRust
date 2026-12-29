@@ -58,8 +58,21 @@ fn quns_is_fullscreen(state: i32) -> bool {
 
 /// True when Windows reports a fullscreen game, video, or presentation via `SHQueryUserNotificationState`.
 pub(crate) unsafe fn quns_fullscreen() -> bool {
+    quns().is_some_and(quns_is_fullscreen)
+}
+
+/// What Windows says about the program in front, None when it does not answer. Programs built on a browser (ChatGPT) are
+/// reported as busy or as a full screen game while they are only maximized or starting: with an ordinary frame that is no
+/// full screen (5, "accepts notifications"). A popup keeps its state, a game's window can have a frame.
+pub(crate) unsafe fn quns() -> Option<i32> {
     let mut q = 0;
-    windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut q) >= 0 && quns_is_fullscreen(q)
+    if windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut q) < 0 { return None; }
+    let fg = GetForegroundWindow();
+    Some(quns_for(q, if fg.is_null() { 0 } else { GetWindowLongW(fg, GWL_STYLE) as u32 }))
+}
+
+fn quns_for(state: i32, style: u32) -> i32 {
+    if matches!(state, 2 | 3) && style & WS_POPUP == 0 && !bare(style) { 5 } else { state }
 }
 
 /// Working on another screen leaves a fullscreen game in place, but Alt+Esc can lower it without minimizing it.
@@ -126,7 +139,7 @@ pub(crate) unsafe fn fullscreen_monitors(bar: HWND) -> Vec<[i32; 4]> {
     let fg_mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
     let mut found: Vec<[i32; 4]> = now.iter().map(|m| [m.left, m.top, m.right, m.bottom]).collect();
     HELD.with_borrow_mut(|held| {
-        if now.is_some() && !fg.is_null() && !held.contains(&(fg as isize)) {
+        if !now.is_empty() && !fg.is_null() && !held.contains(&(fg as isize)) {
             held.push(fg as isize);
         }
         held.retain(|&h| {
@@ -136,53 +149,62 @@ pub(crate) unsafe fn fullscreen_monitors(bar: HWND) -> Vec<[i32; 4]> {
                 return false;
             }
             DwmGetWindowAttribute(w, DWMWA_CLOAKED as u32, &mut cloaked as *mut _ as *mut _, 4);
-            let mon = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
-            let mut mi: MONITORINFO = zeroed();
-            mi.cbSize = size_of::<MONITORINFO>() as u32;
-            if GetMonitorInfoW(mon, &mut mi) == 0 { return false; }
-            let m = mi.rcMonitor;
-            let keep = cloaked == 0 && window_covers_monitor(w, m, GetWindowLongW(w, GWL_STYLE) as u32, IsZoomed(w) != 0)
-                && keeps_fullscreen(w == fg, desktop, mon == fg_mon,
-                    w != fg && (desktop || mon != fg_mon) && covered_on_monitor(w, bar, m));
-            if keep {
-                found.push([m.left, m.top, m.right, m.bottom]);
+            if cloaked != 0 { return false; }
+            let before = found.len();
+            for m in monitors_covered(w, GetWindowLongW(w, GWL_STYLE) as u32, IsZoomed(w) != 0) {
+                let here = MonitorFromRect(&m, MONITOR_DEFAULTTONEAREST) == fg_mon;
+                if keeps_fullscreen(w == fg, desktop, here, w != fg && (desktop || !here) && covered_on_monitor(w, bar, m)) {
+                    found.push([m.left, m.top, m.right, m.bottom]);
+                }
             }
-            keep
+            found.len() > before
         });
     });
     found
 }
 
-/// The monitor the foreground window covers whole, if it covers one.
-pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
+/// Every monitor `w` covers whole: a remote desktop on "all my monitors" is one window over several.
+unsafe fn monitors_covered(w: HWND, style: u32, zoomed: bool) -> Vec<RECT> {
+    unsafe extern "system" fn each(_: HMONITOR, _: HDC, r: *mut RECT, lp: LPARAM) -> i32 {
+        (*(lp as *mut Vec<RECT>)).push(*r);
+        1
+    }
+    let mut all: Vec<RECT> = Vec::new();
+    EnumDisplayMonitors(null_mut(), null(), Some(each), &mut all as *mut _ as LPARAM);
+    all.retain(|&m| window_covers_monitor(w, m, style, zoomed));
+    all
+}
+
+/// The monitors the foreground window covers whole.
+pub(super) unsafe fn fg_covers(bar: HWND) -> Vec<RECT> {
     let fg = GetForegroundWindow();
     if fg.is_null() || fg == bar || IsWindowVisible(fg) == 0 {
-        return None;
+        return Vec::new();
     }
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
-    if GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 { return None; }
+    if GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 { return Vec::new(); }
     let m = mi.rcMonitor;
     // A fullscreen game brought back with Alt+Tab gets the foreground while still minimized and only then switches the screen
     // over: if the bar stayed on top then, the game lost fullscreen again. The window that was fullscreen counts as such
     // while it comes back, and so does any Direct3D game Windows itself reports as fullscreen.
-    let mut quns = 0;
-    if windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) >= 0 && quns == 3 {
-        return Some(m); // QUNS_RUNNING_D3D_FULL_SCREEN
+    if quns() == Some(3) {
+        return vec![m]; // QUNS_RUNNING_D3D_FULL_SCREEN
     }
     if IsIconic(fg) != 0 {
-        return (fg as isize == FS_WND.get()).then_some(m);
+        return (fg as isize == FS_WND.get()).then_some(m).into_iter().collect();
     }
     let mut cls = [0u16; 64];
     let n = GetClassNameW(fg, cls.as_mut_ptr(), 64).max(0) as usize;
     if matches!(String::from_utf16_lossy(&cls[..n]).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "RustExplorer" | "YRustClip" | "YRustBarSettings") {
-        return None; // the desktop itself is full size (rs-shell's desktop is a rust-explorer window; a file manager is never "fullscreen")
+        return Vec::new(); // the desktop itself is full size (rs-shell's desktop is a rust-explorer window; a file manager is never "fullscreen")
     }
     // a maximized window that fills the screen under the macOS dock is an app, not a game: the dock decides for itself.
     // Not one that dropped its whole frame, though: that is a browser's video or a player gone full screen
     let style = GetWindowLongW(fg, GWL_STYLE) as u32;
     let zoomed = IsZoomed(fg) != 0;
-    let fs = window_covers_monitor(fg, m, style, zoomed) && !(zoomed && mac_dock() && mac::floats() && !bare(style));
+    let covered = if zoomed && mac_dock() && mac::floats() && !bare(style) { Vec::new() } else { monitors_covered(fg, style, zoomed) };
+    let fs = !covered.is_empty();
     // Screen-capture tools keep their own full-screen overlay (topmost, borderless, usually a tool window) up while
     // the selection is made: the bar sliding away under it flickered (#224) and, for overlays held for the whole
     // capture, the bar sat the capture out and only came back ~1.5 s after it. Keep the bar in place for them.
@@ -201,12 +223,12 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
         && exs & WS_EX_APPWINDOW == 0
         && exs & (WS_EX_TOOLWINDOW | WS_EX_LAYERED) != 0;
     if capture || overlay {
-        return None;
+        return Vec::new();
     }
     if fs {
         FS_WND.set(fg as isize);
     }
-    fs.then_some(m)
+    covered
 }
 
 /// A game switching into fullscreen leaves the screen without any foreground window for a moment, again and again until it
@@ -546,7 +568,19 @@ pub(super) unsafe fn keep_in_place(hwnd: HWND) {
 
 #[cfg(test)]
 mod quns_tests {
-    use super::quns_is_fullscreen;
+    use super::*;
+
+    #[test]
+    fn an_app_with_an_ordinary_frame_is_not_full_screen() {
+        let framed = WS_VISIBLE | WS_CAPTION | WS_THICKFRAME;
+        for style in [framed, WS_VISIBLE | WS_THICKFRAME] {
+            assert_eq!([2, 3, 4, 5].map(|q| quns_for(q, style)), [5, 5, 4, 5]);
+        }
+        // a browser's video without a frame, a game's popup and nothing in front count as before
+        for style in [WS_VISIBLE | WS_MAXIMIZE, WS_POPUP | framed, 0] {
+            assert_eq!([2, 3, 4, 5].map(|q| quns_for(q, style)), [2, 3, 4, 5]);
+        }
+    }
 
     #[test]
     fn matches_fullscreen_and_presentation_states() {

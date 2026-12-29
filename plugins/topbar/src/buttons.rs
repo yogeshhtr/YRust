@@ -304,6 +304,7 @@ pub(super) fn refresh_status() {
     TICK.set(n + 1);
     rem::check(); // a reminder that fell due pops up
     feeds::check();
+    if n & 7 == 7 { unsafe { rescan_pins() }; }
     unsafe { island::desk::tick() }; // the widgets on the desktop
     devbat::start();
     unsafe {

@@ -228,7 +228,10 @@ impl Store {
 }
 
 fn report(h: HWND, error: io::Error) {
-    warn(h, &format!("{}\n{error}", t!("Не удалось сохранить или восстановить расположение значков.", "Could not save or restore the icon layout.", tw: "無法儲存或還原圖示配置。", zh: "无法保存或恢复图标布局。", uk: "Не вдалося зберегти або відновити розташування значків.")));
+    let text = format!("{}\n{error}", t!("Не удалось сохранить или восстановить расположение значков.", "Could not save or restore the icon layout.", tw: "無法儲存或還原圖示配置。", zh: "无法保存或恢复图标布局。", uk: "Не вдалося зберегти або відновити розташування значків."));
+    if unsafe { IsWindowVisible(h) } != 0 { return warn(h, &text); }
+    // the desktop is still being made: a box here would keep it hidden until someone answers
+    std::thread::spawn(move || warn(ptr::null_mut(), &text));
 }
 
 pub fn on_first_fill(list: HWND) {

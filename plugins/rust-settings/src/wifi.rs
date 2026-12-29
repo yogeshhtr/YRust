@@ -379,11 +379,15 @@ unsafe extern "system" fn on_event(d: *mut L2_NOTIFICATION_DATA, ctx: *mut core:
 }
 
 /// Sends the window WLAN events for as long as the process lives (the handle is kept open on purpose).
+/// On a thread: the WLAN service can take seconds to answer after a start of Windows, and the window would stay empty.
 pub fn watch(hwnd: HWND) {
-    let (mut ver, mut h) = (0u32, null_mut());
-    if yrust_common::wlan_api() && unsafe { WlanOpenHandle(WLAN_API_VERSION_2_0, null(), &mut ver, &mut h) } == 0 {
-        unsafe { WlanRegisterNotification(h, WLAN_NOTIFICATION_SOURCE_ACM, 1, Some(on_event), hwnd as _, null(), null_mut()) };
-    }
+    let to = hwnd as usize;
+    std::thread::spawn(move || {
+        let (mut ver, mut h) = (0u32, null_mut());
+        if yrust_common::wlan_api() && unsafe { WlanOpenHandle(WLAN_API_VERSION_2_0, null(), &mut ver, &mut h) } == 0 {
+            unsafe { WlanRegisterNotification(h, WLAN_NOTIFICATION_SOURCE_ACM, 1, Some(on_event), to as _, null(), null_mut()) };
+        }
+    });
 }
 
 #[cfg(test)]

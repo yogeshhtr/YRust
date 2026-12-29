@@ -167,10 +167,12 @@ pub(super) fn record_rename(from: &Path, new: Option<&str>) {
 pub(super) fn shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) -> bool {
     let clash = dir.starts_with(sh::PORTABLE) || jobs::clashes(paths, dir);
     let selected;
+    let mut replace = Vec::new(); // the files the person has agreed to replace
     let paths = if !cut && clash && dir.is_absolute() {
         if let Some(taken) = copy_conflicts::local(paths, dir) {
             match copy_conflicts::prompt(h, paths, dir, &taken) {
                 Ok(Some(keep)) if !keep.is_empty() => {
+                    replace = keep.iter().filter(|&&i| taken[i]).map(|&i| paths[i].clone()).collect();
                     selected = keep.into_iter().map(|i| paths[i].clone()).collect::<Vec<_>>();
                     // Windows may rename or skip a late collision. Keep the original batch's conservative Undo behavior.
                     &selected[..]
@@ -186,7 +188,17 @@ pub(super) fn shell_paste(h: HWND, cut: bool, paths: &[PathBuf], dir: &Path) -> 
         paths.iter().filter_map(|p| p.file_name().map(|n| (p.clone(), dir.join(n)))).collect()
     };
     let tracker = copies::Tracker::default();
-    let outcome = sh::tracked_fileop(h, if cut { sh::Op::Move } else { sh::Op::Copy }, paths, &dir.to_path_buf(), (!cut && !plan.is_empty()).then_some(&tracker));
+    let (op, to) = (if cut { sh::Op::Move } else { sh::Op::Copy }, dir.to_path_buf());
+    let outcome = if replace.is_empty() {
+        sh::tracked_fileop(h, op, paths, &to, (!cut && !plan.is_empty()).then_some(&tracker), false)
+    } else {
+        // two operations: only the agreed files go unasked, so a name taken since then still gets Windows' question
+        let fresh: Vec<PathBuf> = paths.iter().filter(|p| !replace.contains(p)).cloned().collect();
+        match if fresh.is_empty() { sh::Outcome::Done } else { sh::tracked_fileop(h, op, &fresh, &to, None, false) } {
+            sh::Outcome::Done => sh::tracked_fileop(h, op, &replace, &to, None, true),
+            stopped => stopped,
+        }
+    };
     let done = matches!(outcome, sh::Outcome::Done);
     match outcome {
         sh::Outcome::Done => {

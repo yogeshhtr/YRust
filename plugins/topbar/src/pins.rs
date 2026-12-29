@@ -132,7 +132,35 @@ pub(super) unsafe fn taskband_links() -> Vec<((String, String), PathBuf)> {
 }
 
 /// Pinned apps (the .lnk files Windows keeps for the taskbar) with their icons and target exe.
+thread_local! {
+    static PIN_STAMP: Cell<u64> = const { Cell::new(0) }; // the pin folder as it was last read
+}
+
+/// The names, sizes and times in the pin folder as one number; None when it cannot be read, which is no change.
+fn pin_stamp() -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let mut all: Vec<_> = std::fs::read_dir(pin_dir()).ok()?.flatten()
+        .filter_map(|e| e.metadata().ok().map(|m| (e.file_name(), m.len(), m.modified().ok()))).collect();
+    all.sort();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    all.hash(&mut h);
+    Some(h.finish())
+}
+
+/// Reads the pins again when a program, a script or Explorer has changed the pin folder.
+pub(super) unsafe fn rescan_pins() {
+    if pin_stamp().is_some_and(|s| s != PIN_STAMP.get()) {
+        load_pins();
+        refresh_buttons();
+    }
+}
+
 pub(super) unsafe fn load_pins() {
+    read_pins();
+    if let Some(s) = pin_stamp() { PIN_STAMP.set(s); } // after: reading them can put one right
+}
+
+unsafe fn read_pins() {
     let Some(appdata) = std::env::var_os("APPDATA") else { return };
     let replacement = i18n::replacement_file_manager();
     file_manager::set_replacement(replacement.clone());

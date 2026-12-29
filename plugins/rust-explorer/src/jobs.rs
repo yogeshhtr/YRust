@@ -1172,7 +1172,20 @@ fn modal(h: isize, work: impl FnOnce(&Arc<Progress>) -> Recycled + Send) -> Recy
 // ---------- ZIP / 7z ----------
 
 /// Files at most this big are compressed on worker threads in memory; bigger ones are streamed by the writer itself.
-const PAR_MAX: u64 = 64 << 20;
+/// At most `MAX_WORKERS` files are packed and as many wait for the writer, so memory stays bounded on a PC with many cores.
+const PAR_MAX: u64 = 8 << 20;
+const MAX_WORKERS: usize = 8;
+
+/// None: the file has grown past `PAR_MAX` since it was listed, and the writer has to stream it.
+fn prepare_bounded(name: String, path: &Path) -> std::io::Result<Option<crate::zipx::Prepared>> {
+    use std::io::Read;
+    let file = fs::File::open(path)?;
+    let size = file.metadata()?.len();
+    if size > PAR_MAX { return Ok(None); }
+    let mut raw = Vec::with_capacity(size as usize + 1);
+    file.take(PAR_MAX + 1).read_to_end(&mut raw)?;
+    Ok((raw.len() as u64 <= PAR_MAX).then(|| crate::zipx::prepare_bytes(name, path, raw)))
+}
 
 pub fn zip(h: isize, from: Vec<PathBuf>, dest: PathBuf) -> bool {
     let what = tf!("Упаковка {}", "Packing {}", ja: "{} を圧縮中", pt: "Compactando {}", zh: "正在压缩 {}", es: "Comprimiendo {}", de: "{} wird gepackt", fr: "Création de l’archive {}", tr: "{} paketleniyor", tw: "正在壓縮 {}", uk: "Пакування {}", dest.file_name().unwrap_or_default().to_string_lossy());
@@ -1207,7 +1220,7 @@ fn zip_now(from: &[PathBuf], dest: &Path, p: &Progress) -> Result<(), String> {
 }
 
 fn write_zip(file: fs::File, from: &[PathBuf], dest: &Path, entries: &[Entry], p: &Progress) -> Result<(), String> {
-    use crate::zipx::{self, Prepared, Writer};
+    use crate::zipx::{self, Writer};
     let mut w = Writer::new(std::io::BufWriter::with_capacity(1 << 20, file));
     let err = |e: &dyn std::fmt::Display, path: &Path| format!("{}: {e}", path.display());
     for (src, rel, size) in entries {
@@ -1217,29 +1230,30 @@ fn write_zip(file: fs::File, from: &[PathBuf], dest: &Path, entries: &[Entry], p
     }
     let small: Vec<&Entry> = entries.iter().filter(|e| e.2.is_some_and(|s| s <= PAR_MAX)).collect();
     let hdd = from.iter().any(|p| seek_penalty(p)) || seek_penalty(dest);
-    let threads = if hdd { 1 } else { std::thread::available_parallelism().map_or(4, |n| n.get()) };
+    let threads = if hdd { 1 } else { std::thread::available_parallelism().map_or(4, |n| n.get()).min(MAX_WORKERS).min(small.len()) };
     let next = AtomicU64::new(0);
-    let (tx, rx) = std::sync::mpsc::sync_channel::<Result<Prepared, String>>(threads * 2); // bounded: memory stays small
+    let mut grew = Vec::new();
+    let (tx, rx) = std::sync::mpsc::sync_channel(threads); // bounded: memory stays small
     let written: Result<(), String> = std::thread::scope(|s| {
         for _ in 0..threads {
             let tx = tx.clone();
             let (small, next) = (&small, &next);
             s.spawn(move || {
-                while let Some(e) = small.get(next.fetch_add(1, Relaxed) as usize) {
+                while let Some(&e) = small.get(next.fetch_add(1, Relaxed) as usize) {
                     if !p.wait() { break; }
-                    let r = zipx::prepare(zip_name(&e.1), &e.0).map_err(|x| format!("{}: {x}", e.0.display()));
-                    if tx.send(r).is_err() {
+                    let r = prepare_bounded(zip_name(&e.1), &e.0).map_err(|x| format!("{}: {x}", e.0.display()));
+                    if tx.send((e, r)).is_err() {
                         break; // the writer gave up
                     }
                 }
             });
         }
         drop(tx);
-        for r in rx {
+        for (entry, r) in rx {
             if !p.wait() {
                 return Err(t!("Отменено", "Cancelled", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", uk: "Скасовано").to_string());
             }
-            let f = r?;
+            let Some(f) = r? else { grew.push(entry); continue };
             let n = f.uncompressed_size();
             w.add_prepared(f).map_err(|e| e.to_string())?;
             p.bytes.fetch_add(n, Relaxed);
@@ -1248,7 +1262,7 @@ fn write_zip(file: fs::File, from: &[PathBuf], dest: &Path, entries: &[Entry], p
         Ok(())
     });
     written?;
-    for (src, rel, _) in entries.iter().filter(|e| e.2.is_some_and(|s| s > PAR_MAX)) {
+    for (src, rel, _) in entries.iter().filter(|e| e.2.is_some_and(|s| s > PAR_MAX)).chain(grew) {
         if !p.wait() { return Err(t!("Отменено", "Cancelled", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", uk: "Скасовано").to_string()); }
         p.set_current(rel);
         w.add_stream(zip_name(rel), src, |n| { p.bytes.fetch_add(n, Relaxed); p.wait() }).map_err(|e| err(&e, src))?;
@@ -2088,7 +2102,7 @@ mod undo_copy_tests {
         fs::write(dir.join("tree/nested/a"), "data").unwrap();
         let from = [dir.join("notes.txt"), dir.join("tree")];
         let tracker = copies::Tracker::default();
-        assert!(matches!(crate::sh::tracked_fileop(std::ptr::null_mut(), crate::sh::Op::Copy, &from, &dest, Some(&tracker)), Outcome::Done));
+        assert!(matches!(crate::sh::tracked_fileop(std::ptr::null_mut(), crate::sh::Op::Copy, &from, &dest, Some(&tracker), false), Outcome::Done));
         let items = tracker.finish(from.iter().map(|p| (p.clone(), dest.join(p.file_name().unwrap()))).collect());
         assert!(items[0].unchanged(|| true), "a file");
         assert!(items[1].unchanged(|| true), "a folder with what is in it");

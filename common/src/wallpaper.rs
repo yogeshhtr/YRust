@@ -38,7 +38,9 @@ fn value() -> Option<String> {
 /// The picture to show: the WallPaper value, else Explorer's own decoded copy (Spotlight, slideshow and a moved or deleted
 /// source still leave it). None = a solid colour.
 fn source() -> Option<PathBuf> {
-    let transcoded = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"Microsoft\Windows\Themes\TranscodedWallpaper"));
+    // BackgroundType 1: the user chose a solid colour, and Explorer's copy is only the last picture
+    let solid = crate::reg::get_dword(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers", "BackgroundType") == Some(1);
+    let transcoded = std::env::var_os("APPDATA").filter(|_| !solid).map(|a| PathBuf::from(a).join(r"Microsoft\Windows\Themes\TranscodedWallpaper"));
     value().map(PathBuf::from).into_iter().chain(transcoded).find(|p| p.is_file())
 }
 
@@ -68,8 +70,11 @@ pub fn stamp() -> (Option<PathBuf>, Option<SystemTime>) {
 /// then pointed Windows at a file that did not exist, and the desktop went black until the next reboot (#108, #111).
 /// `changed`: the wallpaper was just switched, so the copy is stale even if the new picture is an older file.
 pub fn bmp(changed: bool) -> Option<PathBuf> {
-    let src = source()?;
     let dst = copy_path()?;
+    let Some(src) = source() else {
+        let _ = std::fs::remove_file(&dst); // a solid colour: the desktop must not keep painting the last picture
+        return None;
+    };
     // the system wallpaper may be our own copy (rs-shell sets it): removing it here would delete the source
     if src.to_string_lossy().eq_ignore_ascii_case(&dst.to_string_lossy()) {
         return Some(src);

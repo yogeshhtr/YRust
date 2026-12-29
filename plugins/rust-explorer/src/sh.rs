@@ -22,13 +22,12 @@ fn failed(e: Error) -> Outcome {
 }
 
 unsafe fn finish(fo: &IFileOperation, r: Result<()>) -> Outcome {
+    // asked even after an error: cancelling a copy from a phone can come back as the device's own error code
+    let aborted = unsafe { fo.GetAnyOperationsAborted() }.is_ok_and(|a| a.as_bool());
     match r {
+        _ if aborted => Outcome::Cancelled,
         Err(e) => failed(e),
-        Ok(()) => match unsafe { fo.GetAnyOperationsAborted() } {
-            Ok(aborted) if aborted.as_bool() => Outcome::Cancelled,
-            Ok(_) => Outcome::Done,
-            Err(e) => Outcome::Failed(e.message()),
-        },
+        Ok(()) => Outcome::Done,
     }
 }
 
@@ -403,16 +402,17 @@ pub(super) fn test_provider_conflicts(dir: &PathBuf, files: &[PathBuf]) -> Optio
 /// A name that is taken in `to` gets Explorer's own box (replace, skip, decide for each); a copy into the folder it came
 /// from still becomes "name - Copy". Renaming every clash on the quiet doubled folders and left the old file under the
 /// name people open (#433).
-pub fn fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf) -> Outcome { tracked_fileop(h, op, from, to, None) }
+pub fn fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf) -> Outcome { tracked_fileop(h, op, from, to, None, false) }
 
-/// `fileop`; what a copy created goes into `tracker`.
-pub(crate) fn tracked_fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf, tracker: Option<&super::undo::copies::Tracker>) -> Outcome {
+/// `fileop`; what a copy created goes into `tracker`. `replace`: the person has already said yes to replacing these files.
+pub(crate) fn tracked_fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &PathBuf, tracker: Option<&super::undo::copies::Tracker>, replace: bool) -> Outcome {
     unsafe {
         let run = || -> Result<IFileOperation> {
             let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
             fo.SetOwnerWindow(HWND(h))?;
             fo.SetOperationFlags(match op {
                 Op::Erase => FILEOPERATION_FLAGS(0), // no undo and no FOF_NOCONFIRMATION: Windows' "delete permanently?" box
+                _ if replace => FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR | FOF_NOCONFIRMATION,
                 _ => FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR,
             })?;
             let dest = if matches!(op, Op::Erase) { None } else { Some(item(to)?) };
@@ -906,13 +906,35 @@ unsafe extern "system" fn menu_host_proc(h: windows_sys::Win32::Foundation::HWND
     }
 }
 
+/// The folder that holds the clicked items; None for drives, "This PC" and things on a phone.
+fn verb_dir(paths: &[PathBuf]) -> Option<&Path> {
+    paths.first().filter(|p| p.is_absolute() && !is_portable(p)).and_then(|p| p.parent())
+}
+
+#[cfg(test)]
+#[test]
+fn a_verb_starts_in_the_folder_of_the_selection() {
+    let dir = |p: &str| verb_dir(&[PathBuf::from(p)]).map(Path::to_path_buf);
+    assert_eq!(dir(r"C:\work\a.txt"), Some(PathBuf::from(r"C:\work")));
+    assert_eq!(dir(r"C:\work\sub"), Some(PathBuf::from(r"C:\work"))); // a folder: the one that holds it
+    assert_eq!(dir(r"C:\"), None);
+    assert_eq!(dir("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"), None);
+    assert_eq!(verb_dir(&[]), None);
+}
+
 /// `wait`: CMIC_MASK_ASYNCOK on a thread with a message loop, CMIC_MASK_NOASYNC on one that ends after the call.
-unsafe fn invoke_shell_verb(cm: &IContextMenu, hwnd: HWND, id: i32, pt: POINT, wait: u32) -> Result<()> {
+/// `dir`: where the verb's program starts, the folder on screen as in Explorer; without it that is our own folder.
+unsafe fn invoke_shell_verb(cm: &IContextMenu, hwnd: HWND, id: i32, pt: POINT, wait: u32, dir: Option<&Path>) -> Result<()> {
+    let wide: Option<Vec<u16>> = dir.map(|d| d.as_os_str().encode_wide().chain([0]).collect());
+    let ansi: Option<Vec<u8>> = dir.and_then(|d| d.to_str()).filter(|d| d.is_ascii()).map(|d| d.bytes().chain([0]).collect());
     let ci = CMINVOKECOMMANDINFOEX {
         cbSize: size_of::<CMINVOKECOMMANDINFOEX>() as u32,
-        fMask: CMIC_MASK_PTINVOKE | wait,
+        fMask: CMIC_MASK_PTINVOKE | wait | if wide.is_some() { CMIC_MASK_UNICODE } else { 0 },
         hwnd,
         lpVerb: PCSTR((id - 1) as usize as *const u8),
+        lpVerbW: PCWSTR((id - 1) as usize as *const u16),
+        lpDirectory: PCSTR(ansi.as_ref().map_or(std::ptr::null(), |d| d.as_ptr())),
+        lpDirectoryW: PCWSTR(wide.as_ref().map_or(std::ptr::null(), |d| d.as_ptr())),
         nShow: SW_SHOWNORMAL.0,
         ptInvoke: pt,
         ..Default::default()
@@ -958,7 +980,7 @@ unsafe fn show_inline(hwnd: HWND, paths: &[PathBuf], extra: &[(u32, &str)], pt: 
                     _ => {}
                 }
             }
-            invoke_shell_verb(&cm, hwnd, id, pt, CMIC_MASK_ASYNCOK)?;
+            invoke_shell_verb(&cm, hwnd, id, pt, CMIC_MASK_ASYNCOK, verb_dir(paths))?;
             let mutates = undoable && !verb.as_deref().is_some_and(shell_verb_is_read_only);
             return Ok(MenuChoice::Shell { mutates });
         }
@@ -1136,7 +1158,7 @@ pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option
             let mutates = undoable && !verb.as_deref().is_some_and(shell_verb_is_read_only);
             // Release the main UI thread immediately while InvokeCommand runs off-thread.
             signal(Ok(MenuChoice::Shell { mutates }));
-            let _ = invoke_shell_verb(&cm, HWND(main_raw as *mut c_void), id, pt, CMIC_MASK_NOASYNC);
+            let _ = invoke_shell_verb(&cm, HWND(main_raw as *mut c_void), id, pt, CMIC_MASK_NOASYNC, verb_dir(&paths_owned));
             // Preserve any clipboard data (e.g. Copy / Cut / Copy as path) before OleUninitialize.
             let _ = OleFlushClipboard();
             let _ = PostMessageW(Some(HWND(main_raw as *mut c_void)), super::WM_APP, WPARAM(0), LPARAM(0));
