@@ -5,6 +5,8 @@
 `src/music/lyrics.rs` and `src/widgets/weather.rs`. `src/feeds.rs` and the pages of the island follow its idea; their code is
 YRust's own.
 
+The same licence covers `plugins/rust-explorer/src/convert.rs`, whose sound and film conversion follows PixelPerch's `tools/media.rs`.
+
 ```text
 MIT License
 

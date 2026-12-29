@@ -81,24 +81,44 @@ fn fit(w: u32, h: u32, max: u32) -> Option<(u32, u32)> {
     (long > max).then(|| (part(w), part(h)))
 }
 
-/// A smaller upright copy beside the picture; false when it is small already. Windows' codecs work line by line, so only the
+/// An upright copy beside the picture: with the longest side `max` (false when it is small already), in the format `to`. Windows' codecs work line by line, so only the
 /// small picture is in memory, whatever the size of the big one.
-fn resize(p: &Path, max: u32) -> windows::core::Result<bool> {
+pub(super) fn copy_picture(p: &Path, max: Option<u32>, to: Option<&'static str>) -> windows::core::Result<bool> {
     use windows::{core::{HSTRING, Interface, w as wz}, Win32::{Foundation::{GENERIC_READ, GENERIC_WRITE}, Graphics::Imaging::*, System::Com::{StructuredStorage::PROPVARIANT, *}}};
     unsafe {
         let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
         let frame = f.CreateDecoderFromFilename(&HSTRING::from(p), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?.GetFrame(0)?;
         let (mut w, mut h) = (0, 0);
         frame.GetSize(&mut w, &mut h)?;
-        let Some((w, h)) = fit(w, h, max) else { return Ok(false) };
+        if let Some(max) = max {
+            let Some(small) = fit(w, h, max) else { return Ok(false) };
+            (w, h) = small;
+        }
         // a phone stores the picture as the sensor saw it and how to turn it beside that
         let orientation = frame.GetMetadataQueryReader().and_then(|q| {
             let mut v = PROPVARIANT::default();
             q.GetMetadataByName(wz!("/app1/ifd/{ushort=274}"), &mut v)?;
             u16::try_from(&v)
         }).unwrap_or(1);
-        let jpeg = p.extension().is_some_and(|e| ["jpg", "jpeg", "jfif", "heic", "avif"].iter().any(|x| e.eq_ignore_ascii_case(x)));
-        let mut format = if jpeg { GUID_WICPixelFormat24bppBGR } else { GUID_WICPixelFormat32bppBGRA };
+        let photo = p.extension().is_some_and(|e| ["jpg", "jpeg", "jfif", "heic", "avif"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+        let to = to.unwrap_or(if photo { "jpg" } else { "png" });
+        let mut format = if matches!(to, "jpg" | "bmp") { GUID_WICPixelFormat24bppBGR } else { GUID_WICPixelFormat32bppBGRA };
+        // a format without transparency: what was see-through becomes white, not black
+        let frame: IWICBitmapSource = if format == GUID_WICPixelFormat24bppBGR && !photo {
+            let clear = WICConvertBitmapSource(&GUID_WICPixelFormat32bppPBGRA, &frame)?;
+            let (mut fw, mut fh) = (0, 0);
+            clear.GetSize(&mut fw, &mut fh)?;
+            let mut px = vec![0u8; fw as usize * fh as usize * 4];
+            clear.CopyPixels(ptr::null(), fw * 4, &mut px)?;
+            for c in px.chunks_exact_mut(4) {
+                let white = 255 - c[3];
+                for v in &mut c[..3] { *v = v.saturating_add(white); }
+                c[3] = 255;
+            }
+            f.CreateBitmapFromMemory(fw, fh, &GUID_WICPixelFormat32bppBGRA, fw * 4, &px)?.cast()?
+        } else {
+            frame.cast()?
+        };
         let scaler = f.CreateBitmapScaler()?;
         scaler.Initialize(&WICConvertBitmapSource(&format, &frame)?, w, h, WICBitmapInterpolationModeFant)?;
         let small = f.CreateBitmapFromSource(&scaler, WICBitmapCacheOnLoad)?;
@@ -109,12 +129,14 @@ fn resize(p: &Path, max: u32) -> windows::core::Result<bool> {
         let (mut w, mut h) = (0, 0);
         src.GetSize(&mut w, &mut h)?;
 
-        let name = format!("{} ({max} px).{}", p.file_stem().unwrap_or_default().to_string_lossy(), if jpeg { "jpg" } else { "png" });
+        let stem = p.file_stem().unwrap_or_default().to_string_lossy();
+        let name = max.map_or_else(|| format!("{stem}.{to}"), |max| format!("{stem} ({max} px).{to}"));
+        let container = match to { "jpg" => &GUID_ContainerFormatJpeg, "bmp" => &GUID_ContainerFormatBmp, "tiff" => &GUID_ContainerFormatTiff, _ => &GUID_ContainerFormatPng };
         let to = jobs::free_name(p.parent().unwrap_or(Path::new("")), &name, false);
         let mut write = || -> windows::core::Result<()> {
             let stream = f.CreateStream()?;
             stream.InitializeFromFilename(&HSTRING::from(to.as_path()), GENERIC_WRITE.0)?;
-            let enc = f.CreateEncoder(if jpeg { &GUID_ContainerFormatJpeg } else { &GUID_ContainerFormatPng }, ptr::null())?;
+            let enc = f.CreateEncoder(container, ptr::null())?;
             enc.Initialize(&stream, WICBitmapEncoderNoCache)?;
             let mut out = None;
             enc.CreateNewFrame(&mut out, ptr::null_mut())?;
@@ -143,7 +165,7 @@ pub(super) fn resize_many(h: HWND, paths: &[PathBuf]) {
         let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
         let (mut small, mut failed) = (0, vec![]);
         for p in &paths {
-            match resize(p, max) {
+            match copy_picture(p, Some(max), None) {
                 Ok(true) => {}
                 Ok(false) => small += 1,
                 Err(e) => failed.push(format!("{}: {}", p.display(), e.message())),

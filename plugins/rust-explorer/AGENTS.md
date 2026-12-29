@@ -14,6 +14,7 @@ The file manager, Recycle Bin and desktop. `main.rs` holds types, shared state, 
 | `details.rs` | the details pane on the right of the list (icon, name, type / size / location / date modified, Properties button; folders without size; selectable text), toggled from the toolbar. |
 | `edits.rs` | the subclassed edit boxes. |
 | `explorer_pins.rs` | Windows Explorer's pinned Quick access folders, read from its `.automaticDestinations-ms` Jump List (`DestList` stream) so a first run can import them (#1109). |
+| `convert.rs` | "Convert to…" in the item menu: pictures (codecs in `filetools.rs`), sound and films (Windows' transcoder), run as a job in `jobs.rs`. |
 | `filetools.rs` | item menu tools: rename several files, smaller copies of pictures, which programs hold a file. |
 | `finding.rs` | search, folder sizes and network drives. |
 | `folders.rs` | what is remembered about each folder: its sort order and how often it is opened (`folders.txt`). |

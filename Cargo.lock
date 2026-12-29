@@ -653,6 +653,7 @@ dependencies = [
  "sevenz-rust2",
  "windows",
  "windows-core",
+ "windows-future",
  "windows-sys",
  "yrust-common",
  "yrust-picker",

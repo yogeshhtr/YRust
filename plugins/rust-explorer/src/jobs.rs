@@ -1196,6 +1196,30 @@ pub fn zip(h: isize, from: Vec<PathBuf>, dest: PathBuf) -> bool {
     })
 }
 
+/// Each of `from` in another format beside it.
+pub fn convert(h: isize, from: Vec<PathBuf>, to: crate::convert::To) -> bool {
+    spawn(h, tf!("Преобразование: {}", "Converting to {}", to.label()), move |p| {
+        let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+        let sizes: Vec<u64> = from.iter().map(|f| fs::metadata(f).map_or(0, |m| m.len())).collect();
+        p.total_files.store(from.len() as u64, Relaxed);
+        p.total_bytes.store(sizes.iter().sum(), Relaxed);
+        let (mut before, mut failed) = (0, vec![]);
+        for (f, size) in from.iter().zip(sizes) {
+            if !p.wait() { break; }
+            p.set_current(f);
+            let step = |part: f64| {
+                p.bytes.store(before + (size as f64 * part.min(1.0)) as u64, Relaxed);
+                !p.cancelled()
+            };
+            if let Err(e) = crate::convert::one(f, to, &step) { failed.push(format!("{}: {e}", f.display())); }
+            before += size;
+            p.bytes.store(before, Relaxed);
+            p.files.fetch_add(1, Relaxed);
+        }
+        if failed.is_empty() { Ok(JobProduct::None) } else { Err(failed.join("\n").into()) }
+    })
+}
+
 /// Archive name of an entry: forward slashes, as ZIP wants.
 fn zip_name(rel: &Path) -> String {
     rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")

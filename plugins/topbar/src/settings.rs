@@ -174,7 +174,7 @@ unsafe fn reset_section(h: HWND, s: usize) {
             crate::arrange::LOCK.store(0xFF, Relaxed);
             off!(Opt::NoMenuHints);
         }
-        10 => off!(Opt::Awake, Opt::MemSaver, Opt::MemWarn, Opt::GrabMove),
+        10 => off!(Opt::Awake, Opt::MemSaver, Opt::MemWarn, Opt::GrabMove, Opt::DailyPicture),
         // the Reset section: everything at once, the way its own row does
         _ => {
             i18n::style::reset_all();
@@ -1411,6 +1411,10 @@ unsafe fn rows(s: usize) -> Vec<Row> {
                 }),
                 toggle(t!("Предупреждать о нехватке памяти", "Warn when memory runs low"), crate::opt(Opt::MemWarn) != 0, || {
                     crate::set_opt(Opt::MemWarn, (crate::opt(Opt::MemWarn) == 0) as u32);
+                }),
+                head(t!("Рабочий стол", "Desktop")),
+                toggle(t!("Обои — картинка дня от Bing", "Bing's picture of the day as the wallpaper"), crate::opt(Opt::DailyPicture) != 0, || {
+                    crate::set_opt(Opt::DailyPicture, (crate::opt(Opt::DailyPicture) == 0) as u32);
                 }),
                 head(t!("Мышь", "Mouse")),
                 toggle(t!("Win + перетаскивание двигает окно, правой кнопкой — меняет размер", "Win + drag moves a window, with the right button it sizes it"), crate::opt(Opt::GrabMove) != 0, || {

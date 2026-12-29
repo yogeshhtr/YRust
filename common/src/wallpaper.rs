@@ -25,6 +25,9 @@ fn to_bmp(src: &str, dst: &Path) {
     }
 }
 
+/// The picture Windows is set to; None with a solid colour.
+pub fn current() -> Option<String> { value() }
+
 fn value() -> Option<String> {
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW};
     let mut buf = vec![0u16; 1024];

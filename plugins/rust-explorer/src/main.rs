@@ -26,6 +26,7 @@ use yrust_common::{t, tf, THIS_PC, is_this_pc_address};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::{ClientToScreen, GetStockObject, InvalidateRect, ScreenToClient}, System::LibraryLoader::GetModuleHandleW, UI::{Controls::*, HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::{GetCapture, GetFocus, GetKeyState, IsWindowEnabled, ReleaseCapture, SetCapture, SetFocus}, Shell::*, WindowsAndMessaging::*}};
 
 mod handlers;
+mod convert; // pictures, sound and films in another format
 use handlers::*;
 mod zipx; // our own ZIP engine (deflate, inflate, container)
 mod jobs; // our own copier, ZIP packer, ZIP/7z unpacker (background, progress in the status line)
@@ -245,6 +246,7 @@ const MENU_OPEN_TAB: u32 = 0x901A;
 const MENU_RUNAS: u32 = 0x901C;
 const MENU_RESIZE: u32 = 0x901E;
 const MENU_OWNERS: u32 = 0x901F;
+const MENU_CONVERT: u32 = 0x9024;
 const MENU_PASTE: u32 = 0x9020;
 const MENU_SHORTCUT: u32 = 0x9021;
 const MENU_EJECT: u32 = 0x9022;

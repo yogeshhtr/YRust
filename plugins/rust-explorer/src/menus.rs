@@ -245,6 +245,7 @@ pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], othe
         reuse(MENU_EXTRACT, "\u{E896}");
         reuse(MENU_ZIP, "\u{E8B7}");
         reuse(MENU_RESIZE, "\u{E7B8}");
+        reuse(MENU_CONVERT, "\u{E8AB}");
         reuse(if extra.iter().any(|e| e.0 == MENU_TERM) { MENU_TERM } else { MENU_CMD }, "\u{E756}");
         reuse(MENU_CODE, "\u{E943}");
         reuse(MENU_PIN, "\u{E718}");
@@ -375,6 +376,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     // the shell menu has no Rename here (it needs the shell's own folder view to answer it): the same edit box as F2
     if paths.len() == 1 { extra.push((MENU_RENAME, t!("Переименовать", "Rename", ja: "名前の変更", pt: "Renomear", zh: "重命名", es: "Cambiar nombre", de: "Umbenennen", fr: "Renommer", tr: "Yeniden adlandır", tw: "重新命名", ko: "이름 바꾸기", uk: "Перейменувати"))); } else if !paths.is_empty() { extra.push((MENU_RENAME, t!("Переименовать все…", "Rename all…"))); }
     if !paths.is_empty() && paths.iter().all(|p| is_pic(p) && p.is_file()) { extra.push((MENU_RESIZE, t!("Уменьшить картинки…", "Resize pictures…"))); }
+    if !convert::formats(paths).is_empty() && paths.iter().all(|p| p.is_file()) { extra.push((MENU_CONVERT, t!("Преобразовать…", "Convert to…"))); }
     if paths.len() == 1 { extra.push((MENU_OWNERS, t!("Кто использует файл?", "What is using this?"))); }
     // the shell's "Set as desktop background" needs Explorer's own verb handler (#571)
     if let [p] = paths { if is_wallpaper_image(p) { extra.push((MENU_WALLPAPER, t!("Сделать фоновым изображением рабочего стола", "Set as desktop background", ja: "デスクトップの背景に設定", pt: "Definir como plano de fundo da área de trabalho", zh: "设置为桌面背景", es: "Establecer como fondo de escritorio", de: "Als Desktophintergrund festlegen", fr: "Choisir comme arrière-plan du Bureau", tr: "Masaüstü arka planı olarak ayarla", tw: "設定為桌面背景", uk: "Зробити фоновим зображенням робочого стола"))); } }
@@ -457,6 +459,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Ok(sh::MenuChoice::Custom(MENU_PIN)) => { if let Some(action) = pin { edit_pin(h, &paths[0], action); } }
         Ok(sh::MenuChoice::Custom(MENU_RENAME)) if paths.len() > 1 => filetools::rename_many(h, paths),
         Ok(sh::MenuChoice::Custom(MENU_RESIZE)) => filetools::resize_many(h, paths),
+        Ok(sh::MenuChoice::Custom(MENU_CONVERT)) => convert::ask(h, paths),
         Ok(sh::MenuChoice::Custom(MENU_OWNERS)) => filetools::show_owners(h, &paths[0]),
         Ok(sh::MenuChoice::Custom(MENU_RENAME)) | Ok(sh::MenuChoice::Rename) => unsafe {
             let (list, ..) = selected();
