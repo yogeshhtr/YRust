@@ -15,6 +15,7 @@ use super::*;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState};
 
+pub(crate) mod desk;
 mod files;
 mod lyrics;
 mod pages;

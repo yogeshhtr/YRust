@@ -96,6 +96,11 @@ pub fn on_day(d: (i32, i32, i32)) -> Vec<Rem> {
     LIST.lock().unwrap().iter().filter(|r| (r.at.0, r.at.1, r.at.2) == d).cloned().collect()
 }
 
+/// The ones still to come: minute and text.
+pub(crate) fn ahead(now: i64) -> Vec<(i64, String)> {
+    LIST.lock().unwrap().iter().map(|r| (minutes(r.at), r.text.clone())).filter(|r| r.0 >= now).collect()
+}
+
 /// Called every second: the ones that fell due are shown (one box for all) and dropped.
 pub fn check() {
     let n = now();

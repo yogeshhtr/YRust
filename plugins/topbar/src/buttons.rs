@@ -304,6 +304,7 @@ pub(super) fn refresh_status() {
     TICK.set(n + 1);
     rem::check(); // a reminder that fell due pops up
     feeds::check();
+    unsafe { island::desk::tick() }; // the widgets on the desktop
     devbat::start();
     unsafe {
         shelf::update(); // the notch's clock and apps

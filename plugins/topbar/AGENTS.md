@@ -84,6 +84,7 @@ The taskbar replacement. `main.rs` holds types, shared state, the window procedu
 | `widgets.rs` | the built-in processor, memory, graphics and network widgets (#205) |
 | `tools.rs` | always on top, paste as plain text, keep awake, scratchpad, next window of the same program, Win + drag, low-memory warning |
 | `when.rs` | "call mum friday 6pm" into words and a time (pure, tested; from PixelPerch: `NOTICES.md`) |
+| `island/desk.rs` | the widgets on the desktop: layered windows kept right above the window with the desktop's icons (`misplaced`, `lift`), drawn only when what they show changes; places in `%APPDATA%\YRust\widgets.txt` |
 | `feeds.rs`, `ics.rs` | calendars by their secret iCal address (Bar settings > Clock), under the month; `ics.rs` reads the format (pure, tested; from PixelPerch). The address is a key: never log or show it, it is stored sealed (DPAPI) |
 | `pin_groups.rs` | groups on the bar: a folder of shortcuts in `%APPDATA%\YRust\Groups`, pinned; click = menu, drop = add, right click on an app = move to a group |
 | `wmi.rs` | WMI over COM: what used to be a PowerShell `Get-CimInstance` (~0.5 s and a new process per call). / Connects t |

@@ -163,6 +163,11 @@ pub(crate) fn on_day(d: (i32, i32, i32)) -> Vec<(String, String)> {
     found.iter().map(|e| (time(e), e.title.clone())).collect()
 }
 
+/// The events that are not over at `now` and begin before `to`: start, whole day, title.
+pub(crate) fn ahead(now: i64, to: i64) -> Vec<(i64, bool, String)> {
+    with(|v| v.iter().flat_map(|f| &f.events).filter(|e| touches(e, now, to)).map(|e| (e.start, e.all_day, e.title.clone())).collect())
+}
+
 /// Called every second: asks for calendars that are old, and tells of an event ten minutes before it.
 pub(crate) fn check() {
     if with(|v| v.is_empty()) {

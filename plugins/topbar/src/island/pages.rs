@@ -121,12 +121,17 @@ fn go(p: Page) {
         weather::refresh(super::now());
     }
     if p == Page::Notes {
-        let s = std::fs::read(file("notes.md")).unwrap_or_default();
-        let s = String::from_utf8_lossy(&s);
-        let mut v: Vec<String> = s.lines().rev().filter(|l| !l.trim().is_empty()).take(LINES).map(|l| l.trim_start_matches('\u{FEFF}').to_string()).collect();
-        v.reverse();
-        NOTES.set(v);
+        NOTES.set(last_lines(LINES));
     }
+}
+
+/// The last lines of the notes.
+pub(super) fn last_lines(most: usize) -> Vec<String> {
+    let s = std::fs::read(file("notes.md")).unwrap_or_default();
+    let s = String::from_utf8_lossy(&s);
+    let mut v: Vec<String> = s.lines().rev().filter(|l| !l.trim().is_empty()).take(most).map(|l| l.trim_start_matches('\u{FEFF}').to_string()).collect();
+    v.reverse();
+    v
 }
 
 /// Takes files dropped on the island (its window accepts them as WM_DROPFILES: an elevated one gets no OLE drops).
@@ -215,7 +220,7 @@ fn under(v: &[(RECT, Spot)], (x, y): (i32, i32)) -> Option<Spot> {
 }
 
 /// "18:00", "Tomorrow 18:00", "Fri 18:00", "12 Jan".
-unsafe fn due_text(due: i64, now: i64) -> String {
+pub(super) unsafe fn due_text(due: i64, now: i64) -> String {
     let at = crate::rem::at_of(due);
     let day = crate::when::Day::from_number(due.div_euclid(crate::when::DAY_MIN));
     let days = due.div_euclid(crate::when::DAY_MIN) - now.div_euclid(crate::when::DAY_MIN);
@@ -231,7 +236,7 @@ unsafe fn due_text(due: i64, now: i64) -> String {
 }
 
 /// A day as Windows writes it: "ddd", "d MMM".
-unsafe fn day_text(d: crate::when::Day, picture: &str) -> String {
+pub(super) unsafe fn day_text(d: crate::when::Day, picture: &str) -> String {
     let t = SYSTEMTIME { wYear: d.year as u16, wMonth: d.month.into(), wDay: d.day.into(), ..zeroed() };
     let mut b = [0u16; 32];
     let n = GetDateFormatW(0x0400, 0, &t, wide(picture).as_ptr(), b.as_mut_ptr(), 32).max(1) as usize - 1;
@@ -346,7 +351,7 @@ pub(super) unsafe fn draw(dc: HDC, w: i32, h: i32, c: &Colours, fonts: &Fonts) {
     text(dc, empty, RECT { left: sc(14), top: sc(90), right: w - sc(14), bottom: sc(120) }, c.dim, DT_CENTER);
 }
 
-unsafe fn weather_page(dc: HDC, w: i32, c: &Colours, fonts: &Fonts) {
+pub(super) unsafe fn weather_page(dc: HDC, w: i32, c: &Colours, fonts: &Fonts) {
     let (l, r) = (sc(18), w - sc(18));
     let s = weather::state();
     let Some(now) = s.report else {
@@ -507,7 +512,7 @@ fn commit() {
     }
 }
 
-fn add_note(s: &str) -> std::io::Result<()> {
+pub(super) fn add_note(s: &str) -> std::io::Result<()> {
     use std::io::Write;
     let f = file("notes.md");
     let _ = f.parent().map(std::fs::create_dir_all);
@@ -517,7 +522,7 @@ fn add_note(s: &str) -> std::io::Result<()> {
 }
 
 /// The notes in YRust's Notepad, else in Windows' own. Never with the bar's own rights.
-fn open_notes() {
+pub(super) fn open_notes() {
     let f = file("notes.md");
     if !f.exists() {
         let _ = f.parent().map(std::fs::create_dir_all);
