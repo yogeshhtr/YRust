@@ -97,7 +97,7 @@ fn wants_ui_access(exe: &Path) -> bool {
     unsafe {
         let module = LoadLibraryExW(path.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_AS_DATAFILE);
         if module.is_null() { return false; }
-        let found = FindResourceW(module, 1 as *const u16, 24 as *const u16); // RT_MANIFEST
+        let found = FindResourceW(module, std::ptr::without_provenance(1), std::ptr::without_provenance(24)); // resource 1, RT_MANIFEST
         let mut asks = false;
         if !found.is_null() {
             let (data, len) = (LoadResource(module, found), SizeofResource(module, found) as usize);
