@@ -116,11 +116,11 @@ fn seconds_change_time_without_changing_date() {
     assert_eq!(short.1, long.1);
 }
 
-/// %ProgramData%\YRust\clock-offset.txt: hours from UTC to show instead of the system time zone ("8" = Beijing
+/// %APPDATA%\YRust\Look\clock-offset.txt: hours from UTC to show instead of the system time zone ("8" = Beijing
 /// time); absent or not a whole number from -12 to 14 = the system's local time. clock-24h.txt: "1" = 24-hour HH:mm,
 /// "0" = the locale's format; absent = 24-hour when a fixed offset is set, the locale's format otherwise.
 pub(super) fn clock_cfg_file(name: &str) -> Option<PathBuf> {
-    std::env::var_os("ProgramData").map(|p| PathBuf::from(p).join("YRust").join(name))
+    yrust_common::style::data_file(name)
 }
 
 pub(super) fn clock_offset_of(s: &str) -> Option<i32> {

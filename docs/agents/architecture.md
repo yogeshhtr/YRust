@@ -40,7 +40,7 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
    downloads only changed exes, and swaps each in by renaming the running one to `.old` (`src/update/`). The signing public key
    is `update-key.pub`.
 5. Programs find each other by path (`targets()` in `src/update/mod.rs` lists where each exe lives), by `yrust-common` helpers
-   (`launch`, `settings`, `style`) and by the settings under `%ProgramData%\YRust` and `%APPDATA%\YRust`.
+   (`launch`, `settings`, `style`) and by the settings under `%APPDATA%\YRust` (the look and the bar in its `Look` folder).
 6. Language and style are global: the language file is read by every program and a "style changed" window message makes them repaint.
 
 ## Where to start for common tasks

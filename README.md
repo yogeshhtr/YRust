@@ -126,11 +126,11 @@ The settings window also sets the bar position (bottom, top, left or right: a si
 
 To change looks with Windows, open **Saved looks → Follow Windows** and choose a saved look for both **Light** and **Dark**. YRust uses the Windows **app** mode, including when Windows uses different app and system modes. **Use the fixed look** restores your previous manual settings. Picking a theme or applying a look directly also exits automatic switching.
 
-The optional `%ProgramData%\YRust\windows-looks.txt` contains `light=<saved look name>` and `dark=<saved look name>`, one per line. An incomplete pair or a deleted look leaves the fixed appearance in use. Switching Windows modes does not write the saved looks or the manual appearance files.
+The optional `%APPDATA%\YRust\Look\windows-looks.txt` contains `light=<saved look name>` and `dark=<saved look name>`, one per line. An incomplete pair or a deleted look leaves the fixed appearance in use. Switching Windows modes does not write the saved looks or the manual appearance files.
 
-The choice is stored in `%ProgramData%\YRust\style.txt`.
+The choice is stored in `%APPDATA%\YRust\Look\style.txt`.
 
-For a teal floating dock, append the two lines from [Mist Teal](assets/themes/mist-teal.txt) to `%ProgramData%\YRust\themes.txt` (a UTF-8 text file). Open **Bar settings → Saved looks** and pick **Mist Teal Light** or **Mist Teal Dark**.
+For a teal floating dock, append the two lines from [Mist Teal](assets/themes/mist-teal.txt) to `%APPDATA%\YRust\Look\themes.txt` (a UTF-8 text file). Open **Bar settings → Saved looks** and pick **Mist Teal Light** or **Mist Teal Dark**.
 
 Turn on **Transparent preview background** in the bar settings (transparency section) to make the edges of Alt+Tab and taskbar window previews translucent. Window cards, titles and live thumbnails stay solid. This option is off by default and independent of **Bar opacity**.
 

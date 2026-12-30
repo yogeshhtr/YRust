@@ -68,7 +68,9 @@ real measurement (`scripts\bench.ps1`). The note about the unsigned exe and Smar
 
 ## Several accounts on one PC
 
-Programs, services and `%ProgramData%\YRust` settings are shared; sign-in tasks and HKCU are not.
+Programs, services and the Game / Work profile (`%ProgramData%\YRust\profile.txt`, it stops services) are shared. Sign-in tasks,
+HKCU and every setting are not: a new one goes to `common::style::data_file` (`%APPDATA%\YRust\Look`) or `%APPDATA%\YRust`, never to
+`%ProgramData%`. `style::seed` starts an account from the settings the whole PC shared up to build 62.
 
 - `user_task` (`src/install/session.rs`) registers the installing account's task under its plain name (`topbar`) and a copy
   `topbar-<SID>` for everybody else with a profile. A shared "Users" task will not do: Windows lets a program that is not

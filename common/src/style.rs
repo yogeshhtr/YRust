@@ -1,4 +1,4 @@
-//! The UI style shared by the YRust programs: %ProgramData%\YRust\style.txt holds its name (the topbar settings window writes it).
+//! The UI style shared by the YRust programs: %APPDATA%\YRust\Look\style.txt holds its name (the topbar settings window writes it).
 //! Programs re-read it within a second of a change and repaint at once on the broadcast `set_style` sends (`msg()`).
 use std::{
     io,
@@ -31,20 +31,72 @@ pub const ICON_SIZES: [u8; 6] = [50, 60, 70, 80, 90, 100];
 pub const SIDES: [Side; 4] = [Side::Bottom, Side::Top, Side::Left, Side::Right];
 pub const AUTOHIDES: [AutoHide; 3] = [AutoHide::Off, AutoHide::Smart, AutoHide::Always];
 
-/// Every shared file under %ProgramData%\YRust that non-elevated settings apps may update.
-pub const SHARED_FILES: &[&str] = &[
+/// The look and bar settings. Up to build 62 one set in %ProgramData%\YRust served the whole computer; every account starts
+/// from a copy of it (`seed`).
+const LOOK_FILES: &[&str] = &[
     "style.txt", "colors.txt", "side.txt", "autohide.txt", "bar-size.txt", "icon-size.txt",
     "bar-opacity.txt", "align-left.txt", "start-left.txt", "floating.txt", "themes.txt",
     "lang.txt", "glass.txt", "dock-apps.txt", "oxid-welcome.txt", "icons.txt",
     "windows-looks.txt", "tray-all.txt", "alttab-monitor.txt", "ui-font.txt",
+    "dock-seen.txt", "autopurge.txt", "clock-offset.txt", "clock-24h.txt",
 ];
 
-/// %ProgramData%\YRust, where shared look and bar settings live.
+/// %APPDATA%\YRust\Look: the look and bar settings of this Windows account; no other account sees or changes them.
 pub fn data_dir() -> Option<PathBuf> {
-    Some(PathBuf::from(crate::launch::program_data_dir()).join("YRust"))
+    static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let dir = PathBuf::from(crate::launch::app_data_dir()?).join(r"YRust\Look");
+        seed(&PathBuf::from(crate::launch::program_data_dir()).join("YRust"), &dir);
+        Some(dir)
+    })
+    .clone()
 }
 
-/// %ProgramData%\YRust\`name`.
+/// The first start in an account: `dir` begins as a copy of the settings the computer shared before. Made aside and renamed,
+/// so that programs starting together never see half of it; the first one wins.
+fn seed(shared: &Path, dir: &Path) {
+    let Some(parent) = dir.parent().filter(|_| !dir.exists()) else { return };
+    let aside = parent.join(format!(".Look.{}", std::process::id()));
+    if std::fs::create_dir_all(&aside).is_err() {
+        return;
+    }
+    for name in LOOK_FILES {
+        // read and written, not copied: the shared file's own rights stay behind
+        if let Ok(bytes) = std::fs::read(shared.join(name)) {
+            let _ = std::fs::write(aside.join(name), bytes);
+        }
+    }
+    if std::fs::rename(&aside, dir).is_err() {
+        let _ = std::fs::remove_dir_all(&aside);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn an_account_starts_from_the_shared_look_once() {
+    let root = std::env::temp_dir().join(format!("yrust-seed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (shared, me) = (root.join("shared"), root.join(r"me\YRust\Look"));
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::write(shared.join("style.txt"), "dock").unwrap();
+    std::fs::write(shared.join("profile.txt"), "game").unwrap(); // the computer's own, not a look
+    seed(&shared, &me);
+    assert_eq!(std::fs::read_to_string(me.join("style.txt")).unwrap(), "dock");
+    assert!(!me.join("profile.txt").exists());
+    // later changes stay with the account that made them, and a setting put back to its default stays so
+    std::fs::write(shared.join("style.txt"), "mac").unwrap();
+    std::fs::remove_file(me.join("style.txt")).unwrap();
+    seed(&shared, &me);
+    assert!(!me.join("style.txt").exists());
+    assert_eq!(std::fs::read_dir(me.parent().unwrap()).unwrap().count(), 1); // nothing left aside
+    // a computer without the old settings
+    let other = root.join(r"other\YRust\Look");
+    seed(&root.join("missing"), &other);
+    assert!(other.is_dir());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// %APPDATA%\YRust\Look\`name`.
 pub fn data_file(name: &str) -> Option<PathBuf> {
     data_dir().map(|d| d.join(name))
 }
@@ -146,7 +198,7 @@ pub fn write_atomic_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 fn write_file_in(dir: Option<&Path>, name: &str, text: &str) -> io::Result<()> {
-    let dir = dir.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "ProgramData"))?;
+    let dir = dir.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "APPDATA"))?;
     std::fs::create_dir_all(dir)?;
     let target = dir.join(name);
     let res = write_tmp(dir, std::ffi::OsStr::new(name), text.as_bytes()).and_then(|tmp| {
@@ -184,7 +236,7 @@ fn is_writable_in(dir: Option<&Path>, name: &str) -> bool {
     !path.exists() || std::fs::OpenOptions::new().append(true).open(&path).is_ok()
 }
 
-/// True when `name` under %ProgramData%\YRust does not exist yet or can be opened for writing.
+/// True when `name` under %APPDATA%\YRust\Look does not exist yet or can be opened for writing.
 pub fn is_writable(name: &str) -> bool {
     is_writable_in(data_dir().as_deref(), name)
 }
@@ -294,7 +346,7 @@ impl Folder {
     }
 }
 
-/// Whether a value of %ProgramData%\YRust read at `at` may have changed on the disk.
+/// Whether a value of %APPDATA%\YRust\Look read at `at` may have changed on the disk.
 fn stale(at: u64) -> bool {
     static DATA: Folder = Folder::new();
     DATA.stale(at, now_ms(), || {
@@ -319,7 +371,7 @@ fn a_value_is_read_again_only_after_the_folder_changed_or_ten_seconds() {
     assert!(f.stale(read + 3400, read + 13_500, || 6));
 }
 
-/// A 0/1 switch in %ProgramData%\YRust\<file>, read again when it changed (`stale`). No file = the caller's default.
+/// A 0/1 switch in %APPDATA%\YRust\Look\<file>, read again when it changed (`stale`). No file = the caller's default.
 struct Flag {
     file: &'static str,
     val: AtomicU8, // 0 off, 1 on, MAX not read yet
@@ -363,7 +415,7 @@ impl Flag {
     }
 }
 
-/// A small integer setting in %ProgramData%\YRust\<file>, read again when it changed (`stale`).
+/// A small integer setting in %APPDATA%\YRust\Look\<file>, read again when it changed (`stale`).
 struct CachedU8 {
     file: &'static str,
     val: AtomicU8,
@@ -398,7 +450,7 @@ impl CachedU8 {
     }
 }
 
-/// A structured setting in %ProgramData%\YRust\<file>, read again when it changed (`stale`).
+/// A structured setting in %APPDATA%\YRust\Look\<file>, read again when it changed (`stale`).
 struct Cached<T> {
     file: &'static str,
     val: std::sync::Mutex<T>,
@@ -620,7 +672,7 @@ fn saved_side(text: Option<&str>) -> u8 {
     text.map(|s| (Side::parse(s), s.trim())).filter(|(side, s)| side.name().eq_ignore_ascii_case(s)).map_or(0, |(side, _)| side_code(side))
 }
 
-/// The bar's edge (bottom unless %ProgramData%\YRust\side.txt names another edge). Re-read once a second.
+/// The bar's edge (bottom unless %APPDATA%\YRust\Look\side.txt names another edge). Re-read once a second.
 pub fn side() -> Side {
     match SIDE.get(|s| saved_side(s.as_deref())) {
         1 => Side::Left,
@@ -747,7 +799,7 @@ fn custom_pal(base: &Pal, o: [u32; 7]) -> Pal {
 }
 
 /// Names of the colours the user can set, in the order of `Pal`'s fields (bg, line, hover, active, accent, text, dim).
-/// The macOS style's own settings, from %ProgramData%\YRust\glass.txt (`name=value` lines, written by the Glass
+/// The macOS style's own settings, from %APPDATA%\YRust\Look\glass.txt (`name=value` lines, written by the Glass
 /// settings app). Re-read once a second, like colors.txt.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct GlassCfg {
@@ -872,7 +924,7 @@ pub fn glass_file() -> Option<PathBuf> {
     data_file("glass.txt")
 }
 
-/// %ProgramData%\YRust\oxid-welcome.txt: the welcome page of Oxid's settings has been shown.
+/// %APPDATA%\YRust\Look\oxid-welcome.txt: the welcome page of Oxid's settings has been shown.
 pub fn welcome_file() -> Option<PathBuf> {
     data_file("oxid-welcome.txt")
 }
@@ -940,7 +992,7 @@ pub fn glass_text(c: &GlassCfg) -> String {
 
 static DOCK_APPS: Cached<Vec<String>> = Cached::new("dock-apps.txt", Vec::new());
 
-/// The apps (exe file names, lower case) that do the opposite of `GlassCfg::fill`: %ProgramData%\YRust\dock-apps.txt,
+/// The apps (exe file names, lower case) that do the opposite of `GlassCfg::fill`: %APPDATA%\YRust\Look\dock-apps.txt,
 /// one a line. Re-read once a second.
 pub fn dock_apps() -> Vec<String> {
     DOCK_APPS.get(|t| t.map(|t| t.lines().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect()).unwrap_or_default())
@@ -1058,7 +1110,7 @@ pub fn reset_custom() {
 
 fn save_colors(c: [u32; 7]) -> io::Result<()> {
     let text = colors_text(&c, "\n");
-    let f = data_file("colors.txt").ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "ProgramData"))?;
+    let f = data_file("colors.txt").ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "APPDATA"))?;
     if !text.is_empty() || f.exists() {
         write_file("colors.txt", &text)?;
     }
@@ -1088,7 +1140,7 @@ pub fn set_bar_opacity(v: u8) {
 }
 
 /// A saved look (a "template"): the style, the user's colours and the bar's opacity. One per line of
-/// %ProgramData%\YRust\themes.txt: `name<TAB>style<TAB>opacity<TAB>bg=RRGGBB;text=RRGGBB;`.
+/// %APPDATA%\YRust\Look\themes.txt: `name<TAB>style<TAB>opacity<TAB>bg=RRGGBB;text=RRGGBB;`.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Theme {
     pub name: String,
@@ -1345,7 +1397,7 @@ pub fn system_font_substitute() -> Option<&'static str> {
 
 static CUSTOM_FONT: Cached<Option<String>> = Cached::new("ui-font.txt", None);
 
-/// Custom UI font explicitly chosen in YRust Settings (%ProgramData%\YRust\ui-font.txt), re-read once a second.
+/// Custom UI font explicitly chosen in YRust Settings (%APPDATA%\YRust\Look\ui-font.txt), re-read once a second.
 pub fn custom_ui_font() -> Option<String> {
     CUSTOM_FONT.get(|t| t.and_then(|s| parse_font_substitute(s).map(str::to_string)))
 }
@@ -1710,13 +1762,13 @@ mod tests {
     }
 
     #[test]
-    fn shared_files_and_option_tables_are_complete() {
+    fn look_files_and_option_tables_are_complete() {
         let mut seen = std::collections::HashSet::new();
-        for &name in SHARED_FILES {
-            assert!(seen.insert(name), "duplicate shared file {name}");
+        for &name in LOOK_FILES {
+            assert!(seen.insert(name), "duplicate file {name}");
         }
         for required in ["icons.txt", "windows-looks.txt", "tray-all.txt", "alttab-monitor.txt", "style.txt", "colors.txt", "ui-font.txt"] {
-            assert!(seen.contains(required), "missing shared file {required}");
+            assert!(seen.contains(required), "missing file {required}");
         }
         assert!(ICON_SIZES.iter().all(|&v| valid_icon_size(v) == Some(v)));
         assert!(OPACITIES.iter().all(|&v| v <= 100));

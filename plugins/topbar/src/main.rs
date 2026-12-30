@@ -1738,7 +1738,6 @@ fn main() {
         BAR.store(hwnd as isize, Relaxed);
         touchpad::listen(hwnd); // three-finger swipe down: Explorer's own does nothing while its taskbar is hidden
         i18n::shortcuts::allow_broadcast(hwnd as _); // the bar may run elevated, rust-shortcuts does not
-        shared::let_users_write();
         hist::init(hwnd);
         island::update(); // the Dynamic Island, when it is switched on
         bar_anim(hwnd); // the bar slides in (it starts hidden above the screen)

@@ -373,9 +373,12 @@ mod tests {
         assert_eq!(super::install::home(), real_pf_path.join("YRust"));
         assert_eq!(super::install::self_exe(), real_pf_path.join(r"YRust\YRust.exe"));
         assert_eq!(super::install::version_file(), real_pf_path.join(r"YRust\version.txt"));
-        assert_eq!(super::style::data_dir(), Some(real_pd_path.join("YRust")));
-        assert_eq!(super::style::data_file("style.txt"), Some(real_pd_path.join(r"YRust\style.txt")));
-        assert_eq!(super::mem::auto_file(), Some(real_pd_path.join(r"YRust\autopurge.txt")));
+        // the look belongs to the account
+        let look = PathBuf::from(super::launch::app_data_dir().unwrap()).join(r"YRust\Look");
+        assert!(!look.starts_with(&real_pd_path) && !look.starts_with(&bogus_pd));
+        assert_eq!(super::style::data_dir(), Some(look.clone()));
+        assert_eq!(super::style::data_file("style.txt"), Some(look.join("style.txt")));
+        assert_eq!(super::mem::auto_file(), Some(look.join("autopurge.txt")));
         assert_eq!(super::file_manager(), Some(real_pf_path.join(r"rust-explorer\rust-explorer.exe")).filter(|p| p.is_file()));
         assert_eq!(
             super::apps::own_start_menus(),

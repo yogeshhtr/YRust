@@ -101,17 +101,27 @@ pub fn program_files_dir() -> String {
     s
 }
 
-/// `%ProgramData%` as Windows reports it, not as the launcher environment says.
-pub fn program_data_dir() -> String {
-    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_ProgramData, SHGetKnownFolderPath}};
+/// A known folder as Windows reports it, not as the launcher environment says.
+fn known_folder(id: &windows_sys::core::GUID) -> Option<String> {
+    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::SHGetKnownFolderPath};
     let mut p: *mut u16 = std::ptr::null_mut();
-    if unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramData, 0, std::ptr::null_mut(), &mut p) } != 0 || p.is_null() {
-        return r"C:\ProgramData".into();
+    if unsafe { SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut p) } != 0 || p.is_null() {
+        return None;
     }
     let n = unsafe { (0..).take_while(|&i| *p.add(i) != 0).count() };
     let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
     unsafe { CoTaskMemFree(p as *mut _) };
-    s
+    Some(s)
+}
+
+/// `%ProgramData%`: shared by every account.
+pub fn program_data_dir() -> String {
+    known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_ProgramData).unwrap_or_else(|| r"C:\ProgramData".into())
+}
+
+/// `%APPDATA%` of the account this program runs as.
+pub fn app_data_dir() -> Option<String> {
+    known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_RoamingAppData)
 }
 
 /// The full path of a Windows tool for a caller that may run elevated: CreateProcess searches the caller's own

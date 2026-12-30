@@ -1,6 +1,5 @@
-//! Personalization: the YRust look (a gallery of styles, own colours, the bar) over the files in %ProgramData%\YRust
-//! that every YRust program reads. The bar creates most of them elevated; it lets users write them (topbar/src/shared.rs),
-//! an older bar does not, and then a change is refused with a note.
+//! Personalization: the YRust look (a gallery of styles, own colours, the bar) over this account's files in
+//! %APPDATA%\YRust\Look that every YRust program reads. A file that cannot be written gives a note.
 use super::*;
 use yrust_common::style::{self as st, ALL, AUTOHIDES, ICON_SIZES, OPACITIES, PALS, SIDES};
 
