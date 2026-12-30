@@ -305,6 +305,7 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(m, 5, "\u{E946}", t!("Свойства", "Properties", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості"), false);
         menu::sep(m);
         menu::item(m, 35, "\u{E7F4}", t!("Параметры экрана", "Display settings", ja: "ディスプレイ設定", pt: "Configurações de exibição", zh: "显示设置", es: "Configuración de pantalla", de: "Anzeigeeinstellungen", fr: "Paramètres d’affichage", tr: "Ekran ayarları", tw: "顯示設定", uk: "Параметри екрана"), false);
+        menu::item(m, 37, "\u{E91B}", t!("Сменить обои…", "Change wallpaper…"), false);
         menu::item(m, 36, "\u{E771}", t!("Персонализация", "Personalize", ja: "個人用設定", pt: "Personalizar", zh: "个性化", es: "Personalizar", de: "Anpassen", fr: "Personnaliser", tr: "Kişiselleştir", tw: "個人化", uk: "Персоналізація"), false);
     }
     let id = menu::track_at(h, m, at);
@@ -332,6 +333,7 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         33 | 34 => return open_admin(h, &dir, id == 34),
         35 => return yrust_common::settings::open("ms-settings:display"),
         36 => return yrust_common::settings::open("ms-settings:personalization"),
+        37 => return yrust_common::settings::open("ms-settings:personalization-background"),
         20..=23 | 30 | 31 if !desk() && ui::searching() => { // the hits in place: a reload would close the search
             let (col, asc) = if id < 30 { (id as usize - 20, SORT_ASC.load(Relaxed)) } else { (SORT_COL.load(Relaxed), id == 30) };
             return sort_column(h, ST.with_borrow(|st| st.list), col, asc);

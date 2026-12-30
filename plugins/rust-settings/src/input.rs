@@ -61,6 +61,10 @@ pub(super) fn click(x: i32, y: i32, cw: i32) -> Option<Act> {
             Row::Arrange(_) => Some(Act::Arr(x, y)),
             Row::Styles(k) => Some(Act::Gallery(x, *k)),
             Row::Swatches(_) => Some(Act::Swatch(x)),
+            Row::Walls(ids, _) => {
+                let (l, r) = col(cw, a.dpi);
+                walls::hit(x, l, r, ids).map(|i| Act::Cmd(Cmd::Wall(walls::Do::Set(i))))
+            }
             Row::Preview(_) => None,
             Row::Toggle { key, name, on_when, default, .. } => {
                 let on = is_on(sys::dword(HKEY_CURRENT_USER, key, name), *on_when, *default);
@@ -189,6 +193,14 @@ pub(super) unsafe fn refresh_page(hwnd: HWND) {
     }
 }
 
+/// Leaves the wallpaper gallery: the Personalization page gets its own rows back.
+fn close_walls() {
+    if walls::close() {
+        let fresh = pages(); // read before the borrow: COM calls inside can run the window procedure
+        APP.with_borrow_mut(|a| a.pages = fresh);
+    }
+}
+
 /// Opens page `i` (the pages that change by themselves are read fresh).
 pub(super) unsafe fn goto(hwnd: HWND, i: usize) {
     unsafe {
@@ -198,6 +210,7 @@ pub(super) unsafe fn goto(hwnd: HWND, i: usize) {
             SetFocus(hwnd);
             DestroyWindow(search);
         }
+        close_walls();
         APP.with_borrow_mut(|a| {
             (a.pick, a.armed, a.focus) = (None, None, None);
             (a.page, a.scroll, a.hover, a.home) = (i, 0, None, false);
@@ -497,6 +510,16 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         ping();
                     }
                     Cmd::PickUpdate(id) => wu::pick(&id),
+                    Cmd::Wall(d) => {
+                        if matches!(d, walls::Do::Open | walls::Do::Close) {
+                            APP.with_borrow_mut(|a| (a.scroll, a.hover) = (0, None));
+                        }
+                        if matches!(d, walls::Do::Close) {
+                            close_walls();
+                        } else {
+                            walls::run(d);
+                        }
+                    }
                     Cmd::Bloat(d) => {
                         if matches!(d, bloat::Do::Open | bloat::Do::Close) {
                             APP.with_borrow_mut(|a| (a.scroll, a.hover) = (0, None));

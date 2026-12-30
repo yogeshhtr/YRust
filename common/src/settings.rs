@@ -353,6 +353,7 @@ fn own_page(uri: &str) -> Option<Own> {
         "ms-settings:display" | "ms-settings:nightlight" => Some(Own::Page("display")),
         "ms-settings:sound" => Some(Own::Page("sound")),
         "ms-settings:personalization" | "ms-settings:colors" | "ms-settings:personalization-colors" | "ms-settings:themes" => Some(Own::Page("personalization")),
+        "ms-settings:personalization-background" => Some(Own::Page("background")),
         "ms-settings:powersleep" | "ms-settings:storagesense" | "ms-settings:batterysaver" => Some(Own::Page("power")),
         "ms-settings:network-status" | "ms-settings:network-wifi" | "ms-settings:network-wifisettings" | "ms-settings:network-vpn" | "ms-settings:network-proxy" | "ms-settings:network-mobilehotspot" => Some(Own::Page("network")),
         "ms-settings:bluetooth" | "ms-settings:network-airplanemode" => Some(Own::Page("bluetooth")),
@@ -503,7 +504,7 @@ mod tests {
         assert_eq!(own_page("ms-settings:themes"), Some(Own::Page("personalization")));
         assert_eq!(own_page("ms-settings:powersleep"), Some(Own::Page("power")));
         assert_eq!(own_page("ms-settings:network-status"), Some(Own::Page("network")));
-        assert_eq!(own_page("ms-settings:personalization-background"), None);
+        assert_eq!(own_page("ms-settings:personalization-background"), Some(Own::Page("background")));
         assert_eq!(own_page("ms-settings:network-wifi"), Some(Own::Page("network")));
         assert_eq!(own_page("ms-settings:bluetooth"), Some(Own::Page("bluetooth")));
         assert_eq!(own_page("ms-settings:network-mobilehotspot"), Some(Own::Page("network")));

@@ -1,0 +1,114 @@
+nature	Lake Sherburne	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/lake-sherburne.jpg	1677909	12956
+nature	Desert hike	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/extreme-desert-hike.jpg	434289	4814
+nature	Tea gardens	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/tea-gardens.jpg	1604871	13437
+nature	Blue periwinkle	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/blue-periwinkle.jpg	640129	10946
+nature	Canazei ridges	Benjamin Voros	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/benjamin-voros-250200.jpg	4334367	15932
+nature	Canyon at dusk	Jad Limcaco	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/jad-limcaco-183877.jpg	3925055	12724
+nature	Dunes at night	Jared Evans	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/jared-evans-119758.jpg	2210977	7088
+nature	Monument Valley	Jasper van der Meij	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/jasper-van-der-meij-97274-edit.jpg	4827011	15873
+nature	Mountain lake	Sean Afnan	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/sean-afnan-244576.jpg	3006215	15134
+nature	Frosty forest	invisiblepower	public domain	GNOME/gnome-backgrounds/8e896a3cb912e3372b894f408d017234a5207759/backgrounds/ColdWarm.jpg	3594868	27159
+nature	Autumn leaf	Matthias Groeneveld	public domain	GNOME/gnome-backgrounds/8e896a3cb912e3372b894f408d017234a5207759/backgrounds/Leaf.jpg	2295322	10472
+nature	Forest glow	Johannes Plenio	public domain	GNOME/gnome-backgrounds/8e896a3cb912e3372b894f408d017234a5207759/backgrounds/Loveles.jpg	5059568	12277
+nature	Forest road	Joshua Welch	public domain	GNOME/gnome-backgrounds/df67ac68bd87b15457849f5a73a668a8c935aebb/backgrounds/Road.jpg	2489584	17962
+nature	Sea sunset	Sebastian Voortman	public domain	GNOME/gnome-backgrounds/df67ac68bd87b15457849f5a73a668a8c935aebb/backgrounds/SeaSunset.jpg	2247224	9414
+nature	Sandstone waves	Ashim D'Silva	public domain	elementary/wallpapers/e5d614c1ad9190c2b2568f88ee9614a787c686ed/backgrounds/Ashim%20DSilva.jpg	1221365	13067
+nature	Sunset by the pier	Unsplash	public domain	elementary/wallpapers/e5d614c1ad9190c2b2568f88ee9614a787c686ed/backgrounds/Sunset%20by%20the%20Pier.jpg	1244157	8601
+nature	Odin	Brendon Porter, Ryan Gorley	CC BY-SA 4.0	elementary/wallpapers/e5d614c1ad9190c2b2568f88ee9614a787c686ed/backgrounds/odin.jpg	9349807	15054
+nature	Odin, northern lights	Brendon Porter, Ryan Gorley	CC BY-SA 4.0	elementary/wallpapers/e5d614c1ad9190c2b2568f88ee9614a787c686ed/backgrounds/odin-dark.jpg	7486647	10175
+nature	Woodland path	Nathan Bullock	CC BY-SA 4.0	nthnca/wallpaper/c5918e5ea100409060e1ce4926d3d6ef4d934813/20130601-1027-GF1-wallpaper.jpg	1571118	20047
+nature	Spring buds	Nathan Bullock	CC BY-SA 4.0	nthnca/wallpaper/c5918e5ea100409060e1ce4926d3d6ef4d934813/20180317-1542-GX7-wallpaper.jpg	1995708	9775
+nature	Tall grass	Nathan Bullock	CC BY-SA 4.0	nthnca/wallpaper/c5918e5ea100409060e1ce4926d3d6ef4d934813/20130606-1152-GF1-wallpaper.jpg	982269	20827
+nature	Dark ivy	Garrett LeSage	CC BY-SA 3.0	GNOME/gnome-backgrounds/df67ac68bd87b15457849f5a73a668a8c935aebb/backgrounds/Dark_Ivy.jpg	465201	8072
+nature	By the water	Maciej Wiklo	LGPL 3.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/BytheWater/contents/images/2560x1600.jpg	494563	15936
+nature	Cold Ripple	Risto Saukonpää	LGPL 3.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/ColdRipple/contents/images/2560x1600.jpg	526600	5873
+nature	Darkest Hour	Risto Saukonpää	LGPL 3.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/DarkestHour/contents/images/2560x1600.jpg	318080	3285
+nature	Evening Glow	Ian Hex	LGPL 3.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/EveningGlow/contents/images/2560x1600.jpg	632699	17155
+nature	Fallen Leaf	Martin Klapetek	LGPL 3.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/FallenLeaf/contents/images/2560x1600.jpg	543137	13350
+nature	Kite	Risto Saukonpää	LGPL 3.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/Kite/contents/images/2560x1600.jpg	487350	7253
+nature	One Stands Out	Risto Saukonpää	LGPL 3.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/OneStandsOut/contents/images/2560x1600.jpg	892075	24733
+nature	Path	Risto Saukonpää	LGPL 3.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/Path/contents/images/2560x1600.jpg	910087	14140
+nature	Summer, 1 am	Risto Saukonpää	LGPL 3.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/summer_1am/contents/images/2560x1600.jpg	442791	5318
+space	Saturn	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/saturnian-profile.jpg	457500	5455
+space	Lunar eclipse	Jake Hills	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/jake-hills-36605.jpg	1183051	3156
+space	The Moon up close	NASA	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/nasa-45068.jpg	1989640	18561
+space	Earth at night	NASA	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/nasa-53884.jpg	1092783	10458
+space	Blue nebula	NASA	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/nasa-89125.jpg	12142088	8906
+space	Amber nebula	NASA	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/nasa-89127.jpg	2089160	10332
+space	Full moon	Tim McCartney	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/tim-mccartney-39907.jpg	4501130	2396
+space	Dragon in orbit	SpaceX	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/spacex-81773.jpg	846081	10393
+space	Star trails	Ahmadreza Sajadi	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/ahmadreza-sajadi-10140-edit.jpg	2164658	10565
+space	Radio telescope	Galen Crout	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/galen-crout-175291.jpg	477781	7175
+city	Singapore	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/singaporean-cityscape.jpg	1154742	12756
+city	Beacon Street sunset	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/beacon-street-sunset.jpg	1823846	11050
+city	Colosseum	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/roman-colosseum.jpg	1502952	13662
+city	Casa Mila	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/casa-mila.jpg	1065262	18489
+city	Piazza Gae Aulenti	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/piazza-gae-aulenti.jpg	446675	6792
+city	High Trestle Trail	Tony Webster	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/tony-webster-97532.jpg	3907885	9812
+city	Violet facade	Ferdinand Stohr	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/ferdinand-stohr-149422.jpg	4335872	23074
+city	Turquoise facade	Ricardo Gomez Angel	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/ricardo-gomez-angel-180819-blue.jpg	9786373	27273
+city	White facade	Samuel Zeller	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/samuel-zeller-337041.jpg	3537181	16130
+city	Steel spiral	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/abstract-spiral.jpg	1249478	17622
+city	Grey curves	Sigi Sagi	LGPL 3.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/Grey/contents/images/2560x1600.jpg	234512	17297
+animals	Otters	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/oakland-zoo-otters.jpg	1153407	15748
+animals	Osprey	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/perched-osprey.jpg	1881525	16148
+animals	Heron	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/pondering-heron.jpg	2053848	12806
+animals	Anhinga	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/sunning-anhinga.jpg	2715360	20060
+animals	Shrike	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/perched-shrike.jpg	1674081	8721
+animals	Canyon wren	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/canyon-wren.jpg	379980	7486
+animals	Jellyfish	Ng	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/ng-32703.jpg	380850	4932
+animals	Turtle	Nathan Bullock	CC BY-SA 4.0	nthnca/wallpaper/c5918e5ea100409060e1ce4926d3d6ef4d934813/20120723-1600-GF1-wallpaper.jpg	898588	21553
+animals	Penguin	DaringCuteSeal	CC BY-SA 4.0	DaringCuteSeal/wallpapers/9354c6a94fa306a84049572b2ed8a74d4dbfd14d/animals/blue-penguin/blue-penguin.png	4897557	3326
+animals	Swans	DaringCuteSeal	CC BY-SA 4.0	DaringCuteSeal/wallpapers/9354c6a94fa306a84049572b2ed8a74d4dbfd14d/animals/swans/swans.png	3367602	7107
+art	Ocean waves	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/ocean-waves.jpg	1269496	19525
+art	Lighthouse, night	DaringCuteSeal	CC BY-SA 4.0	DaringCuteSeal/wallpapers/9354c6a94fa306a84049572b2ed8a74d4dbfd14d/os/kde-traverse/traverse-dark.png	3647181	8285
+art	Lighthouse, dusk	DaringCuteSeal	CC BY-SA 4.0	DaringCuteSeal/wallpapers/9354c6a94fa306a84049572b2ed8a74d4dbfd14d/os/kde-traverse/traverse-light.png	4824975	9685
+art	Ice, night	DaringCuteSeal	CC BY-SA 4.0	DaringCuteSeal/wallpapers/9354c6a94fa306a84049572b2ed8a74d4dbfd14d/os/kde-asteria/asteria-dark.png	3806189	9018
+art	Ice, day	DaringCuteSeal	CC BY-SA 4.0	DaringCuteSeal/wallpapers/9354c6a94fa306a84049572b2ed8a74d4dbfd14d/os/kde-asteria/asteria-light.png	4314055	8676
+art	Campfire, night	DaringCuteSeal	CC BY-SA 4.0	DaringCuteSeal/wallpapers/9354c6a94fa306a84049572b2ed8a74d4dbfd14d/os/kde-chromorama/chromorama-dark.png	10656100	7803
+art	Campfire, day	DaringCuteSeal	CC BY-SA 4.0	DaringCuteSeal/wallpapers/9354c6a94fa306a84049572b2ed8a74d4dbfd14d/os/kde-chromorama/chromorama-light.png	10669491	10921
+art	Melody in harmony	DaringCuteSeal	CC BY-SA 4.0	DaringCuteSeal/wallpapers/9354c6a94fa306a84049572b2ed8a74d4dbfd14d/misc/melody-in-harmony/wallpaper.png	5969301	9816
+art	Eclipse	DaringCuteSeal	CC BY-SA 4.0	DaringCuteSeal/wallpapers/9354c6a94fa306a84049572b2ed8a74d4dbfd14d/misc/eclipse/eclipse-vignette.png	129801	7129
+art	Beach	DaringCuteSeal	CC BY-SA 4.0	DaringCuteSeal/wallpapers/9354c6a94fa306a84049572b2ed8a74d4dbfd14d/nature/beach/beach.png	1706322	8957
+art	Robot desert	Nick Nazzaro	CC BY-SA 4.0	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/nick-nazzaro-desert.png	5734143	13213
+art	Ice cave	Nick Nazzaro	CC BY-SA 4.0	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/nick-nazzaro-ice-cave.png	7351760	12245
+art	Robot jungle	Nick Nazzaro	CC BY-SA 4.0	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/nick-nazzaro-jungle-green.png	5784909	16461
+art	Space arcade	Nick Nazzaro	CC BY-SA 4.0	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/nick-nazzaro-space-blue.png	13589426	15654
+art	Space arcade, red	Nick Nazzaro	CC BY-SA 4.0	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/nick-nazzaro-space-red.png	13514231	16270
+art	Underwater	Nick Nazzaro	CC BY-SA 4.0	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/nick-nazzaro-underwater.png	15193506	15686
+art	Mort1mer	Kate Hazen	CC BY-SA 4.0	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/kate-hazen-mort1mer.png	94186	6308
+art	Planets	Kate Hazen	CC BY-SA 4.0	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/kate-hazen-pop-space.png	581393	6492
+art	Altai	Alesya Khoteeva	CC BY-SA 4.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/Altai/contents/images/5120x2880.png	4370767	7742
+art	Autumn	RJ Quiralta	LGPL 3.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/Autumn/contents/images/2560x1600.jpg	744777	10708
+art	Safe landing	Louis Durrant	CC BY-SA 4.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/SafeLanding/contents/images/5120x2880.jpg	4160783	16675
+art	Volna	Nikita Babin	CC BY-SA 4.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/Volna/contents/images/5120x2880.jpg	4628417	5968
+abstract	Midnight waves	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/waves-midnight.jpg	374038	8819
+abstract	Midnight valley	Budgie Backgrounds	public domain	BuddiesOfBudgie/budgie-backgrounds/1bae134be0740d15296ab53c49427bfefa856d46/backgrounds/valley-midnight.jpg	473149	6002
+abstract	Elarun	Nuno Pinheiro	LGPL 3.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/Elarun/contents/images/2560x1600.png	1489068	5028
+abstract	Milky Way	ruvkr	CC BY-SA 4.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/MilkyWay/contents/images/5120x2880.png	2347579	6108
+abstract	Shell	Lucas Andrade	CC BY-SA 4.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/Shell/contents/images/5120x2880.jpg	1944799	8815
+abstract	Patak	Áron Kovács	CC BY-SA 4.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/Patak/contents/images/5120x2880.png	13301069	9776
+abstract	Patak, dark	Áron Kovács	CC BY-SA 4.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/Patak/contents/images_dark/3840x2160.png	7559482	8311
+abstract	Flow	Sandra Smukaste	CC BY-SA 4.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/Flow/contents/images/5120x2880.jpg	3907925	7912
+abstract	Flow, dark	Sandra Smukaste	CC BY-SA 4.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/Flow/contents/images_dark/5120x2880.jpg	1149858	7080
+abstract	Honeywave	Ken Vermette	CC BY-SA 4.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/Honeywave/contents/images/5120x2880.jpg	1614593	9123
+abstract	Ice Cold	Santiago Cézar	CC BY-SA 4.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/IceCold/contents/images/5120x2880.png	2858273	6723
+abstract	Kay	ruvkr	CC BY-SA 4.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/Kay/contents/images/5120x2880.png	5200588	7846
+abstract	Kokkini	Ken Vermette	LGPL 3.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/Kokkini/contents/images/3840x2160.png	4254855	4643
+abstract	Opal	Ken Vermette	LGPL 3.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/Opal/contents/images/3840x2160.png	3307997	6884
+abstract	Canopee	Ken Vermette	LGPL 3.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/Canopee/contents/images/3840x2160.png	6169279	9616
+abstract	Cascade	Ken Vermette	LGPL 3.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/Cascade/contents/images/3840x2160.png	2400326	7036
+abstract	Cluster	Ken Vermette	LGPL 3.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/Cluster/contents/images/3840x2160.png	4051800	6433
+abstract	Pastel Hills	Lionel	LGPL 3.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/PastelHills/contents/images/3200x2000.jpg	298654	4535
+abstract	Colorful Cups	Dmitri Popov	LGPL 3.0	KDE/plasma-workspace-wallpapers/68945e6a0a1c530999e2c14014f55b6d8eebf21a/ColorfulCups/contents/images/2560x1600.jpg	698472	14240
+abstract	Wave mesh	DaringCuteSeal	CC BY-SA 4.0	DaringCuteSeal/wallpapers/9354c6a94fa306a84049572b2ed8a74d4dbfd14d/misc/abstract-wave/abstract-wave-blue-pink.png	6224220	21883
+abstract	Adwaita	Jakub Steiner	CC BY-SA 3.0	GNOME/gnome-backgrounds/8e896a3cb912e3372b894f408d017234a5207759/backgrounds/adwaita-morning.png	5502890	4643
+abstract	Adwaita, night	Jakub Steiner	CC BY-SA 3.0	GNOME/gnome-backgrounds/8e896a3cb912e3372b894f408d017234a5207759/backgrounds/adwaita-night.png	4686549	2612
+abstract	Brush strokes	Jakub Steiner	CC BY-SA 3.0	GNOME/gnome-backgrounds/8e896a3cb912e3372b894f408d017234a5207759/backgrounds/BrushStrokes.jpg	2628849	4325
+abstract	Disco	Jakub Steiner	CC BY-SA 3.0	GNOME/gnome-backgrounds/8e896a3cb912e3372b894f408d017234a5207759/backgrounds/Disco.jpg	2265422	2707
+abstract	Disco hexagon	Jakub Steiner	CC BY-SA 3.0	GNOME/gnome-backgrounds/8e896a3cb912e3372b894f408d017234a5207759/backgrounds/DiscoHex.jpg	2024966	4212
+abstract	Acrylic	Steve Johnson	public domain	GNOME/gnome-backgrounds/df67ac68bd87b15457849f5a73a668a8c935aebb/backgrounds/Acrylic.jpg	4621358	22161
+abstract	Light waves	Skitterphoto	public domain	GNOME/gnome-backgrounds/df67ac68bd87b15457849f5a73a668a8c935aebb/backgrounds/LightWaves.jpg	3147572	7848
+abstract	Light bulb	Johannes Plenio	public domain	GNOME/gnome-backgrounds/8e896a3cb912e3372b894f408d017234a5207759/backgrounds/LightBulb.jpg	2170201	8343
+abstract	Wire shapes	Sebastien Gabriel	public domain	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/sebastien-gabriel-232361.jpg	2291610	6856
+abstract	Fractal mountains	Kate Hazen	CC BY-SA 4.0	pop-os/wallpapers/20a9fdd1ed86aadfbbfcd55dc3d2d9eb8ae28e15/original/kate-hazen-fractal-mountains.png	160673	5364

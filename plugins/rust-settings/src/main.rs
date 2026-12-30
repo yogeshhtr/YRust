@@ -35,6 +35,7 @@ mod menu;
 mod net;
 mod power;
 mod sys;
+mod walls;
 mod wifi;
 mod wu;
 mod labels;
@@ -107,6 +108,8 @@ enum Row {
     Styles(u8),
     /// The colour circles, over two rows.
     Swatches(u8),
+    /// A line of the wallpaper gallery (its pictures) and which of its rows this is, drawn like `Arrange`.
+    Walls([usize; 3], u8),
     /// One of the four slots of the wallpaper's picture, drawn like `Arrange`.
     Preview(u8),
 }
@@ -193,6 +196,8 @@ enum Cmd {
     AppsSort,
     /// The "Preinstalled apps" view of the Apps page, see bloat.rs.
     Bloat(bloat::Do),
+    /// The gallery of free wallpapers, see walls.rs.
+    Wall(walls::Do),
     BtFiles(&'static str), // fsquirt.exe -send / -receive
     Check,
     Install,
@@ -302,13 +307,14 @@ enum Prompt {
 thread_local! { static APP: RefCell<App> = RefCell::new(App::default()) }
 
 /// Words that select each page, in the order of `pages()`.
-const PAGE_KEYS: [&[&str]; 14] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet"], &["bluetooth", "airplane"], &["apps"], &["defaultapps", "default"], &["update"], &["personal", "color", "theme"], &["contextmenu", "rightclick"], &["security", "defender"], &["shortcut", "hotkey", "keyboard"], &["yrust", "updater"], &["about"]];
+const PAGE_KEYS: [&[&str]; 14] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet"], &["bluetooth", "airplane"], &["apps"], &["defaultapps", "default"], &["update"], &["personal", "color", "theme", "background", "wallpaper"], &["contextmenu", "rightclick"], &["security", "defender"], &["shortcut", "hotkey", "keyboard"], &["yrust", "updater"], &["about"]];
 
 const NET_PAGE: usize = 3;
 const BT_PAGE: usize = 4;
 const APPS_PAGE: usize = 5;
 const DEFAULT_APPS_PAGE: usize = 6;
 const WU_PAGE: usize = 7;
+const LOOK_PAGE: usize = 8;
 const MENU_PAGE: usize = 9;
 const SECURITY_PAGE: usize = 10;
 const SHORTCUTS_PAGE: usize = 11;
@@ -806,6 +812,9 @@ fn main() {
         LIST_LAYOUT.set(sys::dword(HKEY_CURRENT_USER, SETTINGS_KEY, LIST_LAYOUT_VAL).unwrap_or(0) != 0);
         if let Some(page) = start {
             goto(hwnd, page); // reads the page fresh and starts what it needs (a Wi-Fi scan, the Bluetooth lists)
+            if page == LOOK_PAGE && arg1.is_some_and(|a| a.to_ascii_lowercase().contains("background")) {
+                run_cmd(hwnd, "", Cmd::Wall(walls::Do::Open)); // the desktop's "Change wallpaper"
+            }
         } else if is_list_layout() {
             goto(hwnd, 0);
         } else {
@@ -925,6 +934,7 @@ mod tests {
         assert_eq!(page_for("ms-settings:windowsdefender"), SECURITY_PAGE);
         assert_eq!(page_for("ms-settings:shortcuts"), SHORTCUTS_PAGE);
         assert_eq!(page_for("ms-settings:defaultapps"), DEFAULT_APPS_PAGE);
+        assert_eq!((page_for("background"), page_for("ms-settings:personalization-background")), (LOOK_PAGE, LOOK_PAGE));
         assert_eq!((page_for("ms-settings:sound"), page_for("ms-settings:personalization-colors")), (1, 8));
         assert_eq!((page_for("bluetooth"), page_for("apps"), page_for("update"), page_for("network")), (BT_PAGE, APPS_PAGE, WU_PAGE, NET_PAGE));
         assert_eq!((page_for("ms-settings:powersleep"), page_for("ms-settings:storagesense")), (2, 2));

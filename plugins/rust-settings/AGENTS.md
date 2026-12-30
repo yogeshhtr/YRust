@@ -20,6 +20,7 @@ shell, no strings run as commands.
 | `power.rs` | battery, power plan, drive space |
 | `security.rs`, `wu.rs` | Security Center and Defender; Windows Update Agent |
 | `live.rs` | video wallpapers from the Wallpaper Engine Workshop (played by `plugins/rs-wallpaper`) |
+| `walls.rs` | Personalization page → Browse free wallpapers: a gallery with built-in previews (`data/wallpapers.*`); a click downloads the picture from its GitHub project at a fixed commit. Add pictures with `scripts/wallpapers.py`; only licences that let anyone share them (`data/WALLPAPERS.md`) |
 | `bloat.rs` | Apps page → Preinstalled apps: the list of removable apps, removing for this user (no admin) or everyone (`--bloat`, one UAC prompt). Only apps of its table can go; never test a removal on a real PC without asking |
 | `ext.rs`, `menu.rs` | proxy, VPN, disk cleanup; the right-click menu extensions |
 

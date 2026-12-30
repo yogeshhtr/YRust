@@ -440,7 +440,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                 if last {
                     shape(mem, RECT { top: mid, bottom: r.bottom - rad, ..r }, t.card, 0);
                 }
-                if !first && !matches!(row, Row::Styles(_) | Row::Swatches(_) | Row::Preview(1..)) {
+                if !first && !matches!(row, Row::Styles(_) | Row::Swatches(_) | Row::Preview(1..) | Row::Walls(..)) {
                     shape(mem, RECT { left: r.left + p(16), top: r.top, right: r.right - p(16), bottom: r.top + 1 }, t.sep, 0);
                 }
                 if hover == Some(i) {
@@ -600,6 +600,13 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                         };
                         text(mem, icon_s, glyph, inner, icon_ink, DT_RIGHT);
                         }
+                    }
+                    Row::Walls(ids, k) => {
+                        let top = r.top - p(ROW_H * *k as i32);
+                        let sv = SaveDC(mem);
+                        IntersectClipRect(mem, r.left, r.top, r.right, r.bottom);
+                        walls::line(mem, RECT { top, bottom: top + p(ROW_H * walls::LINE_ROWS as i32), ..r }, ids, small, &t, a.dpi);
+                        RestoreDC(mem, sv);
                     }
                     Row::Preview(k) => {
                         let top = r.top - p(ROW_H * *k as i32);
