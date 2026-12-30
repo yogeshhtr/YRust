@@ -354,6 +354,7 @@ mod desk;
 
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
+        yrust_common::launch::refresh_env(m, lp);
         if !desk() && m != WM_NULL && m == pins::changed_msg() {
             if wp != h as usize { ui::nav_refresh_pins(); }
             return 0;

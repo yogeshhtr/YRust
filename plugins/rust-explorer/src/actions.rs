@@ -441,6 +441,10 @@ pub(super) fn drain_queued(h: HWND) {
 
 
 /// True while the window shows the inside of a .zip: read-only, its rows are no files on disk.
+/// Whether the Rename key works on what the list shows: the rows of This PC are no files of its own, but the hits of a search
+/// started there are.
+pub(super) fn can_rename(dir: &Path) -> bool { (ui::searching() || !this_pc(dir)) && !in_zip() }
+
 pub(super) fn in_zip() -> bool { zipx::split_zip(&cur_dir()).is_some() }
 
 pub(super) fn warn(h: HWND, text: &str) {

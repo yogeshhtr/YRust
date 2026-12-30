@@ -487,7 +487,7 @@ fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
                 match recycle::restore(it) {
                     Err(e) => {
                         failed_text.push(format!("{}: {e}", it.orig.display()));
-                        remaining.push(it.clone());
+                        if !recycle::gone(it) { remaining.push(it.clone()); } // else no later try can work: the menu row goes
                     }
                     // the old name may be taken: redo must recycle what came back, not the newer file there
                     Ok(to) => {

@@ -606,7 +606,7 @@ pub(super) unsafe fn end_app(wins: &[HWND], dry: bool) {
         // end, is passed over without a prompt each.
         if (p.is_null() || TerminateProcess(p, 1) == 0) && i < own {
             let args = if root_sweep[i] { format!("/F /T /PID {pid}") } else { format!("/F /PID {pid}") };
-            ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide("taskkill.exe").as_ptr(), wide(&args).as_ptr(), null(), SW_HIDE);
+            ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&i18n::launch::system_program("taskkill.exe")).as_ptr(), wide(&args).as_ptr(), null(), SW_HIDE);
         }
         if !p.is_null() {
             CloseHandle(p);

@@ -396,7 +396,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
                 return 1;
             }
-            if k.vkCode == VK_SNAPSHOT as u32 && k.flags & LLKHF_INJECTED != 0 && !crate::snip::external_capture_running() {
+            if k.flags & LLKHF_INJECTED != 0 && crate::snip::owns_injected(opt(Opt::NoSnip) != 0, crate::snip::external_capture_running(), k.vkCode) {
                 if down0 {
                     let alt = GetAsyncKeyState(VK_MENU as i32) < 0;
                     PostMessageW(BAR.load(Relaxed) as HWND, SNIP, if alt { 3 } else if [VK_LWIN, VK_RWIN].iter().any(|&w| GetAsyncKeyState(w as i32) < 0) { 12 } else { 1 }, 0);
@@ -479,6 +479,9 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     return 1;
                 }
             }
+            // Ctrl, Shift or Alt may be held already when Win goes down: a chord, whichever of the two is let go first. Decided on
+            // the press, since the release cannot tell any more.
+            let chorded = down0 && prev_win != next_win && (prev_win != 0 || [VK_CONTROL, VK_SHIFT, VK_MENU].iter().any(|&m| GetAsyncKeyState(m as i32) < 0));
             // Let remote desktop / VM clients handle Win, Win+<key>, and Alt+Tab themselves (#771). A lone Win the client does
             // not take opens our Start instead of Windows' own.
             if REMOTE_FG.load(Relaxed) && !SWITCHING.load(Relaxed) {
@@ -488,7 +491,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
                 let r = CallNextHookEx(null_mut(), n, w, l);
                 let (alone, start) = remote_win(r != 0, win, down0, next_win == prev_win, WIN_ALONE.load(Relaxed));
-                WIN_ALONE.store(alone, Relaxed);
+                WIN_ALONE.store(alone && !(win && chorded), Relaxed);
                 if start && queue_release(k.vkCode as u16, true) {
                     note_suppress(true);
                     PostMessageW(BAR.load(Relaxed) as HWND, WIN_START, 0, 0);
@@ -797,7 +800,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     if !already_down {
                         // Clear any stale bit left behind by Win+L switching straight to the Secure Desktop.
                         SWALLOWED_WIN.fetch_and(!win_bit, Relaxed);
-                        WIN_ALONE.store(true, Relaxed);
+                        WIN_ALONE.store(!chorded, Relaxed);
                     }
                     if SWALLOWED_WIN.load(Relaxed) & win_bit != 0 {
                         SWALLOWED_AT.store(now_ms(), Relaxed);
@@ -842,7 +845,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
             } else if down {
                 WIN_ALONE.store(false, Relaxed); // Win+something else: a shortcut, not a Start press
-                if SWALLOWED_WIN.load(Relaxed) != 0 && !sc::is_modifier_vk(k.vkCode) {
+                if SWALLOWED_WIN.load(Relaxed) != 0 && !sc::is_modifier_vk(k.vkCode) && !is_lock_key(k.vkCode) {
                     SWALLOWED_KEYS.with_borrow_mut(|keys| {
                         if !keys.contains(&k.vkCode) {
                             keys.push(k.vkCode);
@@ -855,6 +858,10 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
     }
     CallNextHookEx(null_mut(), n, w, l)
 }
+
+/// Windows switches these on the press itself, so one the hook eats never toggles (Scroll Lock and its light). Only a shortcut
+/// the user set on one may take it.
+fn is_lock_key(vk: u32) -> bool { matches!(vk as u16, VK_CAPITAL | VK_NUMLOCK | VK_SCROLL) }
 
 /// The modifiers Windows holds around the F22 it injects for a three-finger tap set to "Search": exactly Win+Ctrl+Shift.
 fn touchpad_search_tap(win: bool, ctrl: bool, shift: bool, alt: bool) -> bool {

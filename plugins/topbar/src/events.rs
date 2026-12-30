@@ -61,6 +61,23 @@ unsafe fn center_open_with_once(ev: u32, w: HWND) {
     }
 }
 
+/// Explorer shows its taskbar again now and then: it goes at once instead of flashing over the bar until the next look. A few
+/// times a second at most, so the two never fight; the regular look does the rest. True: it was one of those.
+unsafe fn hide_stock_taskbar(w: HWND) -> bool {
+    thread_local! { static SHOWS: Cell<(u64, u32)> = const { Cell::new((0, 0)) }; }
+    let mut cls = [0u16; 32];
+    let n = GetClassNameW(w, cls.as_mut_ptr(), cls.len() as i32).max(0) as usize;
+    if !matches!(String::from_utf16_lossy(&cls[..n]).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") || CLOSING.load(Relaxed) || !taskbar::ours_to_hide().contains(&w) {
+        return false;
+    }
+    let (start, count) = SHOWS.get();
+    let now = now_ms();
+    let (start, count) = if now.saturating_sub(start) >= 1_000 { (now, 0) } else { (start, count) };
+    SHOWS.set((start, count + 1));
+    if count < 8 { ShowWindowAsync(w, SW_HIDE); } // async: a busy Explorer must not hold up the bar
+    true
+}
+
 /// Window events (WINEVENT_OUTOFCONTEXT: delivered on the bar's thread inside GetMessageW). Instead of enumerating every
 /// window twice a second, the bar looks again ~30 ms after something that can change a button happened.
 pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Accessibility::HWINEVENTHOOK, ev: u32, w: HWND, id: i32, child: i32, _: u32, _: u32) {
@@ -75,6 +92,9 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
     }
     let bar = BAR.load(Relaxed) as HWND;
     if bar.is_null() {
+        return;
+    }
+    if matches!(ev, 0x8002 | 0x8018) && hide_stock_taskbar(w) {
         return;
     }
     let known = || BTNS.with_borrow(|b| b.iter().any(|b| b.wins.contains(&w)));

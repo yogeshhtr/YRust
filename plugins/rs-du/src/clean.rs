@@ -206,8 +206,43 @@ fn quarantine(p: &Path, stamp: u64, n: usize) -> bool {
     let made = fs::create_dir_all(&dir).is_ok() && !linked(&dir) && matches!(to.try_exists(), Ok(false));
     // the row goes down before the move: a moved file with no row could never be restored. A row whose move failed is
     // dropped by the next purge or restore, its quarantined path does not exist.
-    made && fs::OpenOptions::new().append(true).create(true).open(mpath(drive)).and_then(|mut f| writeln!(f, "{stamp}\t{}\t{}", p.display(), to.display()).and_then(|_| f.sync_all())).is_ok()
-        && fs::rename(p, &to).is_ok()
+    made && append_row(&mpath(drive), |f| writeln!(f, "{stamp}\t{}\t{}", p.display(), to.display())).is_ok() && fs::rename(p, &to).is_ok()
+}
+
+/// Adds one row to a list. A half row left by an interrupted write would swallow the next one, and a file moved with such a row
+/// has no way back: then nothing is added. A row that fails half way is taken out again. The caller holds the list's lock.
+fn append_row(list: &Path, write: impl FnOnce(&mut fs::File) -> std::io::Result<()>) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind, Read, Seek, SeekFrom};
+    let mut f = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(list)?;
+    let len = f.metadata()?.len();
+    if len != 0 {
+        f.seek(SeekFrom::End(-1))?;
+        let mut last = [0];
+        f.read_exact(&mut last)?;
+        if last[0] != b'\n' { return Err(Error::from(ErrorKind::InvalidData)); }
+    }
+    write(&mut f).and_then(|_| f.sync_all()).inspect_err(|_| {
+        let _ = f.set_len(len).and_then(|_| f.sync_all());
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn a_row_is_added_whole_or_not_at_all() {
+    let path = std::env::temp_dir().join(format!("rs-du-row-{}.tsv", std::process::id()));
+    fs::write(&path, "40\told\tstored\n").unwrap();
+    let failed = append_row(&path, |f| {
+        f.write_all(b"41\tpart")?;
+        Err(std::io::ErrorKind::StorageFull.into())
+    });
+    assert!(failed.is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "40\told\tstored\n");
+    append_row(&path, |f| writeln!(f, "41\ta\tb")).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "40\told\tstored\n41\ta\tb\n");
+    fs::write(&path, "40\told").unwrap();
+    assert!(append_row(&path, |f| writeln!(f, "41\ta\tb")).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "40\told", "a half row is left for a person to see");
+    fs::remove_file(&path).unwrap();
 }
 
 /// Held while the list of a drive is read and written: the hourly purge, a restore and the cleaner are separate processes, and one

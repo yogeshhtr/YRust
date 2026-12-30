@@ -117,6 +117,7 @@ pub unsafe fn track_at(h: HWND, m: HMENU, at: Option<POINT>) -> i32 {
     let (mut dx, mut dy) = (0, 0);
     let scale = (!mon.is_null() && GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 && dx != 0)
         .then_some(dx as f32 / 96.0);
+    SetForegroundWindow(h); // the desktop is often in the background, and submenus of such a window drop behind other programs
     let id = with_popup_scale(scale, || TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, std::ptr::null()));
     DestroyMenu(m);
     DeleteObject(bg as _);

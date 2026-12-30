@@ -113,6 +113,31 @@ pub(super) unsafe fn restore_card(w: HWND) {
     ShowWindowAsync(w, if take_maximized(w) { SW_SHOWMAXIMIZED } else { SW_RESTORE });
 }
 
+/// A window that lies off every monitor: Windows minimizes this way, and WPF apps (Visual Studio) do it without the minimized
+/// flag, so a click on their button seemed to do nothing.
+unsafe fn parked(w: HWND) -> bool {
+    let mut r: RECT = zeroed();
+    IsWindowVisible(w) != 0 && GetWindowRect(w, &mut r) != 0 && r.right > r.left && r.bottom > r.top && MonitorFromRect(&r, MONITOR_DEFAULTTONULL).is_null()
+}
+
+/// Minimized, by Windows' flag or by lying off every monitor.
+pub(super) unsafe fn needs_restore(w: HWND) -> bool { IsIconic(w) != 0 || parked(w) }
+
+/// Brings a parked window back onto the nearest monitor, maximized when it was.
+unsafe fn unpark(w: HWND) {
+    let mut wp: WINDOWPLACEMENT = zeroed();
+    wp.length = size_of::<WINDOWPLACEMENT>() as u32;
+    let max = take_maximized(w) | (GetWindowPlacement(w, &mut wp) != 0 && (wp.flags & 0x0002 != 0 || wp.showCmd == 3)); // WPF_RESTORETOMAXIMIZED
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    if MonitorFromRect(&wp.rcNormalPosition, MONITOR_DEFAULTTONULL).is_null() && GetMonitorInfoW(MonitorFromRect(&wp.rcNormalPosition, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 {
+        clamp_rect(&mut wp.rcNormalPosition, workspace(mi.rcWork, mi.rcMonitor));
+    }
+    wp.showCmd = 1; // SW_SHOWNORMAL first: a window that thinks it is maximized already would stay where it is
+    SetWindowPlacement(w, &wp);
+    if max { ShowWindow(w, SW_SHOWMAXIMIZED); }
+}
+
 unsafe fn bring_ex(w: HWND, fast: bool) {
     // queued on the switch thread, the window may have closed before its turn came
     if IsWindow(w) == 0 {
@@ -124,6 +149,12 @@ unsafe fn bring_ex(w: HWND, fast: bool) {
             ShowWindowAsync(w, SW_RESTORE);
         }
         SetForegroundWindow(w);
+        return;
+    }
+    if IsIconic(w) == 0 && parked(w) {
+        unpark(w);
+        nudge_repaint(w);
+        if GetForegroundWindow() != w { force_fg(w); }
         return;
     }
     // WPF_RESTORETOMAXIMIZED: the window was maximized before it was minimized, so it must come back maximized.
@@ -210,7 +241,7 @@ pub(crate) unsafe fn click_group(wins: &[HWND]) -> bool {
     };
     let fg = GetForegroundWindow();
     let fg_opt = (!fg.is_null()).then_some(fg);
-    let active_fg = fg_opt.filter(|&w| IsIconic(w) == 0);
+    let active_fg = fg_opt.filter(|&w| !needs_restore(w));
     let last = last_active_in(wins, fg_opt);
     // Pinned app buttons populate `wins` in EnumWindows Z-order, which shifts after every foreground change;
     // sort a local copy by HWND so Cycle visits every window instead of alternating between the top two.
@@ -254,13 +285,14 @@ pub(super) unsafe fn masked_release(vk: u16, extended: bool) -> bool {
     SendInput(v.len() as u32, v.as_ptr(), size_of::<INPUT>() as i32) == v.len() as u32
 }
 
-/// WM_CLOSE. A window of an elevated app ignores it from our normal-rights process (UIPI), so then
+/// The title bar's own Close command, so that an app can ask about unsaved work first. A window of
+/// an elevated app ignores it from our normal-rights process (UIPI), so then
 /// ask for admin once (UAC) and let an elevated taskkill send the close request.
 pub(super) unsafe fn close_window(w: HWND) {
-    if PostMessageW(w, WM_CLOSE, 0, 0) == 0 {
+    if PostMessageW(w, WM_SYSCOMMAND, SC_CLOSE as usize, 0) == 0 {
         let mut pid = 0u32;
         GetWindowThreadProcessId(w, &mut pid);
-        ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide("taskkill.exe").as_ptr(), wide(&format!("/PID {pid}")).as_ptr(), null(), SW_HIDE);
+        ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&i18n::launch::system_program("taskkill.exe")).as_ptr(), wide(&format!("/PID {pid}")).as_ptr(), null(), SW_HIDE);
     }
 }
 
@@ -381,6 +413,16 @@ pub(super) unsafe fn open(path: &[u16]) {
         target.launch(&exe, false);
         return;
     }
+    // A shortcut to a desktop program: the program itself. An Explorer started for the shortcut costs a noticeable wait on
+    // every click; it still opens whatever cannot be started this way. Off this thread: the disk may be slow.
+    if p.to_lowercase().ends_with(".lnk") {
+        if let Some(exe) = file_manager::link_path(&wide(&p)).filter(|exe| direct_app(exe)) {
+            thread::spawn(move || {
+                if !yrust_common::launch::shortcut_target(std::path::Path::new(&p), std::path::Path::new(&exe)) { unsafe { through_explorer(&p) } }
+            });
+            return;
+        }
+    }
     // Store (MSIX) apps: by app id through the activation manager. A path into the protected package folder ("no app
     // associated") and shell:AppsFolder via explorer ("class not registered" when Explorer is not the shell) both fail.
     let aumid = if p.to_lowercase().starts_with(r"shell:appsfolder\") { Some(p[r"shell:appsfolder\".len()..].to_string()) } else { msix_app_id(&p) };
@@ -402,13 +444,17 @@ pub(super) unsafe fn open(path: &[u16]) {
         yrust_common::launch::program(&p);
         return;
     }
-    // Everything else through explorer.exe: it hands paths, shortcuts, shell addresses and URIs to the shell with the
-    // desktop user's normal token. ShellExecuteW from here would inherit this bar's admin rights, and an elevated app
-    // cannot receive files dragged in from normal windows (UIPI), and PrtSc / Win+Shift+S (ms-screenclip:) do not work
-    // when started elevated. With an argument and no explorer shell running, explorer.exe hands the target to its COM
-    // host and does not become a shell or raise a taskbar.
-    if Command::new("explorer.exe").arg(&p).spawn().is_err() {
-        ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(&p).as_ptr(), null(), null(), SW_SHOWNORMAL);
+    through_explorer(&p);
+}
+
+/// Everything else through explorer.exe: it hands paths, shortcuts, shell addresses and URIs to the shell with the
+/// desktop user's normal token. ShellExecuteW from here would inherit this bar's admin rights, and an elevated app
+/// cannot receive files dragged in from normal windows (UIPI), and PrtSc / Win+Shift+S (ms-screenclip:) do not work
+/// when started elevated. With an argument and no explorer shell running, explorer.exe hands the target to its COM
+/// host and does not become a shell or raise a taskbar.
+unsafe fn through_explorer(p: &str) {
+    if Command::new(i18n::launch::system_program("explorer.exe")).arg(p).spawn().is_err() {
+        ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(p).as_ptr(), null(), null(), SW_SHOWNORMAL);
     }
 }
 

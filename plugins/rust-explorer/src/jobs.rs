@@ -707,11 +707,15 @@ fn rollback(tops: &[(PathBuf, PathBuf)], entries: &[Entry]) {
         for (src, _, size) in entries.iter().rev() {
             let Ok(relative) = src.strip_prefix(root) else { continue };
             let copy = if relative.as_os_str().is_empty() { dst.to_owned() } else { dst.join(relative) };
-            // the source is looked for last: `changed_since_copy` calls a missing one unchanged
-            if (size.is_some() && changed_since_copy(src, &copy)) || fs::metadata(src).is_err() { continue; }
-            let _ = remove_entry(&copy, size.is_none());
+            undo_copy(src, &copy, size.is_none());
         }
     }
+}
+
+fn undo_copy(src: &Path, copy: &Path, dir: bool) {
+    // the source is looked for last: `changed_since_copy` calls a missing one unchanged
+    if (!dir && changed_since_copy(src, copy)) || fs::metadata(src).is_err() { return; }
+    let _ = remove_entry(copy, dir);
 }
 
 /// Removes the sources of a cross-volume move whose copy phase finished, one top-level item at a time.
@@ -862,20 +866,27 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
     p.total_files.store(entries.iter().filter(|e| e.2.is_some()).count() as u64, Relaxed);
     p.total_bytes.store(entries.iter().filter_map(|e| e.2).sum(), Relaxed);
     let tracker = crate::undo::copies::Tracker::default();
-    for (_, rel, size) in &entries {
-        if !p.wait() {
-            rollback(&tops, &entries);
-            return Ok(Copied::Cancelled);
+    // Another program can take a planned name first, even with the same bytes: only what this job made itself is undone,
+    // in reverse order so that children go before their folders.
+    let created: Vec<_> = entries.iter().map(|_| AtomicBool::new(false)).collect();
+    let cancel_copy = || {
+        for ((src, rel, size), made) in entries.iter().zip(&created).rev() {
+            if made.load(Relaxed) { undo_copy(src, &to.join(rel), size.is_none()); }
         }
+        Ok(Copied::Cancelled)
+    };
+    for (i, (_, rel, size)) in entries.iter().enumerate() {
+        if !p.wait() { return cancel_copy(); }
         if size.is_none() {
             let dst = to.join(rel);
             fs::create_dir(&dst).map_err(|e| format!("{}: {e}", dst.display()))?; // not `_all`: a folder somebody else just made is not ours
+            created[i].store(true, Relaxed);
             if !then_delete { tracker.copied(rel, &dst); }
             mutated.store(true, Relaxed);
         }
     }
-    let mut files: Vec<&Entry> = entries.iter().filter(|e| e.2.is_some()).collect();
-    files.sort_by_key(|e| std::cmp::Reverse(e.2)); // big ones first: the small ones fill the gaps at the end
+    let mut files: Vec<usize> = (0..entries.len()).filter(|&i| entries[i].2.is_some()).collect();
+    files.sort_by_key(|&i| std::cmp::Reverse(entries[i].2)); // big ones first: the small ones fill the gaps at the end
     let threads = io_threads(from, Some(to));
     let separate_ssds = threads == 8; // io_threads gives 8 only when both ends are different SSDs
     let next = AtomicU64::new(0);
@@ -886,12 +897,14 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
             s.spawn(|| {
                 background_io(); // the copy threads themselves, not only the job thread, must yield the disks
                 while p.wait() {
-                    let Some(e) = files.get(next.fetch_add(1, Relaxed) as usize) else { break; };
+                    let Some(&i) = files.get(next.fetch_add(1, Relaxed) as usize) else { break; };
                     if !p.wait() { break; }
+                    let e = &entries[i];
                     p.set_current(&e.1);
                     let dst = to.join(&e.1);
                     match p.run_item(&e.0, || copy_file(&e.0, &dst, e.2.unwrap(), separate_ssds, p)) {
                         Ok(true) => {
+                            created[i].store(true, Relaxed);
                             mutated.store(true, Relaxed);
                             if !then_delete { tracker.copied(&e.1, &dst); }
                             _ = p.files.fetch_add(1, Relaxed);
@@ -915,10 +928,7 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
             });
         }
     });
-    if p.cancelled() {
-        rollback(&tops, &entries);
-        return Ok(Copied::Cancelled);
-    }
+    if p.cancelled() { return cancel_copy(); }
     let errors = errors.into_inner().unwrap();
     if !errors.is_empty() {
         let more = if errors.len() > 5 { tf!("\n… и ещё {}", "\n… and {} more", ja: "\n… ほか {} 件", pt: "\n… e mais {}", zh: "\n… 还有 {} 个", es: "\n… y {} más", de: "\n… und {} weitere", fr: "\n… et {} de plus", tr: "\n… ve {} tane daha", tw: "\n… 還有 {} 個", uk: "\n… і ще {}", errors.len() - 5) } else { String::new() };
@@ -928,10 +938,7 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
     let skipped = skipped.into_inner().unwrap();
     tops.retain(|(src, _)| !skipped.contains(src));
     if then_delete {
-        if !p.wait() {
-            rollback(&tops, &entries);
-            return Ok(Copied::Cancelled);
-        }
+        if !p.wait() { return cancel_copy(); }
         if let Some(l) = entries.iter().filter(|e| e.2.is_none()).find_map(|e| folder_link_in(&e.0)).or_else(|| from.iter().find(|s| is_folder_link(s)).cloned()) {
             return Err(tf!("Скопировано, но ссылки на папки не переносятся: {}", "Copied, but folder links are not moved: {}", ja: "コピーしましたが、フォルダー リンクは移動されません: {}", pt: "Copiado, mas links de pasta não são movidos: {}", zh: "已复制，但文件夹链接不会移动：{}", es: "Copiado, pero los vínculos a carpetas no se mueven: {}", de: "Kopiert, aber Ordnerverknüpfungen werden nicht verschoben: {}", fr: "Copié, mais les liens de dossier ne sont pas déplacés : {}", tr: "Kopyalandı, ancak klasör bağlantıları taşınmaz: {}", tw: "已複製，但資料夾連結不會移動：{}", uk: "Скопійовано, але посилання на теки не переносяться: {}", l.display()) + t!("\nИз источника ничего не удалено.", "\nNothing was deleted from the source.", ja: "\nコピー元からは何も削除されていません。", pt: "\nNada foi excluído da origem.", zh: "\n源位置未删除任何内容。", es: "\nNo se eliminó nada del origen.", de: "\nAus der Quelle wurde nichts gelöscht.", fr: "\nRien n’a été supprimé de la source.", tr: "\nKaynaktan hiçbir şey silinmedi.", tw: "\n來源未刪除任何項目。", uk: "\nІз джерела нічого не видалено."));
         }
@@ -1360,10 +1367,19 @@ fn extract_with(archive: &Path, out: &Path, p: &Progress) -> Result<(), String> 
     let is7z = archive.extension().is_some_and(|e| e.eq_ignore_ascii_case("7z"));
     if is7z {
         // the library's own path lets a drive letter inside a name ("a/D:/x") leave the folder: take ours, as for ZIP
+        let zone = crate::zipx::mark::of(archive);
         let r = sevenz_rust2::decompress_file_with_extract_fn(archive, out, |entry, data, _| {
             if !p.wait() { return Ok(false); }
             let Some(path) = crate::zipx::safe_path(out, entry.name()).map_err(|e| sevenz_rust2::Error::Other(e.into()))? else { return Ok(true) };
-            sevenz_rust2::default_entry_extract_fn(entry, &mut Stoppable(data, p), &path)
+            let r = sevenz_rust2::default_entry_extract_fn(entry, &mut Stoppable(data, p), &path);
+            // after an error too: what was written stays. Marking changes the time, so it is put back
+            if let Some(m) = zone.as_ref().filter(|_| !entry.is_directory()) {
+                if let Ok(time) = fs::metadata(&path).and_then(|f| f.modified()) {
+                    crate::zipx::mark::put(&path, m);
+                    crate::zipx::set_mtime(&path, time);
+                }
+            }
+            r
         });
         if p.cancelled() { return Err("cancelled".into()); }
         return r.map_err(|e| e.to_string());
@@ -1742,22 +1758,28 @@ mod tests {
         let src = d.join("src");
         fs::create_dir(&src).unwrap();
         fs::write(src.join("a.txt"), "source").unwrap();
-        for foreign in [false, true] {
-            let dst = d.join(format!("dst-{foreign}"));
+        for (case, foreign, moving) in [("empty", None, false), ("different", Some("someone else's"), false), ("same", Some("source"), false), ("move", Some("source"), true)] {
+            let dst = d.join(case);
             fs::create_dir(&dst).unwrap();
+            let file = dst.join("src/a.txt");
             let p = Progress::new(String::new());
             std::thread::scope(|s| {
                 let hold = p.current.lock().unwrap(); // the copy thread stops here, just before its first file
-                let job = s.spawn(|| copy_now(std::slice::from_ref(&src), &dst, false, &p));
+                let job = s.spawn(|| copy_now(std::slice::from_ref(&src), &dst, moving, &p));
                 while !dst.join("src").is_dir() && !job.is_finished() { std::thread::sleep(std::time::Duration::from_millis(5)); }
                 std::thread::sleep(std::time::Duration::from_millis(200));
-                if foreign { fs::write(dst.join("src/a.txt"), "someone else's").unwrap(); }
+                // a separate copy with the same size, time and bytes is still not this job's
+                if let Some(text) = foreign {
+                    fs::copy(src.join("a.txt"), &file).unwrap();
+                    if text != "source" { fs::write(&file, text).unwrap(); }
+                }
                 p.cancel.store(true, Relaxed);
                 drop(hold);
                 assert!(matches!(job.join().unwrap(), Ok(Copied::Cancelled)));
             });
-            assert_eq!(dst.join("src").exists(), foreign, "nothing of the job itself is left");
-            if foreign { assert_eq!(fs::read_to_string(dst.join("src/a.txt")).unwrap(), "someone else's"); }
+            assert_eq!(dst.join("src").exists(), foreign.is_some(), "{case}");
+            if let Some(text) = foreign { assert_eq!(fs::read_to_string(&file).unwrap(), text); }
+            assert_eq!(fs::read_to_string(src.join("a.txt")).unwrap(), "source");
         }
         let _ = fs::remove_dir_all(&d);
     }

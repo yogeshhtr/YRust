@@ -95,6 +95,7 @@ mod activate;
 mod attention;
 mod paint;
 mod events;
+mod elevate; // "Run as administrator" through a copy with normal rights, so that Windows asks
 mod clock;
 mod appmenu;
 mod launch;
@@ -1524,6 +1525,7 @@ pub(crate) unsafe fn apply_main_scale(s: f32) -> bool {
 
 fn main() {
     yrust_common::crash::log_panics("topbar");
+    if elevate::run_child() { return; }
     unsafe {
         // `topbar --activate <app id>`: the short-lived helper of an elevated bar (see activate_app); no bar, no hooks
         let argv: Vec<String> = std::env::args().collect();
@@ -1891,7 +1893,7 @@ mod tests {
         };
 
         unsafe extern "system" fn app_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-            if msg == WM_CLOSE && GetWindowLongPtrW(hwnd, GWLP_USERDATA) == 0 { return 0; } // the app vetoes close
+            if msg == WM_SYSCOMMAND && wp & 0xfff0 == SC_CLOSE as usize && GetWindowLongPtrW(hwnd, GWLP_USERDATA) == 0 { return 0; } // the app vetoes close
             DefWindowProcW(hwnd, msg, wp, lp)
         }
 
@@ -1949,7 +1951,7 @@ mod tests {
             };
             let dispatch_close = |target| {
                 let mut msg: MSG = zeroed();
-                assert_ne!(PeekMessageW(&mut msg, target, WM_CLOSE, WM_CLOSE, PM_REMOVE), 0);
+                assert_ne!(PeekMessageW(&mut msg, target, WM_SYSCOMMAND, WM_SYSCOMMAND, PM_REMOVE), 0);
                 DispatchMessageW(&msg);
             };
             click_close();

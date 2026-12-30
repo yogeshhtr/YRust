@@ -43,6 +43,21 @@ pub(crate) enum Snip {
     Region,
 }
 
+/// An injected PrtSc (Surface's power + volume-up) while Explorer's taskbar is down. `no_snip` has to be asked here as well:
+/// with it on, nobody looks for a capture tool, so `external_capture` is always false.
+pub(crate) fn owns_injected(no_snip: bool, external_capture: bool, vk: u32) -> bool {
+    vk == VK_SNAPSHOT && !no_snip && !external_capture
+}
+
+#[cfg(test)]
+#[test]
+fn an_injected_prtsc_follows_the_switch_and_the_capture_tool() {
+    assert!(owns_injected(false, false, VK_SNAPSHOT));
+    assert!(!owns_injected(true, false, VK_SNAPSHOT));
+    assert!(!owns_injected(false, true, VK_SNAPSHOT));
+    assert!(!owns_injected(false, false, 0x53));
+}
+
 /// `no_snip`: the user asked the bar not to intercept the capture keys.
 /// `external_capture`: a recognized screenshot utility is running in this interactive session.
 /// `explorer_up`: Explorer's taskbar runs, so it opens its own capture for the default PrtSc, unless `always`.

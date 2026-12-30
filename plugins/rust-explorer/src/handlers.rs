@@ -149,7 +149,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 match wp {
                     10 | 11 if !paths.is_empty() => copy_paths(h, &paths, wp == 10),
                     12 if !this_pc(&dir) => paste_here(h, &dir),
-                    13 if !this_pc(&dir) && !in_zip() => {
+                    13 if can_rename(&dir) => {
                         let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
                         if i >= 0 { SetFocus(list); put(list, LVM_EDITLABELW, i as usize, 0); }
                     }
@@ -643,8 +643,8 @@ pub(super) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             Action::ExplorerBack => unsafe { PostMessageW(h, WM_NAV, 1, 0); },
             Action::ExplorerForward => unsafe { PostMessageW(h, WM_NAV, 2, 0); },
             Action::ExplorerProperties => unsafe { PostMessageW(h, WM_NAV, 3, 0); },
-            Action::ExplorerRename if paths.len() > 1 && !this_pc(&dir) && !in_zip() && !paths.iter().any(sh::is_portable) => filetools::rename_many(h, &paths),
-            Action::ExplorerRename => if !this_pc(&dir) && !in_zip() {
+            Action::ExplorerRename if paths.len() > 1 && can_rename(&dir) && !paths.iter().any(sh::is_portable) => filetools::rename_many(h, &paths),
+            Action::ExplorerRename => if can_rename(&dir) {
                 let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize);
                 if i >= 0 { put(list, LVM_EDITLABELW, i as usize, 0); }
             }

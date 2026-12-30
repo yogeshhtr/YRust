@@ -338,6 +338,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 set_dpi(yrust_common::place::window_dpi(hwnd));
                 0
             }
+            WM_SIZE => {
+                InvalidateRect(hwnd, null(), 0); // the map and the footer move with the size: also what was visible already
+                0
+            }
             WM_PAINT => {
                 paint(hwnd);
                 0

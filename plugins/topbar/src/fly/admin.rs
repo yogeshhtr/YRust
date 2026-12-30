@@ -12,7 +12,8 @@ use windows::{
 pub(crate) enum Launcher {
     File(Vec<u16>),
     Terminal(&'static str, String),
-    Packaged(IContextMenu, usize),
+    /// The verb of a Store app, and the `shell:` address it was found under.
+    Packaged(IContextMenu, usize, String),
 }
 
 // A pin made from a running Terminal can have only the private WindowsTerminal.exe
@@ -63,36 +64,38 @@ impl Launcher {
                 })
             } else { None };
             DestroyMenu(popup);
-            command.map(|offset| Self::Packaged(menu, offset))
+            command.map(|offset| Self::Packaged(menu, offset, text.to_string()))
         }
     }
 
     pub(crate) fn launch(self) {
         close();
         unsafe {
-            match self {
+            let (path, args) = match self {
                 Self::Terminal(family, args) => {
-                    if let Some(dir) = package_dir(family) {
-                        let path = wide(&dir.join("wt.exe").to_string_lossy());
-                        let args = wide(if args.is_empty() { "-w new" } else { &args });
-                        ShellExecuteW(null_mut(), windows::core::w!("runas").as_ptr(), path.as_ptr(), args.as_ptr(), null(), SW_SHOWNORMAL);
-                    }
+                    let Some(dir) = package_dir(family) else { return };
+                    let args = if args.is_empty() { "-w new".into() } else { args };
+                    (dir.join("wt.exe").to_string_lossy().into_owned(), args)
                 }
-                Self::File(path) => {
-                    ShellExecuteW(null_mut(), windows::core::w!("runas").as_ptr(), path.as_ptr(), null(), null(), SW_SHOWNORMAL);
-                }
-                Self::Packaged(menu, offset) => {
-                    // Numeric command offsets belong to the same IContextMenu that supplied the verb.
-                    let info = CMINVOKECOMMANDINFO {
-                        cbSize: size_of::<CMINVOKECOMMANDINFO>() as u32,
-                        lpVerb: PCSTR(offset as *const u8),
-                        nShow: SW_SHOWNORMAL,
-                        ..Default::default()
-                    };
-                    let _ = menu.InvokeCommand(&info);
-                }
-            }
+                Self::File(path) => (wstr_of(&path), String::new()),
+                Self::Packaged(_, _, path) => (path, String::new()),
+            };
+            crate::elevate::runas(&path, &args);
         }
+    }
+
+    /// The `--runas` copy's part for a Store app (see `elevate`).
+    pub(crate) unsafe fn invoke_packaged(address: &str) {
+        let Some(Self::Packaged(menu, offset, _)) = Self::for_app(wide(address), address) else { return };
+        // Numeric command offsets belong to the same IContextMenu that supplied the verb.
+        let info = CMINVOKECOMMANDINFO {
+            cbSize: size_of::<CMINVOKECOMMANDINFO>() as u32,
+            fMask: 0x100, // CMIC_MASK_NOASYNC: this process ends right after
+            lpVerb: PCSTR(offset as *const u8),
+            nShow: SW_SHOWNORMAL,
+            ..Default::default()
+        };
+        let _ = unsafe { menu.InvokeCommand(&info) };
     }
 }
 

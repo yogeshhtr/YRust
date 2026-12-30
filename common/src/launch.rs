@@ -12,6 +12,11 @@
 //! an app opened from the bar that asked for admin rights got a copy without them, quietly (YRust Disk relaunched
 //! itself that way forever). Other callers keep `runas /trustlevel`; ShellExecuteW is the last resort.
 
+mod env;
+mod lnk;
+pub use env::refresh_env;
+pub use lnk::shortcut_target;
+
 use std::{path::Path, process::Command};
 
 /// CreateProcessW flag: no console window for the helper.
@@ -279,17 +284,46 @@ fn start_line(line: &str, exe: &str, params: &str) -> bool {
 }
 
 /// CreateProcessW on a complete command line, with the caller's own token.
-fn create_process(line: &str) -> bool {
+fn create_process(line: &str) -> bool { create_process_from(line, &Origin::default()) }
+
+/// Where a program is started from: its folder (None: the usual one) and the shortcut it belongs to, which gives its
+/// windows the shortcut's app id as the shell does.
+#[derive(Default)]
+struct Origin<'a> { dir: Option<&'a Path>, link: Option<&'a Path> }
+
+impl Origin<'_> {
+    fn dir(&self) -> Option<Vec<u16>> { self.dir.map(wide_path) }
+
+    /// `title` has to live as long as the returned value is used.
+    fn startup(&self, title: &mut Vec<u16>) -> windows_sys::Win32::System::Threading::STARTUPINFOW {
+        use windows_sys::Win32::System::Threading::{STARTF_TITLEISLINKNAME, STARTUPINFOW};
+        let mut si: STARTUPINFOW = unsafe { std::mem::zeroed() };
+        si.cb = size_of::<STARTUPINFOW>() as u32;
+        if let Some(link) = self.link {
+            *title = wide_path(link);
+            si.lpTitle = title.as_mut_ptr();
+            si.dwFlags = STARTF_TITLEISLINKNAME;
+        }
+        si
+    }
+}
+
+fn wide_path(p: &Path) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    p.as_os_str().encode_wide().chain([0]).collect()
+}
+
+fn create_process_from(line: &str, from: &Origin) -> bool {
     use windows_sys::Win32::{
         Foundation::CloseHandle,
-        System::Threading::{CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW},
+        System::Threading::{CreateProcessW, PROCESS_INFORMATION},
     };
     unsafe {
-        let mut si: STARTUPINFOW = std::mem::zeroed();
-        si.cb = size_of::<STARTUPINFOW>() as u32;
+        let (dir, mut title) = (from.dir(), Vec::new());
+        let si = from.startup(&mut title);
         let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
         let mut cmd: Vec<u16> = line.encode_utf16().chain([0]).collect();
-        let ok = CreateProcessW(std::ptr::null(), cmd.as_mut_ptr(), std::ptr::null(), std::ptr::null(), 0, 0, std::ptr::null(), std::ptr::null(), &si, &mut pi) != 0;
+        let ok = CreateProcessW(std::ptr::null(), cmd.as_mut_ptr(), std::ptr::null(), std::ptr::null(), 0, 0, std::ptr::null(), dir.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()), &si, &mut pi) != 0;
         if ok {
             CloseHandle(pi.hProcess);
             CloseHandle(pi.hThread);
@@ -314,7 +348,7 @@ pub fn executable_cmdline(exe: &Path, args: &str) -> bool {
 }
 
 /// Windows doubles backslashes before a literal quote or the closing quote of an argument.
-fn quoted_arg(arg: &str) -> String {
+pub fn quoted_arg(arg: &str) -> String {
     let mut out = String::from("\"");
     let mut slashes = 0;
     for c in arg.chars() {
@@ -340,14 +374,16 @@ fn elevated() -> bool {
 /// Starts `cmdline` with the token of the session's own shell host (sihost.exe, always there and never elevated; Explorer
 /// when it is missing): the token a program started from the desktop gets. Needs an elevated caller (CreateProcessWithTokenW
 /// wants SeImpersonatePrivilege). False when nothing was started.
-fn as_session_user(cmdline: &str) -> bool {
+fn as_session_user(cmdline: &str) -> bool { as_session_user_from(cmdline, &Origin::default()) }
+
+fn as_session_user_from(cmdline: &str, from: &Origin) -> bool {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, HANDLE},
         Security::{DuplicateTokenEx, SecurityImpersonation, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY, TokenPrimary},
         System::{
             Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
             RemoteDesktop::ProcessIdToSessionId,
-            Threading::{CREATE_UNICODE_ENVIRONMENT, CreateProcessWithTokenW, OpenProcess, OpenProcessToken, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTUPINFOW},
+            Threading::{CREATE_UNICODE_ENVIRONMENT, CreateProcessWithTokenW, OpenProcess, OpenProcessToken, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION},
         },
     };
     const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
@@ -382,7 +418,8 @@ fn as_session_user(cmdline: &str) -> bool {
         }
         CloseHandle(snap);
         donors.sort();
-        let dir = std::env::var("USERPROFILE").map(|d| wide(&d)).unwrap_or_else(|_| vec![0]);
+        let dir = from.dir().unwrap_or_else(|| std::env::var("USERPROFILE").map(|d| wide(&d)).unwrap_or_else(|_| vec![0]));
+        let mut title = Vec::new();
         for (_, pid) in donors {
             let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if p.is_null() {
@@ -399,8 +436,7 @@ fn as_session_user(cmdline: &str) -> bool {
             if !dup {
                 continue;
             }
-            let mut si: STARTUPINFOW = std::mem::zeroed();
-            si.cb = size_of::<STARTUPINFOW>() as u32;
+            let si = from.startup(&mut title);
             let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
             let mut cmd = wide(cmdline);
             let ok = CreateProcessWithTokenW(prim, 0, std::ptr::null(), cmd.as_mut_ptr(), CREATE_UNICODE_ENVIRONMENT, std::ptr::null(), dir.as_ptr(), &si, &mut pi) != 0;

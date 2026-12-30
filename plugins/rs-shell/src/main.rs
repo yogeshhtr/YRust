@@ -169,6 +169,17 @@ fn find_explorer_exe() -> Option<PathBuf> {
 
 fn bar_up() -> bool { unsafe { !FindWindowW(wide("topbar").as_ptr(), std::ptr::null()).is_null() } }
 
+/// The bar's program runs in this session, with its window or before it: it holds this mutex from its start to its end.
+fn bar_running() -> bool {
+    use windows_sys::Win32::{Foundation::{CloseHandle, ERROR_ACCESS_DENIED, GetLastError}, System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE}};
+    unsafe {
+        let h = OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, wide(r"Local\topbar-single").as_ptr());
+        if h.is_null() { return GetLastError() == ERROR_ACCESS_DENIED; } // an elevated bar may refuse us, but it is there
+        CloseHandle(h);
+        true
+    }
+}
+
 /// Explorer is not the shell, so the dialogs it normally places (Windows' "How do you want to open this file?" chooser,
 /// Properties, ...) can be created at (0,0) or off the monitor and get clipped (#191). Pull a shown top-level window back
 /// inside its monitor when it sticks out. Small windows only, so a maximized or full-screen one is never touched.
@@ -325,11 +336,11 @@ fn hotkey_loop() {
 
 /// Keeps topbar alive; if it will not stay up, hands the session to explorer.exe and ends the shell.
 fn supervise() {
-    let (mut bar, mut misses) = (Restarts::new(Instant::now()), 0);
+    let (mut bar, mut misses, mut missing) = (Restarts::new(Instant::now()), 0, None);
     loop {
         unsafe { EnumWindows(Some(park), 0) };
-        if bar_up() { misses = 0; } else { misses += 1; }
-        if misses >= 6 { // ~6 s: the loop ticks every second now
+        if bar_up() { (misses, missing) = (0, None); } else { misses += 1; }
+        if misses >= 6 && !restarts::still_starting(*missing.get_or_insert_with(Instant::now), Instant::now(), bar_running) { // ~6 s: the loop ticks every second now
             if !bar.allow(Instant::now()) {
                 log("shell: topbar keeps dying, system shell restored");
                 // topbar will not stay up: hand the session to explorer so the user is never left with nothing
@@ -659,6 +670,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     let replace = policy.replace;
     let mut native_retry = Instant::now();
     let (mut misses, mut dmiss, mut killed) = (0, 0, false);
+    let mut missing = None; // since when the bar has no window
     let mut handoff = Handoff::default();
     let mut runtime_check: Option<Instant> = None;
     let began = Instant::now();
@@ -735,9 +747,9 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 kill_shell_explorer();
             }
         }
-        if bar_up() { misses = 0; continue; }
+        if bar_up() { (misses, missing) = (0, None); continue; }
         misses += 1;
-        if misses < 2 { continue; }
+        if misses < 2 || restarts::still_starting(*missing.get_or_insert_with(Instant::now), Instant::now(), bar_running) { continue; }
         if !bar.allow(Instant::now()) {
             // the bar will not stay up: give the system's taskbar (and, if we ended it, Explorer) back and stop
             let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();

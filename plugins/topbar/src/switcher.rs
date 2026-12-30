@@ -121,7 +121,7 @@ pub(super) unsafe fn sw_layout(sw: HWND) {
 pub(super) unsafe fn alt_close(index: usize) {
     let w = SW.with_borrow(|(v, _)| v.get(index).copied());
     if let Some(w) = w {
-        PostMessageW(w, WM_CLOSE, 0, 0);
+        PostMessageW(w, WM_SYSCOMMAND, SC_CLOSE as usize, 0);
     }
 }
 
@@ -156,7 +156,7 @@ unsafe fn active_popup(w: HWND) -> HWND {
 /// worker would let the next Alt+Tab run against the previous foreground again.
 unsafe fn switch_to_card(w: HWND) {
     let target = active_popup(w);
-    if GetForegroundWindow() == target && IsIconic(target) == 0 { return; }
+    if GetForegroundWindow() == target && !activate::needs_restore(target) { return; }
     let mut pid = 0;
     GetWindowThreadProcessId(target, &mut pid);
     if pid != 0 { AllowSetForegroundWindow(pid); }

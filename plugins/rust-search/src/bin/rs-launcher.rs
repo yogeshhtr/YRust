@@ -722,6 +722,9 @@ unsafe fn set_clip(text: &str) {
 
 static LAST_HOTKEY_SIG: std::sync::Mutex<Option<([u32; 3], bool)>> = std::sync::Mutex::new(None);
 
+/// Another program had the search key at the last try.
+static OPEN_TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn launcher_hotkey_sig(table: &yrust_common::shortcuts::Table, bar: bool) -> ([u32; 3], bool) {
     use yrust_common::shortcuts::Action;
     ([table[Action::SearchOpen as usize].pack(), table[Action::SearchRun as usize].pack(), table[Action::SearchWinS as usize].pack()], bar)
@@ -738,6 +741,11 @@ unsafe fn sync_hotkeys(h: HWND, force: bool) -> Option<bool> {
     {
         let mut last = LAST_HOTKEY_SIG.lock().unwrap();
         if !force && *last == Some(sig) {
+            // a search key that another program had is tried again
+            let s = table[Action::SearchOpen as usize];
+            if OPEN_TAKEN.load(std::sync::atomic::Ordering::Relaxed) && RegisterHotKey(h, 1, s.mods | MOD_NOREPEAT, s.vk) != 0 {
+                OPEN_TAKEN.store(false, std::sync::atomic::Ordering::Relaxed);
+            }
             return None;
         }
         *last = Some(sig);
@@ -753,21 +761,25 @@ unsafe fn sync_hotkeys(h: HWND, force: bool) -> Option<bool> {
             ok = false;
         }
     }
+    OPEN_TAKEN.store(!ok, std::sync::atomic::Ordering::Relaxed);
     Some(ok)
 }
 
 unsafe fn reload_hotkeys(h: HWND) {
     yrust_common::shortcuts::reload();
     if let Some(ok) = sync_hotkeys(h, false) {
-        if !ok {
-            let key = yrust_common::shortcuts::get(yrust_common::shortcuts::Action::SearchOpen).display();
-            std::thread::spawn(move || {
-                let text = yrust_common::tf!("Горячая клавиша {} занята другой программой", "Shortcut {} is already in use by another program", ja: "ショートカット {} は他のプログラムで使用中です", pt: "O atalho {} já está em uso por outro programa", zh: "快捷键 {} 已被其他程序占用", tw: "快速鍵 {} 已被其他程式使用", uk: "Гаряча клавіша {} зайнята іншою програмою", key);
-                MessageBoxW(null_mut(), wide(&text).as_ptr(), wide("rs launcher").as_ptr(), MB_ICONERROR);
-            });
-        }
+        if !ok { warn_key_taken(); }
         InvalidateRect(h, null(), 0);
     }
+}
+
+/// Says that another program has the search key, without holding up the caller.
+fn warn_key_taken() {
+    let key = yrust_common::shortcuts::get(yrust_common::shortcuts::Action::SearchOpen).display();
+    std::thread::spawn(move || {
+        let text = yrust_common::tf!("Горячая клавиша {} занята другой программой", "Shortcut {} is already in use by another program", ja: "ショートカット {} は他のプログラムで使用中です", pt: "O atalho {} já está em uso por outro programa", zh: "快捷键 {} 已被其他程序占用", tw: "快速鍵 {} 已被其他程式使用", uk: "Гаряча клавіша {} зайнята іншою програмою", key);
+        unsafe { MessageBoxW(null_mut(), wide(&text).as_ptr(), wide("rs launcher").as_ptr(), MB_ICONERROR) };
+    });
 }
 fn move_sel(delta: isize) {
     st(|s| {
@@ -900,6 +912,7 @@ unsafe fn apply_style(main: HWND) {
 }
 
 unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    yrust_common::launch::refresh_env(m, lp);
     if m == yrust_common::style::msg() {
         yrust_common::style::reload();
         apply_style(h);
@@ -2324,6 +2337,7 @@ fn main() {
             lpszMenuName: null(),
             lpszClassName: cls.as_ptr(),
         });
+        if !FindWindowW(cls.as_ptr(), null()).is_null() { return; } // already running
         let main = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, cls.as_ptr(), wide("rs launcher").as_ptr(), WS_POPUP, 0, 0, 10, 10, null_mut(), null_mut(), hi, null());
         if main.is_null() {
             let msg = wide(&yrust_common::tf!("cannot create window (error {})", "cannot create window (error {})", tw: "無法建立視窗（錯誤 {}）", uk: "не вдалося створити вікно (помилка {})", GetLastError()));
@@ -2338,10 +2352,8 @@ fn main() {
         apply_style(main);
 
         if sync_hotkeys(main, true) == Some(false) {
-            let key = yrust_common::shortcuts::get(yrust_common::shortcuts::Action::SearchOpen).display();
-            let text = yrust_common::tf!("{} занят (запускатель уже работает?)", "{} is taken (is the launcher already running?)", ja: "{} は使用中です（ランチャーが既に実行中では？）", pt: "{} está em uso (o iniciador já está em execução?)", zh: "{} 已被占用（启动器是否已在运行？）", tw: "{} 已被佔用（啟動器是否已在執行中？）", uk: "{} зайнято (запускач уже працює?)", key);
-            MessageBoxW(null_mut(), wide(&text).as_ptr(), wide("rs launcher").as_ptr(), MB_ICONERROR);
-            return;
+            // the bar's search button and Win+R still need this process; the key is taken over once it is free
+            warn_key_taken();
         }
         // SearchHost is started by svchost as a packaged app, which ignores the IFEO block the installer sets: end it whenever it appears.
         // Only when the installer's block is present (an uninstalled / unblocked setup must get its search back).

@@ -150,7 +150,6 @@ impl BarDropT {
         if files.is_empty() {
             return;
         }
-        let quoted: Vec<String> = files.iter().map(|f| format!(r#""{f}""#)).collect();
         match h {
             NONE => {} // empty space: nothing of a file's is to happen there
             0 => {
@@ -172,9 +171,7 @@ impl BarDropT {
                 if target.is_empty() {
                     return;
                 }
-                let joined = quoted.join(" ");
-                let params = if args.is_empty() { joined } else { format!("{args} {joined}") };
-                open_as(&wide(&target), &wide(&params));
+                i18n::launch::open_files_with(&target, &args, &files); // never with the bar's rights
             }
         }
         press(if h == NONE { 0 } else { h });
@@ -240,14 +237,6 @@ impl IDropTarget_Impl for BarDropT_Impl {
         unsafe { self.land(o.ok().ok(), pt, e) };
         unsafe { light(bar, NONE) }; // the pointer's own hover comes back with its next move
         Ok(())
-    }
-}
-
-/// ShellExecuteW on `exe` with `params`, the way a shortcut's target with a dropped file is started.
-unsafe fn open_as(exe: &[u16], params: &[u16]) {
-    use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
-    unsafe {
-        ShellExecuteW(None, windows::core::PCWSTR::null(), windows::core::PCWSTR(exe.as_ptr()), windows::core::PCWSTR(params.as_ptr()), windows::core::PCWSTR::null(), SW_SHOWNORMAL);
     }
 }
 

@@ -212,8 +212,15 @@ pub(crate) fn move_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     if ok != 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
+/// The bin does not hold the item any more: emptied, or deleted from it. A bin that cannot be reached (the drive is
+/// unplugged) may still hold it.
+pub(crate) fn gone(it: &Item) -> bool {
+    fs::symlink_metadata(&it.data).is_err_and(|e| e.kind() == io::ErrorKind::NotFound) && it.data.parent().is_some_and(|bin| fs::symlink_metadata(bin).is_ok())
+}
+
 /// Puts an item back where it was deleted from (the $R file is on the same drive: a rename).
 pub fn restore(it: &Item) -> io::Result<PathBuf> {
+    fs::symlink_metadata(&it.data)?; // before its old folder is made again for nothing
     let mut to = free_name(&it.orig, |p| fs::symlink_metadata(p).is_ok());
     for _ in 0..100 {
         if let Some(d) = to.parent() { fs::create_dir_all(d)?; }
@@ -548,8 +555,28 @@ unsafe fn draw(lp: LPARAM) -> LRESULT {
     }
 }
 
+/// The bin has one window: a second click brings it to the front. Whether that was done; else this process opens it, and
+/// holds the name while it is open, so a click before the window is there waits for it.
+unsafe fn raise_open(cls: &[u16]) -> bool {
+    for _ in 0..40 {
+        let open = unsafe { FindWindowW(cls.as_ptr(), ptr::null()) };
+        if !open.is_null() {
+            // a maximized one stays maximized
+            if unsafe { IsIconic(open) } != 0 { yrust_common::fg::force_restore(open) } else { yrust_common::fg::force(open) }
+            return true;
+        }
+        if let Some(name) = crate::claim_named_desktop_mutex(r"Local\YRust-RustExplorer-Bin") {
+            std::mem::forget(name); // until this process ends
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    false
+}
+
 pub fn run() {
     unsafe {
+        if raise_open(&w("RxBin")) { return; }
         SORT_COL.store(2, Relaxed); // the header's arrow: newest deletion first
         SORT_ASC.store(false, Relaxed);
         let inst = GetModuleHandleW(ptr::null());
