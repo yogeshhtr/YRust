@@ -166,8 +166,11 @@ pub(super) fn cant_start(h: HWND, what: &str) {
     warn(h, &tf!("Не удалось запустить {}", "Couldn't start {}", ja: "{} を起動できませんでした", pt: "Não foi possível iniciar {}", zh: "无法启动 {}", tw: "無法啟動 {}", uk: "Не вдалося запустити {}", what));
 }
 
-/// "Open with…" for one file. Windows' picker first (it works when Explorer is the shell); without Explorer our own list at the pointer.
+/// "Open with…" for one file. Windows' picker where it can work; else our own window, and our list at the pointer when Windows refuses.
 pub(super) fn open_with(h: HWND, file: &Path) {
+    if !yrust_common::settings::chooser_works() {
+        return unsafe { appchooser::choose(h, file) }; // Windows' one would stay hidden or in a corner
+    }
     let before = sh::top_windows();
     let r = unsafe { ShellExecuteW(h, w("openas").as_ptr(), w(&file.to_string_lossy()).as_ptr(), ptr::null(), ptr::null(), SW_SHOWNORMAL) } as usize;
     if r > 32 {

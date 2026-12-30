@@ -591,7 +591,7 @@ fn start_app_runtime() {
     if yrust_common::settings::explorer_shell() { return; } // any other shell window (the topbar's, our desktop's) hosts no Store apps
     let Some(root) = std::env::var_os("SystemRoot") else { return };
     let runtime = PathBuf::from(root).join(r"System32\ShellAppRuntime.exe");
-    if !runtime.exists() || yrust_common::proc::list().iter().any(|(_, n)| n.eq_ignore_ascii_case("ShellAppRuntime.exe")) { return; }
+    if !runtime.exists() || !yrust_common::proc::pids("ShellAppRuntime.exe").is_empty() { return; }
     mark_autostart_done(); // whoever calls this has run the autostart
     log(&format!("ShellAppRuntime spawn -> {:?}", quiet(runtime).spawn().map(|p| p.id())));
 }
@@ -698,7 +698,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         }
         if replace && !killed {
             let ready = handoff.ready(); // both our surfaces must be on screen before the system's one goes away
-            record_running(&mut seen_procs, &yrust_common::proc::list());
+            record_running(&mut seen_procs, &yrust_common::proc::list_here());
             let missing = missing_autostart(&expected, &seen_procs);
             last = last_start(&mut kids, yrust_common::proc::children(&yrust_common::proc::shell_explorers()), last, Instant::now());
             if ready && may_end_explorer(began.elapsed(), missing.is_empty(), untracked, last.elapsed()) {
@@ -709,7 +709,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 // it never reached ourselves. Only once per session, and never when it had finished before we started.
                 if ended {
                     let relaunch = fallback_allowed(handled, markers_at_start, last != began);
-                    record_running(&mut seen_procs, &yrust_common::proc::list());
+                    record_running(&mut seen_procs, &yrust_common::proc::list_here());
                     for c in fallback_commands(&list, &seen_procs, relaunch) {
                         log(&format!("autostart fallback: {c}"));
                         launch(&c);

@@ -333,7 +333,7 @@ pub(super) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         33 | 34 => return open_admin(h, &dir, id == 34),
         35 => return yrust_common::settings::open("ms-settings:display"),
         36 => return yrust_common::settings::open("ms-settings:personalization"),
-        37 => return yrust_common::settings::open("ms-settings:personalization-background"),
+        37 => return yrust_common::settings::open_own("ms-settings:personalization-background"),
         20..=23 | 30 | 31 if !desk() && ui::searching() => { // the hits in place: a reload would close the search
             let (col, asc) = if id < 30 { (id as usize - 20, SORT_ASC.load(Relaxed)) } else { (SORT_COL.load(Relaxed), id == 30) };
             return sort_column(h, ST.with_borrow(|st| st.list), col, asc);

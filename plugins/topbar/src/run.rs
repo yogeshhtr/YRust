@@ -597,7 +597,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 down0,
             );
             // ShareX owns PrtSc while it runs (#1079); the process list is read only on that key press
-            if let Some(capture) = capture.filter(|_| k.vkCode != VK_SNAPSHOT as u32 || !yrust_common::proc::list().iter().any(|(_, n)| n.eq_ignore_ascii_case("ShareX.exe"))) {
+            if let Some(capture) = capture.filter(|_| k.vkCode != VK_SNAPSHOT as u32 || yrust_common::proc::pids("ShareX.exe").is_empty()) {
                 if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
                     if cur & sc::MOD_WIN != 0 {
                         // a key between Win down and up, so Windows does not open Start on release (the same key keeps a

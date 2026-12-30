@@ -1,7 +1,6 @@
 //! topbar: which capture hotkey the bar takes for itself (split out of run.rs; pure, so it can be tested on the host).
 use crate::i18n::shortcuts::{Action, MOD_ALT, Shortcut};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 
 static EXTERNAL_CAPTURE: AtomicBool = AtomicBool::new(false);
 
@@ -13,19 +12,14 @@ fn is_external_capture_exe(name: &str) -> bool {
     ["ShareX.exe", "Greenshot.exe", "Snipaste.exe", "PicPick.exe"].iter().any(|exe| name.eq_ignore_ascii_case(exe))
 }
 
-fn session_of(pid: u32) -> Option<u32> {
-    let mut session = 0;
-    (unsafe { ProcessIdToSessionId(pid, &mut session) } != 0).then_some(session)
-}
-
 fn matching_process_in_session(session: u32, matches: impl Fn(&str) -> bool) -> bool {
-    yrust_common::proc::list().into_iter().any(|(pid, name)| matches(&name) && session_of(pid) == Some(session))
+    yrust_common::proc::list().into_iter().any(|(pid, name)| matches(&name) && yrust_common::proc::session_of(pid) == Some(session))
 }
 
 /// The low-level keyboard hook must not enumerate processes on a key press.
 pub(crate) fn watch_external_capture() {
     crate::shared::spawn(|| {
-        let Some(session) = session_of(std::process::id()) else { return };
+        let Some(session) = yrust_common::proc::session_of(std::process::id()) else { return };
         loop {
             EXTERNAL_CAPTURE.store(matching_process_in_session(session, is_external_capture_exe), Relaxed);
             std::thread::sleep(std::time::Duration::from_secs(2));
@@ -191,7 +185,7 @@ mod tests {
 
     #[test]
     fn the_windows_process_snapshot_can_match_the_current_session() {
-        let this_session = session_of(std::process::id()).unwrap();
+        let this_session = yrust_common::proc::session_of(std::process::id()).unwrap();
         let this_exe = std::env::current_exe().unwrap();
         let name = this_exe.file_name().unwrap().to_string_lossy();
         assert!(matching_process_in_session(this_session, |exe| exe.eq_ignore_ascii_case(&name)));

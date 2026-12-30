@@ -45,6 +45,11 @@ fn settings_shell() -> bool {
     explorer_shell() || shell_is("ShellAppRuntime.exe")
 }
 
+/// Whether Windows can show its app chooser ("Open with"): that needs Explorer or its stand-in in this account.
+pub fn chooser_works() -> bool {
+    explorer_shell() || !proc::pids("ShellAppRuntime.exe").is_empty()
+}
+
 /// The shell's own taskbar comes last (the topbar has a Shell_TrayWnd of its own, so only one that belongs to the shell process counts).
 fn explorer_tray() -> bool {
     let Some(sp) = shell_pid() else { return false };
@@ -408,6 +413,11 @@ pub fn native_uri(page: &str) -> &'static str {
 /// A second call while the first still waits is harmless.
 pub fn open(uri: &str) {
     open_with(uri, !native());
+}
+
+/// rust-settings at `uri` whatever the "Win+I opens" choice is, for what only it has.
+pub fn open_own(uri: &str) {
+    open_with(uri, true);
 }
 
 /// Windows' own Settings at `uri`, whatever the "Win+I opens" choice is.

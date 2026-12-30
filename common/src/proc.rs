@@ -7,6 +7,7 @@ use windows_sys::Win32::{
             Debug::ReadProcessMemory,
             ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
         },
+        RemoteDesktop::ProcessIdToSessionId,
         Threading::{OpenProcess, TerminateProcess},
     },
 };
@@ -36,7 +37,7 @@ fn each(mut f: impl FnMut(&PROCESSENTRY32W)) {
     }
 }
 
-/// `(pid, exe name)` of every running process.
+/// `(pid, exe name)` of every running process, those of other signed-in accounts and of services too: mostly `list_here` is meant.
 pub fn list() -> Vec<(u32, String)> {
     let mut v = vec![];
     each(|e| {
@@ -44,6 +45,24 @@ pub fn list() -> Vec<(u32, String)> {
         v.push((e.th32ProcessID, String::from_utf16_lossy(&e.szExeFile[..n])));
     });
     v
+}
+
+/// The Windows session a process runs in: every signed-in account has its own, services are in 0.
+pub fn session_of(pid: u32) -> Option<u32> {
+    let mut session = 0;
+    (unsafe { ProcessIdToSessionId(pid, &mut session) } != 0).then_some(session)
+}
+
+/// Whether a process of session `theirs` concerns a program of session `mine`. A service (session 0) works for every account.
+fn concerns(mine: Option<u32>, theirs: Option<u32>) -> bool {
+    mine == Some(0) || (theirs.is_some() && theirs == mine)
+}
+
+/// `list` without the processes of other signed-in accounts. With two accounts signed in, the helper that shows Store apps and
+/// "Open with" was running for the first one, so the second one never got its own.
+pub fn list_here() -> Vec<(u32, String)> {
+    let mine = session_of(std::process::id());
+    list().into_iter().filter(|p| concerns(mine, session_of(p.0))).collect()
 }
 
 /// PID to parent PID in a single process snapshot.
@@ -87,14 +106,16 @@ pub fn exe_path(pid: u32) -> Option<String> {
 pub fn kill_exe(path: &std::path::Path) -> usize {
     let want = path.to_string_lossy().to_lowercase();
     let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else { return 0 };
-    let hits: Vec<u32> = pids(&name).into_iter().filter(|&p| exe_path(p).is_some_and(|e| e.to_lowercase() == want)).collect();
+    // in every account: this runs before the file is replaced or deleted
+    let hits: Vec<u32> = list().into_iter().filter(|(_, n)| n.eq_ignore_ascii_case(&name)).map(|p| p.0).filter(|&p| exe_path(p).is_some_and(|e| e.to_lowercase() == want)).collect();
     hits.iter().for_each(|&p| kill(p));
     hits.len()
 }
 
-/// Pids of the processes with this exe name (case-insensitive, e.g. `explorer.exe`).
+/// Pids of the processes with this exe name (case-insensitive, e.g. `explorer.exe`) in the account we run in, see `list_here`.
 pub fn pids(name: &str) -> Vec<u32> {
-    list().into_iter().filter(|(_, n)| n.eq_ignore_ascii_case(name)).map(|p| p.0).collect()
+    let mine = session_of(std::process::id());
+    list().into_iter().filter(|(_, n)| n.eq_ignore_ascii_case(name)).map(|p| p.0).filter(|&p| concerns(mine, session_of(p))).collect()
 }
 
 /// The command line of a process of the same user, read from its PEB. None when it cannot be opened.
@@ -253,6 +274,18 @@ mod tests {
         assert!(!is_folder_host_cmdline(r"C:\Windows\explorer.exe /NoUACCheck"));
         assert!(!is_folder_host_cmdline(r"C:\Program Files\Not Explorer\myexplorer.exe C:\Users"));
         assert!(!is_folder_host_cmdline(r"C:\Windows\notepad.exe C:\Users"));
+    }
+
+    #[test]
+    fn other_accounts_are_left_out() {
+        use super::concerns;
+        assert!(concerns(Some(8), Some(8)));
+        assert!(!concerns(Some(8), Some(9)) && !concerns(Some(8), Some(0)));
+        assert!(!concerns(Some(8), None) && !concerns(None, None)); // a process that cannot be asked is not ours
+        assert!(concerns(Some(0), Some(8)) && concerns(Some(0), None)); // a service
+        let me = std::process::id();
+        let name = super::exe_name(me).unwrap();
+        assert!(super::pids(&name).contains(&me) && super::list_here().iter().any(|p| p.0 == me));
     }
 
     #[test]

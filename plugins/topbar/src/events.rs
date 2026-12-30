@@ -39,8 +39,8 @@ pub(super) unsafe fn repaint_if_changed(hwnd: HWND, tick: bool) {
     }
 }
 
-/// Centers Windows' `OpenWith.exe` dialog once when it opens (it can spawn off-screen without Explorer as the shell).
-/// If the user later drags the dialog, it stays where they put it until closed and reopened.
+/// Centers Windows' `OpenWith.exe` dialog when it opens (it can spawn off-screen without Explorer as the shell) and while it
+/// settles. If the user then drags the dialog, it stays where they put it until closed and reopened.
 unsafe fn center_open_with_once(ev: u32, w: HWND) {
     use std::sync::atomic::AtomicUsize;
     static LAST_HWND: AtomicUsize = AtomicUsize::new(0);
@@ -56,8 +56,10 @@ unsafe fn center_open_with_once(ev: u32, w: HWND) {
     }
     let mut pid = 0;
     GetWindowThreadProcessId(w, &mut pid);
-    if pid != 0 && i18n::proc::exe_name(pid).is_some_and(|n| n.eq_ignore_ascii_case("openwith.exe")) && i18n::place::reposition_dialog(w as _, true) {
+    if pid != 0 && i18n::proc::exe_name(pid).is_some_and(|n| n.eq_ignore_ascii_case("openwith.exe")) && IsWindowVisible(w) != 0 {
         LAST_HWND.store(key, Relaxed);
+        i18n::place::reposition_dialog(w as _, true);
+        shared::spawn(move || i18n::place::settle_dialog(key as _)); // it grows and moves for a moment after it shows
     }
 }
 

@@ -551,10 +551,11 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
         let path = p;
         std::thread::spawn(move || unsafe {
             let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+            let before = sh::top_windows(); // before the call: the chooser may be up when it returns
             open_from_worker(hw as HWND, &path, None);
             // an unassociated file makes Windows show its "How do you want to open this file?" chooser, which lands partly off
             // screen without Explorer as the shell (#191): pull it back in, as the context menu's own dialogs already are
-            sh::keep_on_screen(sh::top_windows());
+            sh::keep_on_screen(before);
         });
     }
 }

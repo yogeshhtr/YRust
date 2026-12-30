@@ -472,7 +472,7 @@ unsafe fn refresh(h: HWND) {
         let (pinned_apps, apps): (Vec<String>, Vec<String>) = apps.into_iter().partition(|p| yrust_common::search::is_pinned(&pins, p));
         res.extend(pinned_apps);
         res.extend(apps);
-        res.extend(quick::answers(&q, yrust_common::proc::list));
+        res.extend(quick::answers(&q, yrust_common::proc::list_here));
         res.extend(found);
         if res.is_empty() {
             res.extend(quick::web(&q));

@@ -79,3 +79,9 @@ HKCU and every setting are not: a new one goes to `common::style::data_file` (`%
 - HKCU of the other accounts is set at their sign-in (`adopt_account` in `rs-shell`) and undone by `forget_other_accounts`
   on uninstall, which loads the registry file of accounts that are signed out.
 - The search service answers the installing account and the PC's administrators only: its index knows every file name.
+
+## Several accounts signed in at once
+
+Fast user switching leaves every account's programs running. `yrust_common::proc::pids` and `list_here` see only the account
+(Windows session) the caller runs in; `list` and `kill_exe` see all of them. Use `list` only to replace or delete a file.
+A "is it running already?" check over all sessions left the second account without ShellAppRuntime: no Store apps, no "Open with".

@@ -100,22 +100,27 @@ pub fn centered(w: i32, h: i32) -> Place {
 }
 
 /// Computes the `(x, y)` to center a dialog inside `work` when it is off-screen (or when `always_center` is true).
-/// Returns `None` if the window is invalid, maximized-like (wider/taller than `work`), or already completely inside `work`
+/// Returns `None` if the window is invalid, maximized-like (wider and taller than `work`; either one without `always_center`), or already completely inside `work`
 /// with `always_center == false`. Works for any resolution, DPI scale, taskbar edge, and negative multi-monitor coordinates.
 pub fn keep_on_screen_pos(win: (i32, i32, i32, i32), work: (i32, i32, i32, i32), always_center: bool) -> Option<(i32, i32)> {
     let (wl, wt, wr, wb) = win;
     let (ww, wh) = (wr - wl, wb - wt);
     let (al, at, ar, ab) = work;
     let (aw, ah) = (ar - al, ab - at);
-    if ww <= 0 || wh <= 0 || aw <= 0 || ah <= 0 || ww > aw || wh > ah {
+    if ww <= 0 || wh <= 0 || aw <= 0 || ah <= 0 {
+        return None;
+    }
+    // larger than the work area one way only: `always_center` lines it up with the start of that side, so its title and
+    // top stay on screen. Larger both ways is a maximized or fullscreen window.
+    if (ww > aw || wh > ah) && !(always_center && (ww <= aw || wh <= ah)) {
         return None;
     }
     let inside = wl >= al && wt >= at && wr <= ar && wb <= ab;
     if inside && !always_center {
         return None;
     }
-    let x = (al + (aw - ww) / 2).clamp(al, ar - ww);
-    let y = (at + (ah - wh) / 2).clamp(at, ab - wh);
+    let x = al + ((aw - ww) / 2).max(0);
+    let y = at + ((ah - wh) / 2).max(0);
     ((x, y) != (wl, wt)).then_some((x, y))
 }
 
@@ -165,6 +170,19 @@ pub fn reposition_dialog(hwnd: HWND, always_center: bool) -> bool {
     }
 }
 
+/// Keeps a dialog that has just opened centred until it has settled: Windows' "Open with" shows itself small, then grows to its
+/// real size and moves, so centring it once left it hanging over a corner. Ends when the user takes hold of it. Call it on a thread.
+pub fn settle_dialog(hwnd: HWND) {
+    use windows_sys::Win32::UI::{Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON}, WindowsAndMessaging::IsWindow};
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        if unsafe { IsWindow(hwnd) == 0 || GetAsyncKeyState(VK_LBUTTON as i32) < 0 } {
+            return;
+        }
+        reposition_dialog(hwnd, true);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{keep_on_screen_pos, Place};
@@ -195,6 +213,10 @@ mod tests {
         assert_eq!(keep_on_screen_pos((3700, 100, 4200, 500), third_4k, false), Some((5510, 855)));
         // Maximized-like window bigger than work area -> untouched
         assert_eq!(keep_on_screen_pos((0, 0, 1920, 1080), primary, false), None);
+        // Taller than the work area only (a small screen at 150%): in the middle, its top on screen
+        assert_eq!(keep_on_screen_pos((1500, 400, 2100, 1500), primary, true), Some((660, 0)));
+        assert_eq!(keep_on_screen_pos((660, 0, 1260, 1100), primary, true), None); // already there
+        assert_eq!(keep_on_screen_pos((-8, -8, 968, 1046), primary, false), None); // a snapped window with its invisible borders
         // Zero-size dummy window -> untouched
         assert_eq!(keep_on_screen_pos((0, 0, 0, 0), primary, true), None);
     }
