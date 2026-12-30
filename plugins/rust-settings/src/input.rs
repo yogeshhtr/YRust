@@ -68,6 +68,7 @@ pub(super) fn click(x: i32, y: i32, cw: i32) -> Option<Act> {
             }
             Row::Wifi(n, _) => Some(Act::Wifi(n.clone())),
             Row::Menu(e) => Some(Act::Menu(e.clsid.clone(), !e.on)),
+            Row::Bloat { family, .. } => Some(Act::Cmd(Cmd::Bloat(bloat::Do::Pick(family.clone())))),
             Row::Optional(id, ..) => Some(Act::Cmd(Cmd::PickUpdate(id.clone()))),
             Row::Adapter(ad, _) => Some(Act::Adapter(ad.name.clone())),
             Row::Switch(_, _, op) => Some(Act::Do(*op)),
@@ -202,6 +203,7 @@ pub(super) unsafe fn goto(hwnd: HWND, i: usize) {
             (a.page, a.scroll, a.hover, a.home) = (i, 0, None, false);
             a.app_query.clear();
             if i == APPS_PAGE {
+                bloat::close();
                 a.apps = None; // read the programs again
             }
             if i == SECURITY_PAGE {
@@ -339,6 +341,11 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
             Cmd::Uninstall(c, _) => {
                 if once_more(label) {
                     say(if ext::uninstall(&c) { tf!("Запущено удаление «{}»", "Uninstalling \"{}\"", ja: "「{}」をアンインストールしています", pt: "Desinstalando \"{}\"", zh: "正在卸载“{}”", es: "Desinstalando «{}»", de: "„{}“ wird deinstalliert", fr: "Désinstallation de « {} »", tr: "\"{}\" kaldırılıyor", tw: "正在解除安裝「{}」", uk: "Запущено видалення «{}»", label) } else { tf!("Не удалось запустить удаление «{}»", "Could not start uninstalling \"{}\"", ja: "「{}」のアンインストールを開始できませんでした", pt: "Não foi possível iniciar a desinstalação de \"{}\"", zh: "无法开始卸载“{}”", es: "No se pudo iniciar la desinstalación de «{}»", de: "Deinstallation von „{}“ konnte nicht gestartet werden", fr: "Impossible de démarrer la désinstallation de « {} »", tr: "\"{}\" kaldırma işlemi başlatılamadı", tw: "無法開始解除安裝「{}」", uk: "Не вдалося запустити видалення «{}»", label) });
+                }
+            }
+            Cmd::Bloat(d @ (bloat::Do::Remove | bloat::Do::RemoveAll)) => {
+                if once_more(label) {
+                    bloat::run(d);
                 }
             }
             Cmd::Restore(path) => {
@@ -490,6 +497,12 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         ping();
                     }
                     Cmd::PickUpdate(id) => wu::pick(&id),
+                    Cmd::Bloat(d) => {
+                        if matches!(d, bloat::Do::Open | bloat::Do::Close) {
+                            APP.with_borrow_mut(|a| (a.scroll, a.hover) = (0, None));
+                        }
+                        bloat::run(d);
+                    }
                     Cmd::Uninstall(..) | Cmd::BtDevice(_) | Cmd::Restore(_) | Cmd::RemoveExclusion(_) => {}
                 }
             }

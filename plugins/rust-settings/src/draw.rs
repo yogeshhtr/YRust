@@ -453,6 +453,12 @@ pub(super) unsafe fn paint(hwnd: HWND) {
                         text(mem, body, &e.name, RECT { right: inner.right - p(60), ..inner }, t.fg, DT_LEFT);
                         switch(inner, r, Some(e.on));
                     }
+                    Row::Bloat { name, what, on, .. } => {
+                        let right = inner.right - p(60);
+                        text(mem, body, name, RECT { top: r.top + p(7), right, bottom: r.top + p(29), ..inner }, t.fg, DT_LEFT);
+                        text(mem, small, what, RECT { top: r.top + p(27), right, bottom: r.bottom - p(7), ..inner }, t.dim, DT_LEFT);
+                        switch(inner, r, Some(*on));
+                    }
                     Row::Optional(_, title, on) => {
                         text(mem, body, title, RECT { right: inner.right - p(60), ..inner }, t.fg, DT_LEFT);
                         switch(inner, r, Some(*on));

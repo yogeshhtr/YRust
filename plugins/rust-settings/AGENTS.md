@@ -20,6 +20,7 @@ shell, no strings run as commands.
 | `power.rs` | battery, power plan, drive space |
 | `security.rs`, `wu.rs` | Security Center and Defender; Windows Update Agent |
 | `live.rs` | video wallpapers from the Wallpaper Engine Workshop (played by `plugins/rs-wallpaper`) |
+| `bloat.rs` | Apps page → Preinstalled apps: the list of removable apps, removing for this user (no admin) or everyone (`--bloat`, one UAC prompt). Only apps of its table can go; never test a removal on a real PC without asking |
 | `ext.rs`, `menu.rs` | proxy, VPN, disk cleanup; the right-click menu extensions |
 
 A page that has no own implementation opens Windows' Settings page (`common::settings`), which works only while Explorer is the shell.

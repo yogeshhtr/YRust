@@ -24,6 +24,7 @@ mod handlers;
 mod home;
 use handlers::*;
 mod audio;
+mod bloat;
 mod bt;
 mod default_apps;
 mod disk;
@@ -100,6 +101,8 @@ enum Row {
     Menu(menu::Entry),
     /// An optional Windows update (id, title, picked): its switch picks it for "Install selected".
     Optional(String, String, bool),
+    /// An app that came with the computer: its name, what it is for, and the switch that picks it for removal.
+    Bloat { family: String, name: String, what: &'static str, on: bool },
     /// One row of the style gallery; like `Arrange`, every row draws its part of a two-row line of cards.
     Styles(u8),
     /// The colour circles, over two rows.
@@ -188,6 +191,8 @@ enum Cmd {
     BtDevice(String), // a paired device: click connects, right click offers to remove it
     BtScan,
     AppsSort,
+    /// The "Preinstalled apps" view of the Apps page, see bloat.rs.
+    Bloat(bloat::Do),
     BtFiles(&'static str), // fsquirt.exe -send / -receive
     Check,
     Install,
@@ -722,6 +727,9 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("--sec") {
         std::process::exit(security::run_cli(&args[2..])); // elevated helper for system security writes
+    }
+    if args.get(1).map(String::as_str) == Some("--bloat") {
+        std::process::exit(bloat::run_cli(&args[2..])); // elevated helper: removes apps for every user
     }
     if args.get(1).map(String::as_str) == Some("--restart-component") {
         let target = args.get(2).map(String::as_str).unwrap_or("all");

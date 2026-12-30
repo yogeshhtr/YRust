@@ -340,9 +340,13 @@ pub(super) fn dynamic(page: usize, apps: &mut Option<Vec<ext::App>>) -> Option<V
         2 => Some(power_rows()),
         NET_PAGE => Some(network_rows()),
         BT_PAGE => Some(bt_rows()),
+        APPS_PAGE if bloat::is_open() => Some(bloat::rows(&APP.with_borrow(|a| a.app_query.clone()))),
         APPS_PAGE => {
             let list = apps.get_or_insert_with(ext::programs);
-            Some(APP.with_borrow(|a| apps_rows(list, &a.app_query, BY_DATE.load(std::sync::atomic::Ordering::Relaxed))))
+            let query = APP.with_borrow(|a| a.app_query.clone());
+            let mut rows = if query.is_empty() { Vec::from(bloat::entry()) } else { vec![] };
+            rows.extend(apps_rows(list, &query, BY_DATE.load(std::sync::atomic::Ordering::Relaxed)));
+            Some(rows)
         }
         WU_PAGE => Some(wu_rows()),
         DEFAULT_APPS_PAGE => Some(default_apps::rows()),

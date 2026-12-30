@@ -464,6 +464,17 @@ pub fn url(target: &str) -> bool {
     ok && shell_execute(t)
 }
 
+/// The address of an app's own page in the Microsoft Store, from its package family name ("name_publisher").
+fn store_link(family: &str) -> Option<String> {
+    let ok = family.contains('_') && family.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'_'));
+    ok.then(|| format!("ms-windows-store://pdp/?PFN={family}"))
+}
+
+/// Opens that page.
+pub fn store_page(family: &str) -> bool {
+    store_link(family).is_some_and(|l| shell_execute(&l))
+}
+
 /// `ShellExecuteW("open", file, args)`: true when the shell started it.
 fn shell_execute_args(file: &str, args: &str) -> bool {
     use std::ptr::{null, null_mut};
@@ -485,6 +496,14 @@ mod tests {
         assert!(!url(""));
         // a non-ASCII target must be refused, not panic on a byte slice
         assert!(!url("https\u{e9}x"));
+    }
+
+    #[test]
+    fn a_store_page_takes_only_a_package_family() {
+        assert_eq!(super::store_link("Microsoft.BingNews_8wekyb3d8bbwe").as_deref(), Some("ms-windows-store://pdp/?PFN=Microsoft.BingNews_8wekyb3d8bbwe"));
+        for f in ["", "Microsoft.BingNews", "a_b&x=1", "a_b c", r"a_\\server"] {
+            assert!(super::store_link(f).is_none(), "{f}");
+        }
     }
 
     #[test]
