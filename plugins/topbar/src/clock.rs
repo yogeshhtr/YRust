@@ -59,6 +59,12 @@ thread_local! {
 
 pub(super) fn clear_clock_date() { CLOCK_DATE.with_borrow_mut(|last| *last = None); }
 
+/// The time of `t` as the clock writes it, without seconds.
+pub(crate) unsafe fn time_of(t: &SYSTEMTIME) -> String {
+    let (off, h24) = clock_prefs();
+    clock_texts_for(t, 0x0400, h24.unwrap_or(off.is_some()), false).0
+}
+
 /// Time and date of a SYSTEMTIME; `h24` formats the time as HH:mm, whatever the locale's short time looks like.
 /// `secs` adds the seconds for either bar style.
 pub(super) unsafe fn clock_texts_for(t: &SYSTEMTIME, locale: u32, h24: bool, secs: bool) -> (String, String) {

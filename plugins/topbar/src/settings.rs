@@ -715,7 +715,7 @@ unsafe fn edit_shot_file() {
     i18n::launch::executable_args(&notepad, &[&file.to_string_lossy()]);
 }
 
-unsafe fn pick_folder(owner: HWND) -> Option<String> {
+pub(crate) unsafe fn pick_folder(owner: HWND) -> Option<String> {
     use windows::Win32::{System::Com::*, UI::Shell::*};
     let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -1368,6 +1368,7 @@ unsafe fn rows(s: usize) -> Vec<Row> {
             use crate::island::desk;
             let mut v = vec![head(t!("Виджеты на рабочем столе", "Widgets on the desktop"))];
             v.extend(desk::KINDS.map(|k| toggle(k.name(), desk::is_on(k), move || desk::set(k, !desk::is_on(k)))));
+            v.push(toggle(t!("Закрепить на своих местах", "Lock them in place"), desk::locked(), || desk::lock(!desk::locked())));
             v.push(Row::new(t!("Расставить заново", "Line them up again"), Kind::Action, |_| desk::arrange()));
             v.push(Row::new(t!("Перетащите виджет, чтобы переставить; правый клик скрывает", "Drag a widget to move it, right-click to hide it. They stay under your windows. A click on a task ticks it, on the clock or the month opens the calendar, on the notes opens Notepad. The weather asks open-meteo.com for the town you type"), Kind::Note, |_| {}));
             v

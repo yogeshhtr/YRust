@@ -1,8 +1,13 @@
 //! topbar: widgets on the desktop: clock, month, what is coming up, weather, to-do, notes, the PC. Small windows right above the
 //! desktop's icons and under every program. They show what the island's pages and the calendar hold, and are drawn only when that
-//! changes. Which ones there are and where: `%APPDATA%\YRust\widgets.txt`, `clock on 1200 40` a line.
+//! changes. Which ones there are and where (desk/spots.rs): `%APPDATA%\YRust\widgets.txt`, a line for each. Nothing but the user
+//! moves one: not Windows when a screen goes to sleep, not another program.
 use super::{*, pages::Colours};
 use crate::when::{DAY_MIN, Day};
+
+mod more;
+mod spots;
+use spots::Spot;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Kind {
@@ -13,9 +18,18 @@ pub(crate) enum Kind {
     Todo,
     Notes,
     Pc,
+    Player,
+    Batteries,
+    Drives,
+    Times, // the time in other cities
+    Picture,
+    Screen, // screen time
 }
 
-pub(crate) const KINDS: [Kind; 7] = [Kind::Clock, Kind::Month, Kind::Ahead, Kind::Weather, Kind::Todo, Kind::Notes, Kind::Pc];
+pub(crate) const KINDS: [Kind; 13] = [
+    Kind::Clock, Kind::Month, Kind::Ahead, Kind::Weather, Kind::Todo, Kind::Notes, Kind::Pc, Kind::Player, Kind::Batteries, Kind::Drives,
+    Kind::Times, Kind::Picture, Kind::Screen,
+];
 const CLASS: &str = "topbar_desk_widget";
 const GAP: i32 = 16; // logical px, between widgets and to the screen's edge
 const HEAD: i32 = 36; // the title's height
@@ -25,11 +39,12 @@ const COMING: usize = 5;
 const LINES: usize = 7; // of the notes
 const DAYS_AHEAD: i64 = 14;
 const MOST_TYPED: usize = 200;
+const LOCK_LINE: &str = "locked";
 
 struct Widget {
     kind: Kind,
     on: bool,
-    at: Option<(i32, i32)>, // screen px; None: a free place is looked for
+    at: Option<Spot>, // None: a free place is looked for
     hwnd: HWND,
     drawn: String, // what it showed last
 }
@@ -37,13 +52,14 @@ struct Widget {
 struct Press {
     pointer: (i32, i32),
     window: (i32, i32),
-    moved: bool,
+    far: bool, // it was a drag, not a click
 }
 
 thread_local! {
     static ALL: RefCell<Vec<Widget>> = const { RefCell::new(Vec::new()) }; // empty: not read from the file yet
     static PRESS: RefCell<Option<Press>> = const { RefCell::new(None) };
-    static PLACING: Cell<bool> = const { Cell::new(false) }; // the change of order under way is our own
+    static PLACING: Cell<bool> = const { Cell::new(false) }; // the change of place or order under way is our own
+    static LOCKED: Cell<bool> = const { Cell::new(false) }; // they cannot be dragged
     static TYPING: Cell<Option<Kind>> = const { Cell::new(None) };
     static TEXT: RefCell<String> = const { RefCell::new(String::new()) };
     static BACK: Cell<HWND> = const { Cell::new(null_mut()) }; // the window that had the keyboard
@@ -59,6 +75,12 @@ impl Kind {
             Kind::Todo => "todo",
             Kind::Notes => "notes",
             Kind::Pc => "pc",
+            Kind::Player => "player",
+            Kind::Batteries => "batteries",
+            Kind::Drives => "drives",
+            Kind::Times => "times",
+            Kind::Picture => "picture",
+            Kind::Screen => "screentime",
         }
     }
 
@@ -71,6 +93,12 @@ impl Kind {
             Kind::Todo => t!("Задачи", "To-do"),
             Kind::Notes => t!("Заметки", "Notes"),
             Kind::Pc => t!("Процессор, память, сеть", "Processor, memory, network"),
+            Kind::Player => t!("Плеер", "Now playing"),
+            Kind::Batteries => t!("Батареи", "Batteries"),
+            Kind::Drives => t!("Диски", "Drives"),
+            Kind::Times => t!("Время в других городах", "World clocks"),
+            Kind::Picture => t!("Фото", "Photos"),
+            Kind::Screen => t!("Экранное время", "Screen time"),
         }
     }
 
@@ -84,29 +112,40 @@ impl Kind {
             Kind::Todo => (280, HEAD + TASKS as i32 * ROW + 42),
             Kind::Notes => (280, HEAD + LINES as i32 * 20 + 42),
             Kind::Pc => (240, 3 * 28 + 16),
+            Kind::Player => (280, 112),
+            Kind::Batteries => (240, HEAD + more::batteries().len().max(1) as i32 * more::LINE + 6),
+            Kind::Drives => (280, HEAD + more::drives().len().max(1) as i32 * more::LINE + 6),
+            Kind::Times => (240, HEAD + more::place_count() as i32 * ROW + 44),
+            Kind::Picture => (280, 200),
+            Kind::Screen => (280, if screentime::on() { 220 } else { 80 }),
         }
+    }
+
+    /// The same on the screen.
+    fn px(self) -> (i32, i32) {
+        let (w, h) = self.size();
+        (sc(w), sc(h))
     }
 
     /// Something can be typed in it.
     fn has_field(self) -> bool {
         match self {
-            Kind::Todo | Kind::Notes => true,
+            Kind::Todo | Kind::Notes | Kind::Times => true,
             Kind::Weather => TYPING.get() == Some(self) || weather::state().report.is_none(),
             _ => false,
         }
     }
 }
 
-fn from_line(l: &str) -> Option<(Kind, bool, Option<(i32, i32)>)> {
-    let mut w = l.split_whitespace();
-    let (word, on) = (w.next()?, w.next()? == "on");
+fn from_line(l: &str) -> Option<(Kind, bool, Option<Spot>)> {
+    let mut w = l.splitn(3, ' ');
+    let (word, on) = (w.next()?, w.next()?.trim() == "on");
     let kind = KINDS.into_iter().find(|k| k.word() == word)?;
-    let at = w.next().and_then(|x| Some((x.parse().ok()?, w.next()?.parse().ok()?)));
-    Some((kind, on, at))
+    Some((kind, on, w.next().and_then(Spot::read)))
 }
 
-fn to_line(kind: Kind, on: bool, at: Option<(i32, i32)>) -> String {
-    let at = at.map(|(x, y)| format!(" {x} {y}")).unwrap_or_default();
+fn to_line(kind: Kind, on: bool, at: Option<&Spot>) -> String {
+    let at = at.map(|s| format!(" {}", s.write())).unwrap_or_default();
     format!("{} {}{at}\n", kind.word(), if on { "on" } else { "off" })
 }
 
@@ -115,8 +154,9 @@ fn with<T>(f: impl FnOnce(&mut Vec<Widget>) -> T) -> T {
         if all.is_empty() {
             let text = std::fs::read_to_string(pages::file("widgets.txt")).unwrap_or_default();
             let kept: Vec<_> = text.lines().filter_map(from_line).collect();
+            LOCKED.set(text.lines().any(|l| l == LOCK_LINE));
             *all = KINDS.map(|kind| {
-                let (_, on, at) = kept.iter().find(|k| k.0 == kind).copied().unwrap_or((kind, false, None));
+                let (_, on, at) = kept.iter().find(|k| k.0 == kind).cloned().unwrap_or((kind, false, None));
                 Widget { kind, on, at, hwnd: null_mut(), drawn: String::new() }
             }).into();
         }
@@ -129,7 +169,10 @@ fn one<T>(kind: Kind, f: impl FnOnce(&mut Widget) -> T) -> T {
 }
 
 fn save() {
-    let text: String = with(|all| all.iter().map(|w| to_line(w.kind, w.on, w.at)).collect());
+    let mut text: String = with(|all| all.iter().map(|w| to_line(w.kind, w.on, w.at.as_ref())).collect());
+    if LOCKED.get() {
+        text.push_str(LOCK_LINE);
+    }
     let f = pages::file("widgets.txt");
     let _ = f.parent().map(std::fs::create_dir_all);
     let _ = std::fs::write(f, text);
@@ -137,6 +180,16 @@ fn save() {
 
 pub(crate) fn is_on(kind: Kind) -> bool {
     one(kind, |w| w.on)
+}
+
+/// They stay where they are, whatever is dragged.
+pub(crate) fn locked() -> bool {
+    with(|_| LOCKED.get())
+}
+
+pub(crate) fn lock(on: bool) {
+    with(|_| LOCKED.set(on));
+    save();
 }
 
 pub(crate) unsafe fn set(kind: Kind, on: bool) {
@@ -147,6 +200,9 @@ pub(crate) unsafe fn set(kind: Kind, on: bool) {
     });
     if !gone.is_null() {
         DestroyWindow(gone);
+    }
+    if kind == Kind::Picture && !on {
+        more::drop_picture();
     }
     save();
     tick();
@@ -162,26 +218,41 @@ pub(crate) unsafe fn arrange() {
 pub(crate) unsafe fn reset() {
     KINDS.iter().filter(|k| is_on(**k)).for_each(|k| set(*k, false));
     with(|all| all.iter_mut().for_each(|w| w.at = None));
+    LOCKED.set(false);
     save();
 }
 
-/// Once a second, and after a change here: makes the windows that are missing, puts back the ones that are not right above the
-/// desktop, draws the ones whose contents changed.
+/// Once a second, and after a change here: makes the windows that are missing, puts back the ones that are not in their place or
+/// not right above the desktop, draws the ones whose contents changed.
 pub(crate) unsafe fn tick() {
     let on: Vec<(Kind, HWND)> = with(|all| all.iter().filter(|w| w.on).map(|w| (w.kind, w.hwnd)).collect());
+    if on.iter().any(|w| w.0 == Kind::Screen) {
+        screentime::look(now()); // the island does it too, when there is one
+    }
     if on.is_empty() || FULLSCREEN.load(Relaxed) {
         return; // a game or a video covers them
     }
-    let base = desktop();
-    for (kind, h) in on {
+    let second = now() / 1000;
+    for (kind, _) in &on {
+        match kind {
+            Kind::Weather => weather::refresh(now()),
+            Kind::Player => more::listen(second),
+            Kind::Drives => more::look_at_drives(second),
+            Kind::Picture => more::turn(second, kind.px()),
+            _ => {}
+        }
+    }
+    let (base, places) = (desktop(), places());
+    for ((kind, h), at) in on.into_iter().zip(places) {
         let h = if h.is_null() { create(kind) } else { h };
-        if h.is_null() {
-            continue;
+        if h.is_null() || PRESS.with_borrow(|p| p.is_some()) {
+            continue; // one is being moved
         }
-        if kind == Kind::Weather {
-            weather::refresh(now());
+        refresh(kind, h, at);
+        let mut r: RECT = zeroed();
+        if GetWindowRect(h, &mut r) != 0 && (r.left, r.top) != at {
+            ours(|| SetWindowPos(h, null_mut(), at.0, at.1, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)); // Windows or a program moved it
         }
-        refresh(kind, h);
         if misplaced(h, base) {
             lift(h, base);
         }
@@ -198,6 +269,43 @@ unsafe fn create(kind: Kind) -> HWND {
         one(kind, |w| (w.hwnd, w.drawn) = (h, String::new()));
     }
     h
+}
+
+/// A change of a widget's window that is let through (see WM_WINDOWPOSCHANGING).
+unsafe fn ours<T>(f: impl FnOnce() -> T) -> T {
+    PLACING.set(true);
+    let v = f();
+    PLACING.set(false);
+    v
+}
+
+/// Where each widget that is on goes, in their order. A new one gets its place here.
+unsafe fn places() -> Vec<(i32, i32)> {
+    let screens = spots::screens();
+    let on: Vec<_> = with(|all| all.iter().filter(|w| w.on).map(|w| (w.kind, w.at.clone())).collect());
+    let widgets: Vec<_> = on.into_iter().map(|(kind, at)| (kind, kind.px(), at)).collect();
+    let mut news = vec![];
+    let sized: Vec<_> = widgets.iter().map(|(kind, size, at)| {
+        let named = at.as_ref().and_then(|s| s.named(*size, &screens));
+        if let Some(s) = &named {
+            news.push((*kind, s.clone()));
+        }
+        (*size, named.or_else(|| at.clone()))
+    }).collect();
+    // on the bar's screen, clear of a bar at its top or bottom: the work area itself changes too often
+    let [left, top, right, bottom] = crate::barmon::rect();
+    let spare = RECT { left, top: top + sc(48), right, bottom: bottom - sc(48) };
+    let at = spots::layout(&sized, &screens, spare, sc(GAP));
+    for ((kind, size, spot), p) in widgets.iter().zip(&at) {
+        if spot.is_none() {
+            news.extend(Spot::at(*p, *size, &screens).map(|s| (*kind, s)));
+        }
+    }
+    if !news.is_empty() {
+        news.into_iter().for_each(|(kind, s)| one(kind, |w| w.at = Some(s)));
+        save();
+    }
+    at
 }
 
 /// The window the desktop's icons are on: Explorer's or YRust's own.
@@ -246,9 +354,7 @@ unsafe fn lift(h: HWND, base: HWND) {
         return;
     }
     let after = if above.is_null() { HWND_TOP } else { above };
-    PLACING.set(true);
-    SetWindowPos(h, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    PLACING.set(false);
+    ours(|| SetWindowPos(h, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE));
 }
 
 /// The work area of the monitor nearest to a rectangle.
@@ -257,41 +363,6 @@ unsafe fn area(r: RECT) -> RECT {
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mut mi);
     mi.rcWork
-}
-
-/// The first free place from the top right corner of `area` down, then further left.
-fn free(area: RECT, taken: &[RECT], (w, h): (i32, i32), gap: i32) -> (i32, i32) {
-    let corner = (area.right - gap - w, area.top + gap);
-    let mut x = corner.0;
-    while x >= area.left + gap {
-        let mut y = corner.1;
-        while y + h + gap <= area.bottom {
-            match taken.iter().find(|t| x < t.right + gap && t.left < x + w + gap && y < t.bottom + gap && t.top < y + h + gap) {
-                Some(t) => y = t.bottom + gap,
-                None => return (x, y),
-            }
-        }
-        x -= gap;
-    }
-    corner
-}
-
-/// Moved so that it is whole on `area`.
-fn inside(area: RECT, (x, y): (i32, i32), (w, h): (i32, i32)) -> (i32, i32) {
-    (x.min(area.right - w).max(area.left), y.min(area.bottom - h).max(area.top))
-}
-
-unsafe fn place(kind: Kind, size: (i32, i32)) -> (i32, i32) {
-    if let Some((x, y)) = one(kind, |w| w.at) {
-        return inside(area(RECT { left: x, top: y, right: x + size.0, bottom: y + size.1 }), (x, y), size);
-    }
-    let others: Vec<HWND> = with(|all| all.iter().filter(|w| w.on && w.kind != kind && w.at.is_some() && !w.hwnd.is_null()).map(|w| w.hwnd).collect());
-    let taken: Vec<RECT> = others.iter().map(|&o| { let mut r: RECT = zeroed(); GetWindowRect(o, &mut r); r }).collect();
-    let (left, top) = (crate::barmon::left(), crate::barmon::top());
-    let at = free(area(RECT { left, top, right: left + 1, bottom: top + 1 }), &taken, size, sc(GAP));
-    one(kind, |w| w.at = Some(at));
-    save();
-    at
 }
 
 /// The island's colours, whatever its shape.
@@ -335,11 +406,14 @@ unsafe fn coming(minute: i64) -> Vec<(String, String)> {
     }).collect()
 }
 
+/// A maximized window covers the screen the widget is on: nobody sees its numbers change.
+unsafe fn under_a_window(h: HWND) -> bool {
+    let fg = GetForegroundWindow();
+    !fg.is_null() && IsZoomed(fg) != 0 && MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST)
+}
+
 /// Draws the widget when what it shows is not what it showed.
-unsafe fn refresh(kind: Kind, h: HWND) {
-    if PRESS.with_borrow(|p| p.is_some()) {
-        return; // it is being moved
-    }
+unsafe fn refresh(kind: Kind, h: HWND, at: (i32, i32)) {
     let c = colours();
     let typed = if TYPING.get() == Some(kind) { TEXT.with_borrow(|t| format!("{t}|")) } else { String::new() };
     let minute = crate::rem::minutes(crate::rem::now());
@@ -354,25 +428,33 @@ unsafe fn refresh(kind: Kind, h: HWND) {
         }
         Kind::Todo => format!("{:?}{}", todo::list(), minute.div_euclid(5)), // a task that is late turns red
         Kind::Notes => format!("{:?}", notes()),
-        Kind::Pc if covered() => return, // nobody sees the numbers change
+        Kind::Pc if under_a_window(h) => return,
         Kind::Pc => crate::widgets::island_stats(),
+        Kind::Player => more::player_shows(under_a_window(h)),
+        Kind::Batteries => format!("{:?}", more::batteries()),
+        Kind::Drives => format!("{:?}", more::drives()),
+        Kind::Times => format!("{:?}{}", more::times(), more::missed()),
+        Kind::Picture => more::picture_shows(),
+        Kind::Screen => {
+            let (days, apps) = screentime::week();
+            format!("{}{:?}{:?}", screentime::on(), days.map(|s| s / 60), apps.iter().take(5).map(|a| (&a.0, a.1 / 60)).collect::<Vec<_>>())
+        }
     };
     let look = (c.bg, c.white, c.dim, c.accent, i18n::style::bar_opacity(), crate::style().square());
     let shows = format!("{look:?} {} {typed} {shows}", SCALE.get());
     if one(kind, |w| w.drawn == shows) {
         return;
     }
-    let (w, hh) = kind.size();
-    let (w, hh) = (sc(w), sc(hh));
-    let at = place(kind, (w, hh));
-    if paint(h, at, (w, hh), &c, |dc, fonts| draw(kind, dc, (w, hh), &c, fonts, minute, &typed)) {
+    let (w, hh) = kind.px();
+    let see = if kind == Kind::Picture { 100 } else if crate::mac() { 90 } else { i18n::style::bar_opacity().max(60) } as u32;
+    if ours(|| paint(h, at, (w, hh), (&c, see), |dc, fonts| draw(kind, dc, (w, hh), &c, fonts, minute, &typed))) {
         one(kind, |w| w.drawn = shows);
         ShowWindow(h, SW_SHOWNOACTIVATE);
     }
 }
 
-/// A rounded card in the island's colours with what `f` draws on it.
-unsafe fn paint(hwnd: HWND, (x, y): (i32, i32), (w, h): (i32, i32), c: &Colours, f: impl FnOnce(HDC, &Fonts)) -> bool {
+/// A rounded card in the island's colours, `see` % solid, with what `f` draws on it.
+unsafe fn paint(hwnd: HWND, (x, y): (i32, i32), (w, h): (i32, i32), (c, see): (&Colours, u32), f: impl FnOnce(HDC, &Fonts)) -> bool {
     let screen = GetDC(null_mut());
     let dc = CreateCompatibleDC(screen);
     let mut bi: BITMAPINFO = zeroed();
@@ -393,7 +475,6 @@ unsafe fn paint(hwnd: HWND, (x, y): (i32, i32), (w, h): (i32, i32), c: &Colours,
     SetBkMode(dc, TRANSPARENT as i32);
     f(dc, &island_fonts());
     GdiFlush();
-    let see = u32::from(if crate::mac() { 90 } else { i18n::style::bar_opacity().max(60) });
     for (p, &m) in px.iter_mut().zip(&mask) {
         let a = u32::from(m) * see / 100;
         let part = |shift: u32| ((*p >> shift) & 255) * a / 255;
@@ -431,7 +512,7 @@ fn task_at(w: i32, i: usize) -> RECT {
 
 unsafe fn draw(kind: Kind, dc: HDC, (w, h): (i32, i32), c: &Colours, fonts: &Fonts, minute: i64, typed: &str) {
     let (l, r) = (sc(16), w - sc(16));
-    if !matches!(kind, Kind::Clock | Kind::Weather | Kind::Pc) {
+    if !matches!(kind, Kind::Clock | Kind::Weather | Kind::Pc | Kind::Player | Kind::Picture) && (kind != Kind::Screen || !screentime::on()) {
         let title = if kind == Kind::Month { pages::day_text(Day::from_number(minute.div_euclid(DAY_MIN)), "MMMM yyyy") } else { kind.name().to_string() };
         SelectObject(dc, fonts.semi);
         text(dc, &title, RECT { left: l, top: sc(8), right: r, bottom: sc(HEAD - 4) }, c.white, DT_LEFT);
@@ -483,8 +564,19 @@ unsafe fn draw(kind: Kind, dc: HDC, (w, h): (i32, i32), c: &Colours, fonts: &Fon
                 }
             }
         }
+        Kind::Player => more::player(dc, w, h, c, fonts),
+        Kind::Batteries => more::draw_batteries(dc, w, c, fonts),
+        Kind::Drives => more::draw_drives(dc, w, c, fonts),
+        Kind::Times => more::draw_times(dc, w, c, fonts),
+        Kind::Picture => more::picture(dc, w, h, c, fonts),
+        Kind::Screen if screentime::on() => pages::time_page(dc, w, c, fonts),
+        Kind::Screen => {
+            SelectObject(dc, fonts.small);
+            text(dc, t!("Нажмите, чтобы начать считать", "Click to start counting"), RECT { left: l, right: r, ..task_at(w, 0) }, c.dim, DT_LEFT);
+        }
     }
     if kind.has_field() {
+        SelectObject(dc, fonts.small);
         let f = field_at(w, h);
         round_fill(dc, f, mix(c.bg, c.white, 0.08), sc(12) as f32);
         SelectObject(dc, fonts.small);
@@ -493,6 +585,8 @@ unsafe fn draw(kind: Kind, dc: HDC, (w, h): (i32, i32), c: &Colours, fonts: &Fon
             let hint = match kind {
                 Kind::Todo => t!("Новая задача", "Add a task: pay rent friday 6pm"),
                 Kind::Weather => t!("Ваш город", "Click and type your town"),
+                Kind::Times if more::missed() => t!("Не найден. Большой город рядом?", "Not found. A bigger city nearby?"),
+                Kind::Times => t!("Добавить город", "Add a city"),
                 _ => t!("Новая строка", "Add a line"),
             };
             text(dc, hint, inner, c.dim, DT_LEFT | DT_END_ELLIPSIS);
@@ -603,6 +697,10 @@ unsafe fn commit(kind: Kind, h: HWND) {
     let ok = match kind {
         Kind::Todo => todo::add(line, crate::rem::minutes(crate::rem::now())),
         Kind::Notes => pages::add_note(line).is_ok(),
+        Kind::Times => {
+            more::add_place(line);
+            true
+        }
         _ => {
             weather::set_place(line, now());
             stop_typing(kind, h);
@@ -632,7 +730,12 @@ unsafe fn click(kind: Kind, h: HWND, x: i32, y: i32) {
             }
         }
         Kind::Notes => pages::open_notes(),
-        Kind::Pc => {}
+        Kind::Pc | Kind::Batteries | Kind::Times => {}
+        Kind::Player => more::player_click(r.right, r.bottom, x, y),
+        Kind::Drives => more::drive_click(y),
+        Kind::Picture => more::next_picture(),
+        Kind::Screen if !screentime::on() => screentime::set(true),
+        Kind::Screen => {}
     }
 }
 
@@ -641,18 +744,28 @@ unsafe fn menu(kind: Kind, h: HWND) {
     if m.is_null() {
         return;
     }
+    let (mut pt, mut r): (POINT, RECT) = (zeroed(), zeroed());
+    GetCursorPos(&mut pt);
+    GetWindowRect(h, &mut r);
     let done = kind == Kind::Todo && todo::list().iter().any(|t| t.done);
+    let city = Some(kind).filter(|k| *k == Kind::Times).and_then(|_| more::place_at(pt.y - r.top));
+    let remove = city.as_ref().map(|c| tf!("Убрать: {c}", "Remove {c}")).unwrap_or_default();
+    let picture = kind == Kind::Picture;
     for (id, label, shown) in [
         (1, t!("Убрать выполненные", "Remove the done ones"), done),
+        (4, remove.as_str(), city.is_some()),
+        (5, t!("Открыть фото", "Open this picture"), picture),
+        (6, t!("Следующее фото", "Next picture"), picture),
+        (7, t!("Папка с фото…", "Choose the folder…"), picture),
+        (8, t!("Не считать и забыть", "Stop counting and forget"), kind == Kind::Screen && screentime::on()),
+        (9, t!("Закрепить виджеты", "Lock the widgets in place"), true),
         (2, t!("Скрыть этот виджет", "Hide this widget"), true),
         (3, t!("Настройки панели", "Bar settings"), true),
     ] {
         if shown {
-            AppendMenuW(m, MF_STRING, id, wide(label).as_ptr());
+            AppendMenuW(m, if id == 9 && locked() { MF_STRING | MF_CHECKED } else { MF_STRING }, id, wide(label).as_ptr());
         }
     }
-    let mut pt: POINT = zeroed();
-    GetCursorPos(&mut pt);
     SetForegroundWindow(h); // so that a click elsewhere closes the menu
     let picked = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, null());
     DestroyMenu(m);
@@ -660,6 +773,12 @@ unsafe fn menu(kind: Kind, h: HWND) {
         1 => (0..todo::list().len()).rev().filter(|&i| todo::list().get(i).is_some_and(|t| t.done)).for_each(todo::remove),
         2 => set(kind, false),
         3 => crate::settings::bar_settings(),
+        4 => city.iter().for_each(|c| more::remove_place(c)),
+        5 => more::open_picture(),
+        6 => more::next_picture(),
+        7 => more::choose_pictures(h),
+        8 => screentime::set(false),
+        9 => lock(!locked()),
         _ => {}
     }
 }
@@ -667,31 +786,33 @@ unsafe fn menu(kind: Kind, h: HWND) {
 /// The press is over: the widget stays where it was moved to. True when it had not moved.
 unsafe fn release(kind: Kind, h: HWND) -> bool {
     let Some(p) = PRESS.take() else { return false };
-    if p.moved {
+    if p.far && !locked() {
         let mut r: RECT = zeroed();
         GetWindowRect(h, &mut r);
-        one(kind, |w| {
-            w.at = Some((r.left, r.top));
-            w.drawn.clear(); // drawn again, whole on its monitor
-        });
-        save();
+        let size = (r.right - r.left, r.bottom - r.top);
+        let at = spots::inside(area(r), (r.left, r.top), size); // whole on its screen
+        if let Some(s) = Spot::at(at, size, &spots::screens()) {
+            one(kind, |w| w.at = Some(s));
+            save();
+        }
     }
-    !p.moved
+    !p.far
 }
 
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let Some(&kind) = KINDS.get(GetWindowLongPtrW(h, GWLP_USERDATA) as usize) else { return DefWindowProcW(h, msg, wp, lp) };
     match msg {
         WM_WINDOWPOSCHANGING if !PLACING.get() => {
-            (*(lp as *mut WINDOWPOS)).flags |= SWP_NOZORDER; // a click or the keyboard does not bring it up
+            (*(lp as *mut WINDOWPOS)).flags |= SWP_NOZORDER | SWP_NOMOVE | SWP_NOSIZE; // a click does not bring it up, and nobody else moves it
             0
         }
+        WM_DPICHANGED => 0, // its size is the bar's
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
         WM_LBUTTONDOWN => {
             let (mut pt, mut r): (POINT, RECT) = (zeroed(), zeroed());
             GetCursorPos(&mut pt);
             GetWindowRect(h, &mut r);
-            PRESS.set(Some(Press { pointer: (pt.x, pt.y), window: (r.left, r.top), moved: false }));
+            PRESS.set(Some(Press { pointer: (pt.x, pt.y), window: (r.left, r.top), far: false }));
             SetCapture(h);
             0
         }
@@ -700,11 +821,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             GetCursorPos(&mut pt);
             let to = PRESS.with_borrow_mut(|p| p.as_mut().and_then(|p| {
                 let (dx, dy) = (pt.x - p.pointer.0, pt.y - p.pointer.1);
-                p.moved |= dx.abs().max(dy.abs()) > sc(5);
-                p.moved.then_some((p.window.0 + dx, p.window.1 + dy))
+                p.far |= dx.abs().max(dy.abs()) > sc(8);
+                p.far.then_some((p.window.0 + dx, p.window.1 + dy))
             }));
-            if let Some((x, y)) = to {
-                SetWindowPos(h, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            if let Some((x, y)) = to.filter(|_| !locked()) {
+                ours(|| SetWindowPos(h, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE));
             }
             0
         }
@@ -746,7 +867,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             0
         }
         WM_DISPLAYCHANGE => {
-            one(kind, |w| w.drawn.clear()); // the next tick puts it on a monitor that is there
+            spots::forget(); // the next tick puts it where it belongs now
             0
         }
         _ => DefWindowProcW(h, msg, wp, lp),
@@ -757,37 +878,14 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 mod tests {
     use super::*;
 
-    const SCREEN: RECT = RECT { left: 0, top: 0, right: 1000, bottom: 600 };
-
     #[test]
     fn a_widget_keeps_its_place_in_the_file() {
-        for l in ["clock on 1200 -40\n", "todo off\n"] {
-            let (kind, on, at) = from_line(l).unwrap();
-            assert_eq!(to_line(kind, on, at), l);
+        for l in ["clock on 1200 -40\n", "todo off\n", "pc on 10 20 1920 1080 \\\\?\\DISPLAY#A&0\n"] {
+            let (kind, on, at) = from_line(l.trim_end()).unwrap();
+            assert_eq!(to_line(kind, on, at.as_ref()), l);
         }
         assert_eq!(from_line("clock on 12"), Some((Kind::Clock, true, None)));
-        assert_eq!((from_line("other on"), from_line("")), (None, None));
+        assert_eq!((from_line("other on"), from_line(""), from_line(LOCK_LINE)), (None, None, None));
         assert!(KINDS.iter().enumerate().all(|(i, k)| *k as usize == i));
-    }
-
-    #[test]
-    fn a_new_one_goes_down_the_right_side_and_then_left() {
-        let mut taken = vec![];
-        for _ in 0..4 {
-            let (x, y) = free(SCREEN, &taken, (200, 250), 10);
-            let new = RECT { left: x, top: y, right: x + 200, bottom: y + 250 };
-            assert!(taken.iter().all(|t: &RECT| x + 200 <= t.left || t.right <= x || y + 250 <= t.top || t.bottom <= y));
-            taken.push(new);
-        }
-        let at: Vec<(i32, i32)> = taken.iter().map(|t| (t.left, t.top)).collect();
-        assert_eq!(at, [(790, 10), (790, 270), (580, 10), (580, 270)]);
-        assert_eq!(free(SCREEN, &[SCREEN], (200, 250), 10), (790, 10)); // no room at all: on top of the others
-    }
-
-    #[test]
-    fn a_widget_of_a_monitor_that_is_gone_comes_back() {
-        assert_eq!(inside(SCREEN, (1900, 700), (200, 100)), (800, 500));
-        assert_eq!(inside(SCREEN, (-50, 20), (200, 100)), (0, 20));
-        assert_eq!(inside(SCREEN, (5, 5), (2000, 100)), (0, 5));
     }
 }

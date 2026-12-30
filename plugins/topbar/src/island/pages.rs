@@ -393,7 +393,7 @@ pub(super) unsafe fn weather_page(dc: HDC, w: i32, c: &Colours, fonts: &Fonts) {
 }
 
 /// Today's hours, a bar for each of the last seven days, and the apps used most today.
-unsafe fn time_page(dc: HDC, w: i32, c: &Colours, fonts: &Fonts) {
+pub(super) unsafe fn time_page(dc: HDC, w: i32, c: &Colours, fonts: &Fonts) {
     let (l, r) = (sc(18), w - sc(18));
     let (days, apps) = screentime::week();
     let today = days[days.len() - 1];
