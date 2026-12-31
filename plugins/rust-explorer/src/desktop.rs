@@ -90,9 +90,7 @@ pub(super) fn is_wallpaper_image(p: &Path) -> bool {
 }
 
 pub(super) fn set_wallpaper(h: HWND, p: &Path) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE};
-    let ok = unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, w(&p.to_string_lossy()).as_ptr() as _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) } != 0;
-    if ok { yrust_common::live_wallpaper::off(); } else { warn(h, &std::io::Error::last_os_error().to_string()); }
+    if yrust_common::wallpaper::set(&p.to_string_lossy()) { yrust_common::live_wallpaper::off(); } else { warn(h, &std::io::Error::last_os_error().to_string()); }
 }
 
 /// "Hide desktop icons" is a marker file, so it survives restarts.

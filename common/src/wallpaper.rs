@@ -38,12 +38,18 @@ fn value() -> Option<String> {
     Some(String::from_utf16_lossy(&buf)).filter(|s| !s.trim().is_empty())
 }
 
+const BACKGROUND: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers";
+
+/// Whether the user chose a solid colour instead of a picture.
+pub fn solid_color() -> bool {
+    crate::reg::get_dword(BACKGROUND, "BackgroundType") == Some(1)
+}
+
 /// The picture to show: the WallPaper value, else Explorer's own decoded copy (Spotlight, slideshow and a moved or deleted
 /// source still leave it). None = a solid colour.
 fn source() -> Option<PathBuf> {
-    // BackgroundType 1: the user chose a solid colour, and Explorer's copy is only the last picture
-    let solid = crate::reg::get_dword(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers", "BackgroundType") == Some(1);
-    let transcoded = std::env::var_os("APPDATA").filter(|_| !solid).map(|a| PathBuf::from(a).join(r"Microsoft\Windows\Themes\TranscodedWallpaper"));
+    if solid_color() { return None; } // the picture named in the registry and Explorer's copy are only the last ones
+    let transcoded = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"Microsoft\Windows\Themes\TranscodedWallpaper"));
     value().map(PathBuf::from).into_iter().chain(transcoded).find(|p| p.is_file())
 }
 
@@ -59,8 +65,13 @@ fn modified(p: &Path) -> Option<SystemTime> {
 /// Sets the Windows desktop wallpaper to the given image file (any format GDI+ decodes).
 pub fn set(path: &str) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SystemParametersInfoW};
+    // a picture ends the solid colour, or the desktop would go on showing only the colour
+    let was_solid = !path.is_empty() && solid_color();
+    if was_solid { crate::reg::set_dword(BACKGROUND, "BackgroundType", 0); }
     let w = wide(path);
-    unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, w.as_ptr() as *mut _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) != 0 }
+    let ok = unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, w.as_ptr() as *mut _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) != 0 };
+    if !ok && was_solid { crate::reg::set_dword(BACKGROUND, "BackgroundType", 1); }
+    ok
 }
 
 pub fn stamp() -> (Option<PathBuf>, Option<SystemTime>) {

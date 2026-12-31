@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod photo_order;
+
 /// Our own tools installed by the launcher (photoview): the exe in Program Files, None when not installed.
 pub(super) fn tool(name: &str) -> Option<PathBuf> {
     let p = PathBuf::from(env::var_os("ProgramFiles")?).join(name).join(format!("{name}.exe"));
@@ -540,7 +542,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     else if is_dir { go(h, p) }
     else if sh::is_portable(&p) { let _ = sh::open_portable(h, &p); } // a file on a phone: the shell copies it out and opens it
     else if zip { load(h, p) } // a zip opens like a folder (on the desktop: in its own window, above, #738); "Extract here" is in its menu
-    else if let Some(exe) = tool("photoview").filter(|_| is_pic(&p)) { let _ = std::process::Command::new(exe).arg(&p).spawn(); }
+    else if let Some(exe) = tool("photoview").filter(|_| is_pic(&p)) { photo_order::launch(&exe, &p); }
     else {
         // On a worker: a handler can hold the call a long time (Media Player's "play" verb starts its COM
         // server, a phone or a slow network file), and the window's messages (right click, keys) must keep

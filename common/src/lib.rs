@@ -30,6 +30,7 @@ pub mod mft_runs;
 pub mod frames;
 pub mod motion;
 pub mod msg;
+pub mod photo_order; // the order of a folder, from Explorer to the photo viewer
 pub mod place;
 pub mod policy;
 pub mod power;

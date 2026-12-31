@@ -37,7 +37,7 @@ fn ask_picture(dir: &Path, r: &mut Row, i: usize) {
 thread_local! { static RETRY: std::cell::RefCell<Option<(usize, String, String)>> = const { std::cell::RefCell::new(None) }; } // a rename refused for bad characters: (row, name it was for, typed text) to reopen the editor on (#683)
 
 pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
-        ui::set_dpi(GetDpiForWindow(h));
+        ui::set_dpi(ui::window_dpi(desk(), GetDpiForWindow(h)));
         let inst = GetModuleHandleW(ptr::null());
         // desktop mode has no tab bar / address bar: the null handles are harmless to every SendMessage below
         let (mut tab, mut edit) = (0 as HWND, 0 as HWND);
@@ -63,6 +63,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             // transparent background (the desktop paints it) and shadowed labels, readable on light wallpapers too
             let ex = LVS_EX_TRANSPARENTBKGND | 0x0080_0000; // LVS_EX_TRANSPARENTSHADOWTEXT
             put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, ex as usize, ex as isize);
+            if single_click() { put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_ONECLICKACTIVATE as usize, LVS_EX_ONECLICKACTIVATE as isize); }
             for msg in [LVM_SETBKCOLOR, LVM_SETTEXTBKCOLOR] { put(list, msg, 0, CLR_NONE); }
             put(list, LVM_SETTEXTCOLOR, 0, 0x00FF_FFFF);
             desk_alpha::attach(list);
@@ -373,7 +374,7 @@ pub(super) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
             LVN_ITEMACTIVATE => {
                 let a = &*(lp as *const NMITEMACTIVATE);
                 // single-click mode: Ctrl / Shift clicks (2 | 4) only extend the selection
-                if !desk() && a.uKeyFlags & 6 != 0 && single_click() { return 0; }
+                if a.uKeyFlags & 6 != 0 && single_click() { return 0; }
                 let i = a.iItem;
                 let hit = ST.with_borrow(|st| usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr).map(|r| (st.dir.join(&r.name), r.dir)));
                 if let Some((p, is_dir)) = hit {

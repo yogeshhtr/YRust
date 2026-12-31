@@ -20,6 +20,16 @@ pub(super) fn reload_wall() {
     if old != 0 { unsafe { windows_sys::Win32::Graphics::Gdi::DeleteObject(old as _) }; }
 }
 
+/// Whether a WM_SETTINGCHANGE without a number is about the wallpaper or the background colour.
+pub(super) unsafe fn is_desktop_setting(lp: LPARAM) -> bool {
+    if lp == 0 { return false; }
+    let p = lp as *const u16;
+    let mut n = 0;
+    while n < 64 && unsafe { *p.add(n) } != 0 { n += 1; }
+    let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
+    s.eq_ignore_ascii_case(r"Control Panel\Desktop") || s.eq_ignore_ascii_case(r"Control Panel\Colors")
+}
+
 /// Repaints the desktop when the wallpaper was changed (#188). Without explorer a change is not always announced, so the
 /// desktop's 2 s timer asks too. The first call only remembers what is there.
 pub(super) fn follow_wallpaper(h: HWND) {

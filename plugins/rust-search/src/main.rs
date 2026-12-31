@@ -197,20 +197,43 @@ impl Index {
 }
 const SHOW: usize = 100;
 
+/// Whether opening a volume failed only because it is not there yet: a USB or unlocked drive can come minutes after Windows
+/// starts, later than the task scheduler goes on trying.
+fn not_there_yet(e: u32) -> bool {
+    matches!(e, 2 | 3 | 15 | 21 | 1167) // FILE_NOT_FOUND, PATH_NOT_FOUND, INVALID_DRIVE, NOT_READY, DEVICE_NOT_CONNECTED
+}
+
+/// `open_volume` for the server: waits for a drive that is late.
+fn open_volume_late(drive: char) -> Result<HANDLE, String> {
+    let mut secs = 1;
+    loop {
+        match volume_handle(drive) {
+            Err(e) if not_there_yet(e) => thread::sleep(Duration::from_secs(secs)),
+            r => return r.map_err(|e| volume_error(drive, e)),
+        }
+        secs = (secs * 2).min(30);
+    }
+}
+
 fn open_volume(drive: char) -> Result<HANDLE, String> {
+    volume_handle(drive).map_err(|e| volume_error(drive, e))
+}
+
+fn volume_error(drive: char, e: u32) -> String {
+    yrust_common::tf!(
+        "cannot open {drive}: (error {}). Run from an elevated (admin) shell; volume must be NTFS.",
+        "cannot open {drive}: (error {}). Run from an elevated (admin) shell; volume must be NTFS.",
+        tw: "無法開啟 {drive}:（錯誤 {}）。請以系統管理員身分執行，並確認磁碟區使用 NTFS。", uk: "не вдалося відкрити {drive}: (помилка {}). Запустіть з оболонки з правами адміністратора; том має бути NTFS.",
+        e
+    )
+}
+
+fn volume_handle(drive: char) -> Result<HANDLE, u32> {
     let path: Vec<u16> = format!("\\\\.\\{drive}:").encode_utf16().chain([0]).collect();
     let h = unsafe {
         CreateFileW(path.as_ptr(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, ptr::null(), OPEN_EXISTING, 0, ptr::null_mut())
     };
-    if h == INVALID_HANDLE_VALUE {
-        return Err(yrust_common::tf!(
-            "cannot open {drive}: (error {}). Run from an elevated (admin) shell; volume must be NTFS.",
-            "cannot open {drive}: (error {}). Run from an elevated (admin) shell; volume must be NTFS.",
-            tw: "無法開啟 {drive}:（錯誤 {}）。請以系統管理員身分執行，並確認磁碟區使用 NTFS。", uk: "не вдалося відкрити {drive}: (помилка {}). Запустіть з оболонки з правами адміністратора; том має бути NTFS.",
-            unsafe { GetLastError() }
-        ));
-    }
-    Ok(h)
+    if h == INVALID_HANDLE_VALUE { Err(unsafe { GetLastError() }) } else { Ok(h) }
 }
 
 /// Calls f(frn, parent frn, reason, name) for each USN_RECORD_V2 in an ioctl reply (first 8 bytes = next cursor).
@@ -602,7 +625,7 @@ fn pipe_security(allow: Option<&str>) -> Result<Option<SECURITY_ATTRIBUTES>, Str
 
 fn serve(drive: char, allow: Option<String>) -> Result<(), String> {
     let sa = pipe_security(allow.as_deref())?;
-    let h = open_volume(drive)?;
+    let h = open_volume_late(drive)?;
     let j = journal(h)?; // read the cursor BEFORE scanning so no change is missed
     let t = Instant::now();
     // A saved snapshot is only a head start: the journal replays everything that changed since it was written.

@@ -297,6 +297,7 @@ mod wall {
     /// The BMP for the whole virtual screen (vx, vy, cw x ch): scaled with "fill" onto each monitor on its own, so a second
     /// monitor of another size or aspect gets a whole picture too. 0 = no wallpaper file.
     pub fn load(vx: i32, vy: i32, cw: i32, ch: i32) -> isize {
+        if yrust_common::wallpaper::solid_color() { return 0; }
         let Ok(base) = std::env::var("LOCALAPPDATA") else { return 0 };
         let path: Vec<u16> = format!(r"{base}\rs-shell\wallpaper.bmp").encode_utf16().chain([0]).collect();
         unsafe {
@@ -395,7 +396,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_CREATE => on_create(h),
             WM_DPICHANGED => {
                 let old = ui::sc(96) as isize;
-                let dpi = (wp & 0xFFFF) as isize;
+                let dpi = ui::window_dpi(desk(), (wp & 0xFFFF) as u32) as isize;
                 if dpi == 0 || dpi == old { return 0; }
                 let list = ST.with_borrow(|st| st.list);
                 ui::set_dpi(dpi as u32);
@@ -415,6 +416,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 }
                 0
             }
+            WM_SYSCOLORCHANGE if desk() => { InvalidateRect(h, ptr::null(), 1); follow_wallpaper(h); 0 } // the solid background colour
             // the bar came, went or changed size (it sets the work area), or the screen changed: the icon list follows
             WM_SETTINGCHANGE | WM_DISPLAYCHANGE if desk() => {
                 desk::work_area_changed();
@@ -424,7 +426,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                     SetWindowPos(h, HWND_BOTTOM, vx, vy, vw, vh, SWP_NOACTIVATE); // WM_SIZE lays out
                     desk_alpha::invalidate_wallpaper(ST.with_borrow(|st| st.list));
                     InvalidateRect(h, ptr::null(), 1);
-                } else if wp == SPI_SETDESKWALLPAPER as usize {
+                } else if wp == SPI_SETDESKWALLPAPER as usize || (wp == 0 && is_desktop_setting(lp)) {
                     follow_wallpaper(h);
                 } else if wp == SPI_SETWORKAREA as usize {
                     yrust_common::style::reload();

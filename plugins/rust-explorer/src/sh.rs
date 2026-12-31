@@ -1,7 +1,7 @@
 //! Shell integration through COM (windows crate): file operations, context menu, drag and drop.
 
 use std::{cell::RefCell, ffi::c_void, os::windows::ffi::OsStrExt, path::{Path, PathBuf}};
-use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock}, Ole::*, SystemServices::MODIFIERKEYS_FLAGS}, UI::{Shell::{Common::ITEMIDLIST, *}, WindowsAndMessaging::*}}};
+use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock}, Ole::*, SystemServices::{MK_LBUTTON, MK_RBUTTON, MODIFIERKEYS_FLAGS}}, UI::{Shell::{Common::ITEMIDLIST, *}, WindowsAndMessaging::*}}};
 
 mod copy_sink;
 mod rename_sink;
@@ -1263,18 +1263,46 @@ mod menu_hang_tests {
     }
 }
 
+/// The source of a drag that brings no picture of its own: `SHDoDragDrop` would add Windows' big white one.
+#[implement(IDropSource)]
+struct PlainDropSource;
+
+impl IDropSource_Impl for PlainDropSource_Impl {
+    fn QueryContinueDrag(&self, escape: BOOL, keys: MODIFIERKEYS_FLAGS) -> HRESULT {
+        if escape.as_bool() { DRAGDROP_S_CANCEL }
+        else if !keys.contains(MK_LBUTTON) && !keys.contains(MK_RBUTTON) { DRAGDROP_S_DROP }
+        else { S_OK }
+    }
+    fn GiveFeedback(&self, _: DROPEFFECT) -> HRESULT { DRAGDROP_S_USEDEFAULTCURSORS }
+}
+
+#[cfg(test)]
+#[test]
+fn a_plain_drag_goes_on_drops_and_cancels() {
+    let src: IDropSource = PlainDropSource.into();
+    unsafe {
+        assert_eq!(src.QueryContinueDrag(false, MK_LBUTTON), S_OK);
+        assert_eq!(src.QueryContinueDrag(false, MODIFIERKEYS_FLAGS(0)), DRAGDROP_S_DROP);
+        assert_eq!(src.QueryContinueDrag(true, MK_LBUTTON), DRAGDROP_S_CANCEL);
+    }
+}
+
 /// Starts an OLE drag of `paths`. A non-null `list` supplies the shell's default drag image; desktop icon drags
 /// pass null and draw their own live, snapped target preview.
 pub fn drag(h: *mut c_void, list: *mut c_void, paths: &[PathBuf]) -> Result<()> {
     unsafe {
         let hwnd = HWND(h);
         let data: IDataObject = ui(hwnd, paths)?;
-        if !list.is_null() {
-            if let Ok(helper) = CoCreateInstance::<_, IDragSourceHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) {
-                let _ = helper.InitializeFromWindow(Some(HWND(list)), None, &data);
-            }
+        let allowed = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
+        if list.is_null() {
+            let src: IDropSource = PlainDropSource.into();
+            let mut eff = DROPEFFECT_NONE;
+            return DoDragDrop(&data, &src, allowed, &mut eff).ok();
         }
-        SHDoDragDrop(Some(hwnd), &data, None, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK)?;
+        if let Ok(helper) = CoCreateInstance::<_, IDragSourceHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) {
+            let _ = helper.InitializeFromWindow(Some(HWND(list)), None, &data);
+        }
+        SHDoDragDrop(Some(hwnd), &data, None, allowed)?;
         Ok(())
     }
 }
@@ -1325,7 +1353,7 @@ pub fn open_with_files(h: HWND, target: &Path, paths: &[PathBuf]) {
 }
 
 #[implement(IDropTarget)]
-struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, helper: Option<IDropTargetHelper>, virtual_files: std::cell::Cell<bool> }
+struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, helper: Option<IDropTargetHelper>, helper_active: std::cell::Cell<bool>, virtual_files: std::cell::Cell<bool> }
 
 fn transfer(keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT, paths: &[PathBuf], to: &std::path::Path) -> DROPEFFECT {
     DROPEFFECT(super::drop_effect::choose(keys.0, allowed.0, paths, to))
@@ -1424,6 +1452,7 @@ impl DropT {
         };
     }
     fn notify_drop(&self, o: &Ref<'_, IDataObject>, pt: &POINTL, eff: DROPEFFECT) {
+        if !self.helper_active.replace(false) { return; }
         if let (Some(h), Ok(obj)) = (&self.helper, o.ok()) {
             let p = POINT { x: pt.x, y: pt.y };
             unsafe { let _ = h.Drop(obj, &p, eff); }
@@ -1439,7 +1468,10 @@ impl IDropTarget_Impl for DropT_Impl {
         *self.dragged.borrow_mut() = paths;
         unsafe {
             self.offer(k, pt, e);
-            if let (Some(h), Ok(obj)) = (&self.helper, o.ok()) {
+            // a desktop icon over the desktop: only the desktop's own preview, not Windows' picture on top of it
+            let own_preview = super::desk::dragging() && self.own == super::ST.with_borrow(|st| st.list as isize);
+            self.helper_active.set(!own_preview);
+            if let (Some(h), Ok(obj), false) = (&self.helper, o.ok(), own_preview) {
                 let p = POINT { x: pt.x, y: pt.y };
                 let _ = h.DragEnter(HWND(self.own as *mut c_void), obj, &p, *e);
             }
@@ -1452,7 +1484,7 @@ impl IDropTarget_Impl for DropT_Impl {
         }
         unsafe {
             self.offer(k, pt, e);
-            if let Some(h) = &self.helper { let p = POINT { x: pt.x, y: pt.y }; let _ = h.DragOver(&p, *e); }
+            if let Some(h) = self.helper.as_ref().filter(|_| self.helper_active.get()) { let p = POINT { x: pt.x, y: pt.y }; let _ = h.DragOver(&p, *e); }
         }
         Ok(())
     }
@@ -1462,7 +1494,7 @@ impl IDropTarget_Impl for DropT_Impl {
             let list = super::ST.with_borrow(|st| st.list);
             if self.own == list as isize { super::desk::hide_preview_ghost(list); }
         }
-        if let Some(h) = &self.helper { unsafe { let _ = h.DragLeave(); } }
+        if let Some(h) = self.helper.as_ref().filter(|_| self.helper_active.replace(false)) { unsafe { let _ = h.DragLeave(); } }
         Ok(())
     }
     fn Drop(&self, o: Ref<'_, IDataObject>, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
@@ -1601,7 +1633,7 @@ pub fn create_shortcut(src: &Path, dest: &Path) -> std::result::Result<PathBuf, 
 
 pub fn register_drop(list: *mut c_void, main: isize) -> Result<()> {
     let helper = unsafe { CoCreateInstance::<_, IDropTargetHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok() };
-    let t: IDropTarget = DropT { main, own: list as isize, dragged: Default::default(), pin: Default::default(), pin_ok: Default::default(), lit: std::cell::Cell::new(-1), helper, virtual_files: Default::default() }.into();
+    let t: IDropTarget = DropT { main, own: list as isize, dragged: Default::default(), pin: Default::default(), pin_ok: Default::default(), lit: std::cell::Cell::new(-1), helper, helper_active: Default::default(), virtual_files: Default::default() }.into();
     unsafe { RegisterDragDrop(HWND(list), &t) }
 }
 

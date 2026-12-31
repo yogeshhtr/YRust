@@ -1108,7 +1108,7 @@ impl App {
     pub fn tick(&self) {
         {
             let ui = self.ui.borrow();
-            self.data.borrow_mut().want_gpu_temp = ui.page == Page::Performance && matches!(ui.perf_sel, PerfKind::Gpu(_));
+            self.data.borrow_mut().want_gpu_temp = ui.page == Page::Performance && matches!(ui.perf_sel, PerfKind::Gpu(_)) && !self.hidden(); // чтение не даёт видеокарте уснуть
         }
         let mut notes = self.data.borrow_mut().refresh();
         notes.extend(crate::boost::take_done()); // фоновые действия страницы «Ускорение»

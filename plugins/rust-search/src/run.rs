@@ -30,6 +30,13 @@ pub fn has_path(file: &str) -> bool {
     file.contains(['\\', '/', ':'])
 }
 
+/// Windows takes a bare drive ("C:") for the folder last used on it, not for its root.
+pub fn drive_root(file: &mut String) {
+    if matches!(file.as_bytes(), [d, b':'] if d.is_ascii_alphabetic()) {
+        file.push('\\');
+    }
+}
+
 /// Run offers elevation for programs, shortcuts and bare command names. No URL handlers.
 pub fn can_admin(file: &str) -> bool {
     !file.is_empty() && !has_scheme(file) && (!file.contains([':', '/', '\\', '.']) || yrust_common::launch::is_program(file)
@@ -357,6 +364,15 @@ pub fn read_folder(dir: String) -> Folder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bare_drive_means_its_root() {
+        for (line, want) in [("C:", r"C:\"), ("d:", r"d:\"), (r"C:\", r"C:\"), ("C:relative", "C:relative"), ("1:", "1:"), ("cmd", "cmd"), ("", "")] {
+            let mut s = line.to_string();
+            drive_root(&mut s);
+            assert_eq!(s, want, "{line}");
+        }
+    }
 
     #[test]
     fn alias_requires_an_app_link_and_a_complete_matching_id() {

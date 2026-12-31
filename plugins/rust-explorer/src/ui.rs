@@ -129,6 +129,16 @@ pub fn set_dpi(dpi: u32) {
     if dpi != 0 { SCALE.set(dpi as f32 / 96.0); NEW_W.set(0); }
 }
 
+/// The DPI to lay a window out at. The desktop's window covers every monitor, and Windows gives it the DPI of the one it
+/// covers most of: a large second monitor with another scale would size the icons of the main one.
+pub fn window_dpi(desktop: bool, own: u32) -> u32 {
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    if !desktop { return own; }
+    let (mut x, mut y) = (0u32, 0u32);
+    let r = unsafe { GetDpiForMonitor(MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY), MDT_EFFECTIVE_DPI, &mut x, &mut y) };
+    if r == 0 && x != 0 { x } else { own }
+}
+
 pub fn sc(v: i32) -> i32 { (v as f32 * SCALE.get()).round() as i32 }
 /// The gap between the navigation pane and the file list (and after the last column), in pixels.
 pub(super) fn list_margin() -> i32 { sc(LIST_MARGIN) }
@@ -2726,8 +2736,35 @@ pub fn save_pin_place(path: &Path, to: usize) -> std::io::Result<()> {
     KNOWN_FOLDERS.with(|cell| pins::move_to(path, to, cell.get_or_init(pins::known_folders)))
 }
 
-/// The OneDrive folder, when OneDrive is set up for this user.
-pub fn onedrive() -> Option<PathBuf> { env::var_os("OneDrive").map(PathBuf::from).filter(|p| p.is_dir()) }
+/// The OneDrive folders of this user: the personal one and that of a work or school account.
+pub fn onedrive_roots() -> Vec<PathBuf> {
+    let set = ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"].into_iter().filter_map(env::var_os).map(PathBuf::from);
+    distinct_roots(set).into_iter().filter(|p| p.is_dir()).collect()
+}
+
+/// "OneDrive" repeats one of the other two.
+fn distinct_roots(all: impl Iterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = vec![];
+    for p in all {
+        if !p.as_os_str().is_empty() && !v.iter().any(|x| x.as_os_str().eq_ignore_ascii_case(&p)) { v.push(p); }
+    }
+    v
+}
+
+/// The rows of those folders: "OneDrive", "OneDrive - Company".
+fn onedrive_rows() -> Vec<NavItem> {
+    if onedrive_hidden() { return vec![]; }
+    onedrive_roots().into_iter().map(|p| NavItem {
+        title: p.file_name().map_or("OneDrive".into(), |n| n.to_string_lossy().into_owned()), path: p, glyph: ONEDRIVE_GLYPH, cap: None,
+    }).collect()
+}
+
+#[cfg(test)]
+#[test]
+fn each_onedrive_folder_is_listed_once() {
+    let v = distinct_roots([r"C:\Me\OneDrive", r"c:\me\onedrive", r"C:\Me\OneDrive - Work", ""].into_iter().map(PathBuf::from));
+    assert_eq!(v, [r"C:\Me\OneDrive", r"C:\Me\OneDrive - Work"].map(PathBuf::from));
+}
 
 /// "Hide from Quick access" on the OneDrive row is a marker file, shared by every window and kept across restarts.
 fn onedrive_marker() -> PathBuf {
@@ -2753,8 +2790,8 @@ pub fn set_onedrive_hidden(hide: bool) -> std::io::Result<()> {
 pub fn nav_refresh_pins() {
     if NAVWND.get() == 0 { return; }
     // another window hid or showed the OneDrive row: rebuild the pane (only the fixed row counts, not a pin of that folder)
-    let shown = NAV.with_borrow(|nav| nav.iter().any(|x| x.glyph == ONEDRIVE_GLYPH));
-    if shown != (onedrive().is_some() && !onedrive_hidden()) { nav_refresh(); return; }
+    let cloud = onedrive_rows();
+    if !NAV.with_borrow(|nav| nav.iter().filter(|x| x.glyph == ONEDRIVE_GLYPH).eq(&cloud)) { nav_refresh(); return; }
     let rows = pin_rows();
     let changed = NAV.with_borrow_mut(|nav| {
         let range = FIRST_PIN..FIRST_PIN + PIN_COUNT.get();
@@ -2985,9 +3022,7 @@ pub fn nav_init(h: HWND) {
     let rows = pin_rows();
     let pin_count = rows.len();
     v.extend(rows);
-    if let Some(p) = onedrive().filter(|_| !onedrive_hidden()) {
-        v.push(NavItem { title: "OneDrive".into(), path: p, glyph: ONEDRIVE_GLYPH, cap: None });
-    }
+    v.extend(onedrive_rows());
     v.push(NavItem { title: t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик").into(), path: PathBuf::from(crate::BIN), glyph: "\u{E74D}", cap: None });
     v.push(NavItem { title: pc_label().into(), path: THIS_PC.into(), glyph: "\u{E7F4}", cap: None });
     let drives = drive_inventory();

@@ -66,8 +66,16 @@ fn is_pic(p: &Path) -> bool {
 }
 
 fn open(hwnd: HWND, path: &Path) {
+    open_with_order(hwnd, path, None);
+}
+
+/// `order`: the names in the folder as Explorer lists them, when it started us.
+fn open_with_order(hwnd: HWND, path: &Path, order: Option<&[String]>) {
     let Some(dir) = path.parent() else { return };
     let mut files = album::sorted(std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| is_pic(p)));
+    if let Some(ordered) = order.and_then(|names| album::ordered(&files, names, path.as_os_str())) {
+        files = ordered;
+    }
     let idx = album::index_of(&files, path.as_os_str()).unwrap_or_else(|| {
         files.insert(0, path.to_path_buf());
         0
@@ -622,8 +630,11 @@ fn main() {
         yrust_common::icons::apply(hwnd, 1);
         frame::apply(hwnd);
         ShowWindow(hwnd, SW_SHOW);
-        if let Some(p) = std::env::args_os().nth(1) {
-            open(hwnd, Path::new(&p));
+        let mut args = std::env::args_os().skip(1);
+        if let Some(p) = args.next() {
+            let from_explorer = args.next().is_some_and(|a| a == yrust_common::photo_order::FLAG);
+            let order = if from_explorer { yrust_common::photo_order::read(std::io::stdin().lock()) } else { None };
+            open_with_order(hwnd, Path::new(&p), order.as_deref());
         }
         let mut m: MSG = std::mem::zeroed();
         while yrust_common::msg::next(&mut m) {

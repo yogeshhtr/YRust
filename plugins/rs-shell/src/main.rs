@@ -238,8 +238,12 @@ unsafe extern "system" fn park(h: HWND, _: LPARAM) -> BOOL {
 /// Shell mode only: without explorer's transcoder the system desktop paints only BMP. Next to Explorer (`--overlay`) the
 /// system wallpaper is never touched: Explorer shows the original itself.
 fn set_wallpaper() {
-    let Some(path) = yrust_common::wallpaper::bmp(false) else { return };
-    unsafe { SystemParametersInfoW(0x14, 0, wide(&path.to_string_lossy()).as_ptr() as _, 0) }; // SPI_SETDESKWALLPAPER
+    let path = match yrust_common::wallpaper::bmp(false) {
+        Some(p) => p.to_string_lossy().into_owned(),
+        None if yrust_common::wallpaper::solid_color() => String::new(), // takes the last picture away
+        None => return,
+    };
+    unsafe { SystemParametersInfoW(0x14, 0, wide(&path).as_ptr() as _, 0) }; // SPI_SETDESKWALLPAPER
 }
 
 /// Appends a line to %LOCALAPPDATA%\rs-shell\log.txt: a shell has no console, so this is the only way to see what it did.

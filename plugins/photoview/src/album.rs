@@ -8,6 +8,13 @@ pub(super) fn sorted(files: impl Iterator<Item = PathBuf>) -> Vec<PathBuf> {
     keyed.into_iter().map(|(_, p)| p).collect()
 }
 
+/// Use only names that exist in the scanned parent folder, in the supplied Explorer order.
+pub(super) fn ordered(files: &[PathBuf], names: &[String], selected: &OsStr) -> Option<Vec<PathBuf>> {
+    let mut by_name: std::collections::HashMap<&OsStr, &PathBuf> = files.iter().filter_map(|p| Some((p.file_name()?, p))).collect();
+    let order: Vec<PathBuf> = names.iter().filter_map(|name| by_name.remove(OsStr::new(name)).cloned()).collect();
+    index_of(&order, selected).map(|_| order)
+}
+
 pub(super) fn index_of(files: &[PathBuf], path: &OsStr) -> Option<usize> {
     // Case-sensitive folders can contain two names Windows sorts as equal.
     files.iter().position(|p| p.as_os_str() == path)
@@ -17,6 +24,15 @@ pub(super) fn index_of(files: &[PathBuf], path: &OsStr) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explorers_order_is_kept_and_missing_or_double_names_are_skipped() {
+        let files = ["a.jpg", "2.png", "10.png", "hidden.jpg"].map(PathBuf::from);
+        let names = ["10.png", "missing.png", "2.png", "10.png", "a.jpg"].map(str::to_owned);
+        assert_eq!(ordered(&files, &names, OsStr::new("2.png")).unwrap(), ["10.png", "2.png", "a.jpg"].map(PathBuf::from));
+        assert!(ordered(&files, &names, OsStr::new("hidden.jpg")).is_none());
+        assert!(ordered(&files, &["../a.jpg".into()], OsStr::new("a.jpg")).is_none());
+    }
 
     #[test]
     fn navigation_uses_the_folders_natural_name_order() {

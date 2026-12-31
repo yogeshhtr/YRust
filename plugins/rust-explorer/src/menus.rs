@@ -543,9 +543,9 @@ fn open_nav(h: HWND, path: &Path) {
 pub(super) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at: POINT) {
     if sh::is_portable(&path) { return; }
     // the fixed OneDrive row can be hidden; Home's menu brings it back
-    let onedrive = if !pinned_row && !ui::onedrive_hidden() && ui::onedrive().is_some_and(|p| p == path) {
+    let onedrive = if !pinned_row && !ui::onedrive_hidden() && ui::onedrive_roots().contains(&path) {
         Some((MENU_HIDE_ONEDRIVE, t!("Скрыть из быстрого доступа", "Hide from Quick access", ja: "クイック アクセスから非表示にする", pt: "Ocultar do Acesso rápido", zh: "从快速访问中隐藏", es: "Ocultar de Acceso rápido", de: "Aus Schnellzugriff ausblenden", fr: "Masquer de l’accès rapide", tr: "Hızlı erişimden gizle", tw: "從快速存取隱藏", uk: "Приховати зі швидкого доступу")))
-    } else if row == ui::HOME_ROW && ui::onedrive_hidden() && ui::onedrive().is_some() {
+    } else if row == ui::HOME_ROW && ui::onedrive_hidden() && !ui::onedrive_roots().is_empty() {
         Some((MENU_SHOW_ONEDRIVE, t!("Показать OneDrive в быстром доступе", "Show OneDrive in Quick access", ja: "OneDrive をクイック アクセスに表示する", pt: "Mostrar o OneDrive no Acesso rápido", zh: "在快速访问中显示 OneDrive", es: "Mostrar OneDrive en Acceso rápido", de: "OneDrive im Schnellzugriff anzeigen", fr: "Afficher OneDrive dans l’accès rapide", tr: "OneDrive’ı hızlı erişimde göster", tw: "在快速存取中顯示 OneDrive", uk: "Показати OneDrive у швидкому доступі")))
     } else { None };
     let picked = if wants_shell_menu() {

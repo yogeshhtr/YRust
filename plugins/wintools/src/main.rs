@@ -27,6 +27,11 @@ mod typing;
 /// Order = icon resource ids 1.. in app.rc.
 const TOOLS: [&str; 8] = ["notepad", "calc", "regedit", "events", "devices", "disks", "player", "notify"];
 
+/// Windows' app chooser keeps a shortcut's program and drops its arguments: Notepad picked there gets the file alone.
+fn bare_file(tool: &str, is_file: bool) -> bool {
+    is_file && !TOOLS.contains(&tool)
+}
+
 fn main() {
     let mut args = std::env::args_os().skip(1);
     let tool = args.next().and_then(|a| a.into_string().ok()).unwrap_or_default();
@@ -43,6 +48,9 @@ fn main() {
             redirect::To::Windows => return redirect::pass_through(&tool),
             redirect::To::Exit => return,
         }
+    } else if bare_file(&tool, std::path::Path::new(&tool).is_file()) {
+        file = Some(std::path::PathBuf::from(&tool));
+        "notepad".to_string()
     } else {
         tool
     };
@@ -62,4 +70,11 @@ fn main() {
         "notify" => notify::run(&rest.iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>()),
         _ => gui::info(std::ptr::null_mut(), yrust_common::t!("wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", "wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>", tw: "用法：wintools notepad | calc | regedit | events | devices | disks | player | notify <標題> <內容>", uk: "wintools notepad | calc | regedit | events | devices | disks | player | notify <заголовок> <текст>")),
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_file_alone_opens_in_notepad() {
+    assert!(bare_file(r"C:\notes\todo.txt", true));
+    assert!(!bare_file("notepad", true) && !bare_file("no-such-file", false) && !bare_file("", false));
 }

@@ -943,8 +943,22 @@ unsafe fn tile_lbutton_down(h: HWND, wp: WPARAM, pt: POINT, idx: usize) {
             nmlv.ptAction = pt;
             SendMessageW(parent, WM_NOTIFY, id_from, &mut nmlv as *mut _ as isize);
         }
-    } else if collapse_on_click {
-        apply_selection(h, &[idx], idx, Some(idx));
+    } else {
+        if collapse_on_click {
+            apply_selection(h, &[idx], idx, Some(idx));
+        }
+        // DragDetect also ends at Esc with the button still down: that is no click
+        let released = GetKeyState(VK_LBUTTON as i32) >= 0;
+        let keys_up = !ctrl && !shift && GetKeyState(VK_CONTROL as i32) >= 0 && GetKeyState(VK_SHIFT as i32) >= 0;
+        let parent = GetParent(h);
+        if released && keys_up && !parent.is_null() && crate::actions::single_click() {
+            let id_from = GetDlgCtrlID(h) as u32 as usize;
+            let mut nm: NMITEMACTIVATE = std::mem::zeroed();
+            nm.hdr = NMHDR { hwndFrom: h, idFrom: id_from, code: LVN_ITEMACTIVATE };
+            nm.iItem = idx as i32;
+            nm.ptAction = pt;
+            SendMessageW(parent, WM_NOTIFY, id_from, &mut nm as *mut _ as isize);
+        }
     }
     if IsWindow(h) != 0 {
         request_render(h);
