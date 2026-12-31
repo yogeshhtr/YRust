@@ -16,8 +16,9 @@ use windows_sys::{core::BOOL, Win32::{Foundation::{HWND, LPARAM, RECT}, UI::{Inp
 use yrust_common::{reg, startup};
 
 mod restarts;
-use restarts::{PAUSE, Restarts};
+use restarts::{PAUSE, Rest, Restarts};
 mod handoff;
+mod session;
 use handoff::{Handoff, desktop_window};
 
 const WINLOGON: &str = r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
@@ -343,10 +344,11 @@ fn supervise() {
     let (mut bar, mut misses, mut missing) = (Restarts::new(Instant::now()), 0, None);
     loop {
         unsafe { EnumWindows(Some(park), 0) };
+        if !session::on_screen() { (misses, missing) = (0, None); thread::sleep(Duration::from_secs(1)); continue; } // see overlay_watch
         if bar_up() { (misses, missing) = (0, None); } else { misses += 1; }
         if misses >= 6 && !restarts::still_starting(*missing.get_or_insert_with(Instant::now), Instant::now(), bar_running) { // ~6 s: the loop ticks every second now
             if !bar.allow(Instant::now()) {
-                log("shell: topbar keeps dying, system shell restored");
+                session::report("shell: topbar keeps dying, system shell restored");
                 // topbar will not stay up: hand the session to explorer so the user is never left with nothing
                 let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();
                 start_shell_explorer(); // ends ShellAppRuntime first, or Explorer never takes the desktop
@@ -669,15 +671,20 @@ fn overlay() {
 }
 
 /// Keeps topbar and the desktop alive. With `replace` it also ends the shell Explorer once both are up, and gives it back
-/// (so the user is never left without a shell) if the bar will not stay up.
+/// (so the user is never left without a shell) if the bar will not stay up. That is not for good: the bar gets another try
+/// after a rest, and at once when the account comes back to the screen. It used to end there, so a few failed starts, say
+/// while an update replaced the bar under an account in the background, left that account with Windows' taskbar until the
+/// next sign-in.
 fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool) {
     let replace = policy.replace;
     let mut native_retry = Instant::now();
     let (mut misses, mut dmiss, mut killed) = (0, 0, false);
+    let mut rest = Rest::default();
+    let mut on_screen = session::on_screen();
     let mut missing = None; // since when the bar has no window
     let mut handoff = Handoff::default();
     let mut runtime_check: Option<Instant> = None;
-    let began = Instant::now();
+    let mut began = Instant::now();
     let (mut bar, mut desk, mut desk_rest) = (Restarts::new(began), Restarts::new(began), began); // desk_rest: no desktop is started before
     // newer builds write no markers: watch for the autostart programs themselves instead of always waiting the full grace
     let (list, expected, untracked) = if replace {
@@ -687,7 +694,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     } else {
         (Vec::new(), Vec::new(), 0)
     };
-    let handled = replace && autostart_handled();
+    let mut handled = replace && autostart_handled();
     let markers_at_start = replace && startup_run();
     if replace { log(&format!("autostart to wait for: {} exe(s) {:?}, {} other entr(ies)", expected.len(), expected, untracked)); }
     // what the shell Explorer has started so far, and when it last started something (Startup folder shortcuts and Store
@@ -696,6 +703,20 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     let mut seen_procs = std::collections::HashSet::new();
     loop {
         thread::sleep(Duration::from_secs(3));
+        let was_on_screen = std::mem::replace(&mut on_screen, session::on_screen());
+        let back = on_screen && !was_on_screen;
+        if back { (bar, misses, missing) = (Restarts::new(Instant::now()), 0, None); } // what failed in the background does not count
+        if rest.resting() {
+            if !bar_up() && !(on_screen && rest.over(Instant::now(), back)) { continue; }
+            log("overlay: the bar gets another try");
+            rest.end();
+            (bar, desk, misses, dmiss, missing) = (Restarts::new(Instant::now()), Restarts::new(Instant::now()), 0, 0, None);
+            // as at sign-in: Explorer stays until the bar and the desktop have been up for a while. Its autostart is long done
+            (killed, handoff, began, last) = (false, Handoff::default(), Instant::now(), Instant::now());
+            handled = true;
+            if !bar_up() { log(&format!("topbar spawn -> {:?}", quiet(find_exe("topbar.exe")).spawn().map(|_| ()))); }
+            continue;
+        }
         if !policy.custom_desktop && native_retry.elapsed() >= Duration::from_secs(15) {
             native_retry = Instant::now();
             if yrust_common::proc::shell_explorers().is_empty() { start_native_explorer(); }
@@ -709,6 +730,12 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 log(&format!("autostart done (markers: {}, after {} s, last start {} s ago, not running: {:?})", startup_run(), began.elapsed().as_secs(), last.elapsed().as_secs(), missing));
                 let ended = kill_shell_explorer();
                 killed = true;
+                // An attempt before the handoff can fail and leave the retry timer running: look again before the start-up
+                // programs, unless Settings has borrowed Explorer.
+                if !yrust_common::settings::explorer_lent() {
+                    start_app_runtime();
+                    runtime_check = Some(Instant::now());
+                }
                 // Explorer wrote its markers before the pass and may have been stopped in the middle of it: start what
                 // it never reached ourselves. Only once per session, and never when it had finished before we started.
                 if ended {
@@ -751,15 +778,30 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 kill_shell_explorer();
             }
         }
-        if bar_up() { (misses, missing) = (0, None); continue; }
+        if bar_up() {
+            (misses, missing) = (0, None);
+            rest.bar_is_up(Instant::now());
+            continue;
+        }
+        rest.bar_is_gone();
         misses += 1;
         if misses < 2 || restarts::still_starting(*missing.get_or_insert_with(Instant::now), Instant::now(), bar_running) { continue; }
         if !bar.allow(Instant::now()) {
-            // the bar will not stay up: give the system's taskbar (and, if we ended it, Explorer) back and stop
+            // nobody sees an account in the background: no Explorer there, the bar is tried again (three starts in two minutes)
+            if !on_screen { misses = 0; continue; }
+            // the bar will not stay up: give the system's taskbar (and, if we ended it, Explorer) back for a while
+            let hangs = bar_running();
+            if replace {
+                // with our desktop (a Progman) up Explorer would come as a folder window's host, without its taskbar (#324)
+                yrust_common::proc::pids("rust-explorer.exe").into_iter()
+                    .filter(|&p| yrust_common::proc::cmdline(p).is_some_and(|c| c.contains("--desktop"))).for_each(yrust_common::proc::kill);
+            }
+            if hangs { yrust_common::proc::pids("topbar.exe").into_iter().for_each(yrust_common::proc::kill); } // its mutex would stop the next one
             let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();
-            if replace { start_shell_explorer(); }
-            log("overlay: topbar keeps dying, system shell restored");
-            return;
+            if replace && yrust_common::proc::shell_explorers().is_empty() { start_shell_explorer(); }
+            let pause = rest.begin(Instant::now());
+            session::report(&format!("overlay: topbar {}, system shell restored; next try in {} min", if hangs { "does not show its window" } else { "keeps dying" }, pause.as_secs() / 60));
+            continue;
         }
         log(&format!("topbar respawn -> {:?}", quiet(find_exe("topbar.exe")).spawn().map(|_| ()))); // a failed start counts as one of the tries
         misses = 0;

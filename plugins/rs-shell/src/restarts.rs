@@ -28,9 +28,63 @@ impl Restarts {
     }
 }
 
+/// How long a bar has to run before the next failure is a new one.
+const STABLE: Duration = Duration::from_secs(600);
+
+/// The rest after a bar that would not stay up: Windows' own taskbar meanwhile, then another try. 5, 15, then 45 minutes.
+#[derive(Default)]
+pub(crate) struct Rest { until: Option<Instant>, times: u32, up_since: Option<Instant> }
+
+impl Rest {
+    pub(crate) fn resting(&self) -> bool { self.until.is_some() }
+
+    pub(crate) fn begin(&mut self, now: Instant) -> Duration {
+        let pause = PAUSE * 3u32.pow(self.times.min(2));
+        self.times += 1;
+        self.until = Some(now + pause);
+        self.up_since = None;
+        pause
+    }
+
+    /// Whether to try again: the time is up, or the account has just come `back` to the screen.
+    pub(crate) fn over(&self, now: Instant, back: bool) -> bool { back || self.until.is_none_or(|t| now >= t) }
+
+    pub(crate) fn end(&mut self) { self.until = None; }
+
+    pub(crate) fn bar_is_up(&mut self, now: Instant) {
+        if now.duration_since(*self.up_since.get_or_insert(now)) >= STABLE { self.times = 0; }
+    }
+
+    pub(crate) fn bar_is_gone(&mut self) { self.up_since = None; }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bar_that_keeps_dying_gets_another_try_later_and_later() {
+        let t = Instant::now();
+        let at = |s| t + Duration::from_secs(s);
+        let mut r = Rest::default();
+        assert!(!r.resting());
+        assert_eq!(r.begin(t), PAUSE);
+        assert!(r.resting() && !r.over(at(299), false) && r.over(at(300), false));
+        assert!(r.over(at(1), true), "the account is back on the screen: at once");
+        r.end();
+        assert!(!r.resting());
+        assert_eq!([r.begin(t), r.begin(t), r.begin(t)], [PAUSE * 3, PAUSE * 9, PAUSE * 9]);
+        r.end();
+        // up for ten minutes in a row: the next failure is a new one
+        r.bar_is_up(at(0));
+        r.bar_is_gone();
+        r.bar_is_up(at(500));
+        r.bar_is_up(at(700));
+        assert_eq!(r.begin(at(700)), PAUSE * 9);
+        r.bar_is_up(at(1000));
+        r.bar_is_up(at(1600));
+        assert_eq!(r.begin(at(1600)), PAUSE);
+    }
 
     #[test]
     fn three_starts_in_two_minutes_and_then_no_more() {

@@ -326,7 +326,7 @@ pub fn friendly_update_error(raw: &str) -> String {
     if lower.contains("returned error: 404") || lower.contains("http 404") {
         return t!(
             "Ошибка обновления: файлы релиза не найдены на GitHub.",
-            "Update failed: Release files were not found on GitHub (404).",
+            "No update has been published on GitHub yet (404).",
             ja: "更新エラー: GitHub 上にリリースファイルが見つかりませんでした (404)。",
             pt: "Falha na atualização: arquivos da versão não encontrados no GitHub (404).",
             zh: "更新失败：在 GitHub 上未找到发布文件 (404)。",

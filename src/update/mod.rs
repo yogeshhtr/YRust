@@ -769,8 +769,15 @@ fn enable() -> Result<(), String> {
     let same = me.canonicalize().ok().zip(self_exe().canonicalize().ok()).is_some_and(|(a, b)| a == b);
     // a long-ago downloaded installer must not replace a newer updater: version.txt would go on calling it current
     let newer = fs::read_to_string(version_file()).ok().filter(|s| self_exe().is_file() && marker_outdated(current(), s));
+    let mut stopped = false;
     if !same && newer.is_none() {
-        put(&me, &self_exe())?;
+        // the watcher runs from this file and kept it as it was: every plugin's install waited 6 s and the old updater stayed
+        if !same_content(&me, &self_exe()) {
+            stopped = crate::task::stop(TASK).is_ok();
+            let r = put(&me, &self_exe());
+            if r.is_err() && stopped { let _ = crate::task::run(TASK); }
+            r?;
+        }
         // installed by hand over an older release (or fresh install with no marker yet): keep version.txt current (#836)
         let marker = version_file();
         let existing = fs::read_to_string(&marker).ok();
@@ -791,5 +798,12 @@ fn enable() -> Result<(), String> {
     if !autoupdate_enabled() {
         return crate::task::set_enabled(TASK, false);
     }
-    register_watch_task()
+    register_watch_task()?;
+    if stopped { soft("YRust-update", crate::task::run(TASK)); }
+    Ok(())
+}
+
+fn same_content(a: &Path, b: &Path) -> bool {
+    let len = |p: &Path| fs::metadata(p).ok().map(|m| m.len());
+    len(a).is_some() && len(a) == len(b) && fs::read(a).ok().is_some_and(|x| fs::read(b).is_ok_and(|y| x == y))
 }
