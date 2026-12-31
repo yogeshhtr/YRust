@@ -85,6 +85,7 @@ mod switcher;
 mod taskbar;
 mod placement;
 mod desk_icons;
+mod desk_order; // Alt+Tab after Win+D: the windows in the order they had before
 mod apps;
 mod pins;
 mod buttons;
@@ -239,6 +240,7 @@ const START_CHANGED: u32 = WM_APP + 22;
 const WIN_START: u32 = WM_APP + 10; // posted by the keyboard hook: Win key pressed alone
 const ALT_TAB: u32 = WM_APP + 11; // posted by the keyboard hook: Alt+Tab (wp 1 = Shift held: backwards)
 const WIN_TAB: u32 = WM_APP + 90; // posted by the keyboard hook: Win+Tab without Explorer (#1424)
+const SHOW_DESKTOP: u32 = WM_APP + 92; // posted by the keyboard hook: Win+D
 const ALT_UP: u32 = WM_APP + 12; // posted by the keyboard hook: Alt released while switching (wp 1 = Esc: cancel)
 static SWITCHING: AtomicBool = AtomicBool::new(false); // Alt+Tab switcher open (the hook thread reads it)
 static FULLSCREEN: AtomicBool = AtomicBool::new(false);
@@ -1048,7 +1050,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         sync_attention(hwnd);
         // a video in a browser goes to full screen and back without another window coming to the front
-        if matches!(wp, 4 | 0x8004) || (wp == 2 && lp != 0 && lp == FS_WND.get()) { fs_update(hwnd); }
+        // a flashing button also brings an auto-hidden bar up at once, not at the next look
+        if matches!(wp, 4 | 0x8004 | 0x8006) || (wp == 2 && lp != 0 && lp == FS_WND.get()) { fs_update(hwnd); }
         return 0;
     }
     if msg != 0 && msg == TB_MSG.get() {
@@ -1187,6 +1190,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WIN_START => fly::toggle(fly::Kind::Start),
         ALT_TAB => alt_tab(wp == 1),
         WIN_TAB => toggle_task_grid(),
+        SHOW_DESKTOP => desk_order::show_desktop(),
         WIN_NUM => win_num(wp),
         WIN_ARROW => win_arrow(wp, lp == 1),
         WIN_MIN => min_windows(wp),
@@ -1270,7 +1274,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 return 0;
             }
             hide_taskbar_if_shown();
-            desk_icons::ensure();
+            if TICK.get().is_multiple_of(5) { desk_icons::ensure(); }
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
             if wp == 1 { keep_maximized_clear_of_bar(GetForegroundWindow()); }
             refresh_status();
@@ -1465,6 +1469,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_SETTINGCHANGE if wp == 0x14 && mac_dock() => {
             SetTimer(hwnd, 43, 700, None);
         }
+        // something set the window metrics again: ensure_hide_minimized writes only when its flag is gone, so this never loops
+        WM_SETTINGCHANGE if is_window_metrics_change(wp, lp) && !EXPLORER_UP.load(Relaxed) => ensure_hide_minimized(),
         WM_SETTINGCHANGE if wp == SPI_SETWORKAREA as usize => {
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
         }
@@ -1661,14 +1667,7 @@ fn main() {
         // our Shell_TrayWnd up before Explorer's kept a sign-in Explorer from becoming the shell (no Settings, no Win+I)
         yrust_common::settings::wait_for_explorer(std::time::Duration::from_secs(45));
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        // Without explorer nobody hides minimized windows: they sit as small caption stubs at the bottom left of the screen.
-        // ARW_HIDE moves them off screen (this session only: fWinIni 0 does not touch the saved setting).
-        let mut mm: MINIMIZEDMETRICS = zeroed();
-        mm.cbSize = size_of::<MINIMIZEDMETRICS>() as u32;
-        if SystemParametersInfoW(SPI_GETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as *mut _, 0) != 0 {
-            mm.iArrange |= ARW_HIDE;
-            SystemParametersInfoW(SPI_SETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as *mut _, 0);
-        }
+        ensure_hide_minimized();
         let (mut gtok, mut gin): (usize, GdiplusStartupInput) = (0, zeroed());
         gin.GdiplusVersion = 1;
         GdiplusStartup(&mut gtok, &gin, null_mut()); // anti-aliased shapes; fill() falls back to GDI if this failed
@@ -1719,9 +1718,7 @@ fn main() {
         // them as caption stubs on the desktop. Becoming that window (what explorer's taskbar does) makes them hide properly
         // and gets us HSHELL_GETMINRECT. Only when explorer's taskbar is absent: with it running its own registration stays.
         if find_other("Shell_TrayWnd").is_null() {
-            if let Some(f) = GetProcAddress(GetModuleHandleW(wide("user32.dll").as_ptr()), b"SetTaskmanWindow\0".as_ptr()) {
-                std::mem::transmute::<_, unsafe extern "system" fn(HWND) -> i32>(f)(hwnd);
-            }
+            claim_taskman(hwnd);
         }
         // window events for the shell (minimize target, HSHELL_FLASH): also next to explorer, whose taskbar we hide
         RegisterShellHookWindow(hwnd);

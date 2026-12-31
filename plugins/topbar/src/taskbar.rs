@@ -168,3 +168,44 @@ mod tests {
         assert_eq!(state_to_set(ALWAYS, ALWAYS, Some(AUTOHIDE)), None);
     }
 }
+
+/// Without explorer nobody hides minimized windows: they sit as small caption stubs at the bottom left of the screen.
+/// ARW_HIDE moves them off screen (this session only: fWinIni 0 does not touch the saved setting). Written only when missing.
+pub(super) unsafe fn ensure_hide_minimized() {
+    let mut mm: MINIMIZEDMETRICS = zeroed();
+    mm.cbSize = size_of::<MINIMIZEDMETRICS>() as u32;
+    if SystemParametersInfoW(SPI_GETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as *mut _, 0) != 0 && mm.iArrange & ARW_HIDE == 0 {
+        mm.iArrange |= ARW_HIDE;
+        SystemParametersInfoW(SPI_SETMINIMIZEDMETRICS, mm.cbSize, &mut mm as *mut _ as *mut _, 0);
+    }
+}
+
+/// Makes `hwnd` the shell's "taskman" window (what explorer's taskbar does): Windows then hides minimized windows properly.
+pub(super) unsafe fn claim_taskman(hwnd: HWND) {
+    if let Some(f) = GetProcAddress(GetModuleHandleW(wide("user32.dll").as_ptr()), b"SetTaskmanWindow\0".as_ptr()) {
+        std::mem::transmute::<_, unsafe extern "system" fn(HWND) -> i32>(f)(hwnd);
+    }
+}
+
+/// Whether a WM_SETTINGCHANGE is about the window metrics, where ARW_HIDE lives.
+pub(super) unsafe fn is_window_metrics_change(wp: WPARAM, lp: LPARAM) -> bool {
+    if wp == SPI_SETMINIMIZEDMETRICS as usize {
+        return true;
+    }
+    if wp != 0 || lp == 0 {
+        return false;
+    }
+    let p = lp as *const u16;
+    let mut n = 0;
+    while n < 32 && *p.add(n) != 0 { n += 1; }
+    String::from_utf16_lossy(std::slice::from_raw_parts(p, n)).eq_ignore_ascii_case("WindowMetrics")
+}
+
+#[cfg(test)]
+#[test]
+fn only_window_metrics_messages_count() {
+    let is = |wp: u32, s: &str| unsafe { is_window_metrics_change(wp as usize, wide(s).as_ptr() as isize) };
+    assert!(is(SPI_SETMINIMIZEDMETRICS, "") && is(0, "WindowMetrics"));
+    assert!(!is(0, "ImmersiveColorSet") && !is(0, "") && !is(SPI_SETWORKAREA, "WindowMetrics"));
+    assert!(unsafe { !is_window_metrics_change(0, 0) });
+}

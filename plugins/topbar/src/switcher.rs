@@ -75,7 +75,8 @@ pub(super) unsafe fn alt_tab(back: bool) {
             }
             return SWITCHING.store(false, Relaxed);
         }
-        SW.set((v, if n == 1 { 0 } else if back { n - 1 } else { 1 }));
+        let desktop = desk_order::apply(&mut v, front); // nothing is in front after Win+D: the first card is the one to go back to
+        SW.set((v, if back { n - 1 } else { usize::from(n > 1 && !desktop) }));
         SW_MON.set(mon);
         // a game in mouse-look clips the pointer to a pixel at its center and re-clips it while it keeps the focus, so the
         // pointer snaps back the moment it leaves the cards. Take the focus (as the system switcher does) so the game lets
@@ -198,6 +199,7 @@ pub(super) unsafe fn alt_done(cancel: bool) {
     } else { selected };
     // Hiding the active popup first gives Windows a chance to reactivate the old app.
     handoff(target, |w| {
+        if !cancel { desk_order::restored(w); }
         if !cancel && w as isize != FS_WND.get() { FS_LEFT.set(now_ms()); }
         switch_to_card(w);
     }, || { ShowWindow(sw, SW_HIDE); });

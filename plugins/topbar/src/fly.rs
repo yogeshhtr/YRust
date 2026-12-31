@@ -147,6 +147,7 @@ unsafe fn menu_settles() -> bool {
 const ICON_TIMER: usize = 7; // icons that finished loading are shown together, not with a repaint each
 const RECLAIM_TIMER: usize = 8; // reclaims focus from stock Start when it briefly steals activation
 const WM_APP_APPS: u32 = WM_APP + 21;
+const WIFI_RESIZE_TIMER: usize = 13; // the Wi-Fi panel takes its new size once its switch was left alone for a moment
 const OUTSIDE_TIMER: usize = 12; // runs while an open flyout is not the window in front
 
 thread_local! { static OUTSIDE_ARMED: Cell<bool> = const { Cell::new(false) }; } // the click that opened it is over
@@ -205,6 +206,7 @@ thread_local! {
     static READ_GENERATION: Cell<u64> = const { Cell::new(0) };
     static SCAN_NETWORKS: Cell<bool> = const { Cell::new(false) };
     static SCAN_SPIN: Cell<u64> = const { Cell::new(0) }; // when the refresh button was pressed
+    static WIFI_RESIZE_UNTIL: Cell<u64> = const { Cell::new(0) }; // the Wi-Fi panel keeps its size until then, 0 = no switch was pressed
     static NET_READ: RefCell<ReadSlot<NetworkSnapshot>> = const { RefCell::new(ReadSlot::new()) };
     static QUICK_READ: RefCell<ReadSlot<QuickState>> = const { RefCell::new(ReadSlot::new()) };
     static BRIGHT_READ: RefCell<ReadSlot<i32>> = const { RefCell::new(ReadSlot::new()) };
@@ -854,6 +856,7 @@ pub fn close() {
             GHOST.set((h, now_ms(), FIN.get()));
             KillTimer(h, 1);
             KillTimer(h, 2);
+            KillTimer(h, WIFI_RESIZE_TIMER);
             SetTimer(h, 3, 15, None);
         } else {
             DestroyWindow(h); // with Windows' animation effects off there is no fade-out
@@ -876,6 +879,7 @@ fn detach() -> HWND {
     }
     START_HW.store(0, Relaxed);
     READ_TARGET.store(0, Relaxed);
+    WIFI_RESIZE_UNTIL.set(0);
     if h.is_null() {
         return h;
     }
@@ -1145,11 +1149,28 @@ unsafe fn place_menu(cx: i32, bar: RECT, top: bool) {
     settle(x, y, w, h);
 }
 
+/// The Wi-Fi switch was pressed: the panel stands on its lower edge, so a list that comes or goes would move the switch away
+/// from under the pointer before a quick second press.
+fn note_wifi_switch() {
+    let double = unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() } as u64;
+    WIFI_RESIZE_UNTIL.set(unsafe { now_ms() } + double.max(800));
+}
+
+/// How long the panel still keeps its size, in ms.
+fn wifi_resize_wait(now: u64, until: u64) -> Option<u32> {
+    (now < until).then(|| (until - now) as u32)
+}
+
 /// Preserve the monitor and the edge the flyout was attached to, including during its slide-in.
 unsafe fn resize_state_panel(hw: HWND, k: Kind) {
     let (w, h) = (sc(size(k).0), sc(size(k).1));
     let mut r: RECT = zeroed();
     if GetClientRect(hw, &mut r) == 0 || (r.right, r.bottom) == (w, h) { return; }
+    let wait = if k == Kind::Wifi { wifi_resize_wait(now_ms(), WIFI_RESIZE_UNTIL.get()) } else { None };
+    if let Some(ms) = wait {
+        SetTimer(hw, WIFI_RESIZE_TIMER, ms, None);
+        return;
+    }
     let (x, y) = FIN.get();
     let y = if FIN_TOP.get() { y } else { y + r.bottom - h };
     FIN.set((x, y));
@@ -2060,6 +2081,13 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 }
             }
         }
+        WM_TIMER if wp == WIFI_RESIZE_TIMER => {
+            KillTimer(hw, WIFI_RESIZE_TIMER);
+            if k == Kind::Wifi {
+                resize_state_panel(hw, k); // sets the timer again after another press
+                InvalidateRect(hw, null(), 0);
+            }
+        }
         WM_TIMER if wp == MENU_TIMER => {
             if FH.get() != hw || GetForegroundWindow() == hw {
                 KillTimer(hw, MENU_TIMER);
@@ -2625,11 +2653,18 @@ mod group_tests {
 mod tests {
     #[test]
     fn flyout_timer_ids_are_distinct() {
-        let mut ids = [1, 2, 3, 6, super::ICON_TIMER, super::RECLAIM_TIMER, super::CARET_TIMER_ID, super::MENU_TIMER, super::OUTSIDE_TIMER];
+        let mut ids = [1, 2, 3, 6, super::ICON_TIMER, super::RECLAIM_TIMER, super::CARET_TIMER_ID, super::MENU_TIMER, super::OUTSIDE_TIMER, super::WIFI_RESIZE_TIMER];
         ids.sort_unstable();
         for w in ids.windows(2) {
             assert_ne!(w[0], w[1], "duplicate flyout timer id {}", w[0]);
         }
+    }
+
+    #[test]
+    fn the_wifi_panel_waits_only_after_a_press() {
+        assert_eq!(super::wifi_resize_wait(1_000, 0), None);
+        assert_eq!(super::wifi_resize_wait(1_000, 1_800), Some(800));
+        assert_eq!(super::wifi_resize_wait(1_800, 1_800), None);
     }
 
     #[test]

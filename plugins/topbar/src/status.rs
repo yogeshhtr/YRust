@@ -1,6 +1,8 @@
 //! topbar: status (split out of main.rs; shares its items through `super::*`).
 use super::*;
 
+mod quality;
+
 thread_local! {
     pub(super) static WIRED: Cell<bool> = const { Cell::new(false) }; // physical non-Wi-Fi default route (#555)
     pub(super) static EP: RefCell<Option<IAudioEndpointVolume>> = const { RefCell::new(None) };
@@ -69,10 +71,16 @@ pub(crate) unsafe fn add_volume(delta: i32) {
         // from the device itself, not the last poll: it may be up to a second old or from the previous device
         let now = e.GetMasterVolumeLevelScalar().map(|f| (f * 100.0).round() as i32).unwrap_or(VOL.get().0);
         let v = (now.max(0) + delta).clamp(0, 100);
+        let muted = e.GetMute().map(|m| m.as_bool()).unwrap_or(VOL.get().1);
         let _ = e.SetMasterVolumeLevelScalar(v as f32 / 100.0, null());
-        let _ = e.SetMute(v == 0, null());
+        let _ = e.SetMute(mute_after_step(v, delta, muted), null());
         read_volume();
     }
+}
+
+/// Turning a muted device down keeps it muted, turning it up brings the sound back.
+fn mute_after_step(v: i32, delta: i32, muted: bool) -> bool {
+    v == 0 || (muted && delta < 0)
 }
 
 pub(crate) unsafe fn toggle_mute() {
@@ -104,7 +112,7 @@ pub(crate) fn wlan_present() -> Option<bool> {
 // within a couple of seconds, then with a backoff that settles at one probe every 30 s; its last "yes"
 // (younger than 45 s) counts as online too, so the icon follows reality instead of a stale verdict.
 static PROBE_YES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0); // unix ms of the last probe that reached the internet
-static PROBE_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false); // the hint is dark: go and ask
+static PROBE_WANTED: (std::sync::Mutex<bool>, std::sync::Condvar) = (std::sync::Mutex::new(false), std::sync::Condvar::new()); // the hint is dark: go and ask
 static PROBE_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn unix_ms() -> u64 {
@@ -164,16 +172,24 @@ unsafe fn probe_once() -> bool {
 /// The probe thread: while the hint is dark, ask the internet itself — the first probe lands within a couple
 /// of seconds so a wrong verdict is corrected at once, and while the hint stays dark the probes back off to
 /// one every 30 s, so a dark hint costs the network at most two light TCP connects a minute. A "yes" lands
-/// in PROBE_YES; the bar's next status read picks it up there, and the icon turns honest at once.
+/// in PROBE_YES; the bar's next status read picks it up there, and the icon turns honest at once. While Windows
+/// reports online the thread sleeps without waking up at all.
 fn start_probe() {
     if PROBE_STARTED.swap(true, Relaxed) {
         return;
     }
     let started = crate::shared::spawn(|| {
+        let (lock, wake) = &PROBE_WANTED;
         let mut wait = 2u64; // seconds until the next probe; grows while the hint stays dark
         loop {
+            let mut wanted = lock.lock().unwrap_or_else(|e| e.into_inner());
+            while !*wanted {
+                wait = 2;
+                wanted = wake.wait(wanted).unwrap_or_else(|e| e.into_inner());
+            }
+            drop(wanted);
             std::thread::sleep(std::time::Duration::from_secs(wait));
-            if !PROBE_WANTED.load(Relaxed) {
+            if !*lock.lock().unwrap_or_else(|e| e.into_inner()) {
                 wait = 2; // the hint says online: nothing to ask; the next dark spell probes close again
                 continue;
             }
@@ -189,6 +205,27 @@ fn start_probe() {
     if !started {
         PROBE_STARTED.store(false, Relaxed);
     }
+}
+
+/// Tells the probe whether there is something to ask. Its thread starts the first time there is.
+fn set_probe_wanted(wanted: bool) {
+    *PROBE_WANTED.0.lock().unwrap_or_else(|e| e.into_inner()) = wanted;
+    if wanted {
+        start_probe();
+        PROBE_WANTED.1.notify_one();
+    }
+}
+
+/// The signal of a connected adapter, 0 to 100, read in a way that asks for no location permission.
+unsafe fn signal_quality(h: HANDLE, guid: &windows_sys::core::GUID) -> Option<i32> {
+    let (opcode, offset) = quality::request(yrust_common::windows_build());
+    let (mut size, mut data) = (0u32, null_mut());
+    if WlanQueryInterface(h, guid, opcode, null(), &mut size, &mut data, null_mut()) != 0 || data.is_null() {
+        return None;
+    }
+    let quality = quality::decode(data.cast(), size as usize, offset);
+    WlanFreeMemory(data);
+    quality
 }
 
 /// Asks Windows about the network again, on a worker: the WLAN service takes 6 to 26 ms, a dropped frame on the bar's own
@@ -233,16 +270,8 @@ unsafe fn ask_network() -> (i32, bool, bool) {
             HAS_WLAN.store(if l.dwNumberOfItems > 0 { 1 } else { 0 }, Relaxed);
             for i in 0..l.dwNumberOfItems as usize {
                 let ifc = &*l.InterfaceInfo.as_ptr().add(i);
-                let (mut size, mut data) = (0u32, null_mut());
-                if ifc.isState != wlan_interface_state_connected {
-                    continue;
-                }
-                if WlanQueryInterface(h, &ifc.InterfaceGuid, wlan_intf_opcode_current_connection, null(), &mut size, &mut data, null_mut()) == 0 {
-                    q = (*(data as *const WLAN_CONNECTION_ATTRIBUTES)).wlanAssociationAttributes.wlanSignalQuality as i32;
-                    WlanFreeMemory(data);
-                } else {
-                    // the details need the location permission (Windows 11 24H2): still Wi-Fi, never "cable" (#174)
-                    q = q.max(100);
+                if ifc.isState == wlan_interface_state_connected {
+                    q = quality::connected(q, signal_quality(h, &ifc.InterfaceGuid));
                 }
             }
             WlanFreeMemory(list as *const _);
@@ -262,8 +291,7 @@ unsafe fn ask_network() -> (i32, bool, bool) {
     };
     // the hint is Windows' own probe's verdict; while it is dark, our socket probe asks the internet itself,
     // so a verdict that is wrong or late does not hang on the icon (see the probe above)
-    PROBE_WANTED.store(!hint_online, Relaxed);
-    start_probe();
+    set_probe_wanted(!hint_online);
     (q, hint_online || probe_online(), wired_in_use())
 }
 
@@ -373,5 +401,18 @@ pub(crate) unsafe fn net_icon(dc: HDC, cx: i32, cy: i32, s: i32, f_glyph: HFONT)
             SelectObject(dc, f_glyph);
             text(dc, "\u{E839}", RECT { left: cx - s, top: cy - s, right: cx + s, bottom: cy + s }, on, DT_CENTER);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mute_after_step;
+
+    #[test]
+    fn a_step_down_keeps_the_mute_and_a_step_up_ends_it() {
+        assert!(mute_after_step(40, -2, true));
+        assert!(!mute_after_step(40, 2, true));
+        assert!(!mute_after_step(40, -2, false));
+        assert!(mute_after_step(0, -2, false)); // silent at 0: some drivers still play there (#340)
     }
 }

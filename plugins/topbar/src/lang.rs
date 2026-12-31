@@ -399,10 +399,11 @@ fn is_chinese(layout: HKL) -> bool {
 }
 
 /// LANG_TIMER's period. Shift switches a Chinese IME between 中 and 英 without changing the layout or the focus, and the
-/// drag hover of `drop_target::poll` follows the mouse: both need the fast tick. Everybody else only waits for a new layout.
+/// drag hover of `drop_target::poll` follows the mouse: both need the fast tick. Everybody else only waits for a new layout
+/// (a new window in front is asked at once, see `win_event`).
 pub(crate) const LANG_FAST_MS: u32 = 80;
 fn poll_ms(chinese: bool, drag_poll: bool) -> u32 {
-    if chinese || drag_poll { LANG_FAST_MS } else { 250 }
+    if chinese || drag_poll { LANG_FAST_MS } else { 500 }
 }
 
 unsafe fn lang_name(target: HWND, layout: HKL) -> Option<String> {

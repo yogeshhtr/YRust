@@ -777,12 +777,12 @@ pub(super) unsafe fn cached_icon(wpath: &[u16], px: i32) -> HICON {
     ICONS.with_borrow_mut(|m| {
         if let Some(&ic) = m.get(wpath) {
             if ic.is_null() && ICON_RETRY.with_borrow_mut(|r| r.insert(wpath.to_vec())) {
-                enqueue_icon(wpath.to_vec(), px);
+                enqueue_icon(wpath.to_vec(), px, true);
             }
             ic
         } else {
             m.insert(wpath.to_vec(), null_mut());
-            enqueue_icon(wpath.to_vec(), px);
+            enqueue_icon(wpath.to_vec(), px, true);
             null_mut()
         }
     })

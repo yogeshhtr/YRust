@@ -470,8 +470,14 @@ fn shell_execute(target: &str) -> bool {
 /// Only `http`/`https` and `mailto` targets are accepted.
 pub fn url(target: &str) -> bool {
     let t = target.trim();
-    let ok = ["https://", "http://", "mailto:"].iter().any(|p| t.len() > p.len() && t.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p)));
-    ok && shell_execute(t)
+    allowed_url(t) && shell_execute(t)
+}
+
+/// A web or mail address. A mail address goes to the mail program as an argument: one with spaces or quotes in it could
+/// add switches of its own there.
+fn allowed_url(t: &str) -> bool {
+    let is = |p: &str| t.len() > p.len() && t.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p));
+    is("https://") || is("http://") || (is("mailto:") && !t.bytes().any(|c| c <= 0x20 || matches!(c, 0x7F | b'"' | b'<' | b'>' | b'\\' | b'`')))
 }
 
 /// The address of an app's own page in the Microsoft Store, from its package family name ("name_publisher").
@@ -496,7 +502,7 @@ fn shell_execute_args(file: &str, args: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{cpl_target, exe_target, file_command_lines, is_program, line_params, shortcut_line, system_program, system_program_with, url};
+    use super::{allowed_url, cpl_target, exe_target, file_command_lines, is_program, line_params, shortcut_line, system_program, system_program_with, url};
 
     #[test]
     fn url_accepts_only_web_and_mail_targets() {
@@ -506,6 +512,15 @@ mod tests {
         assert!(!url(""));
         // a non-ASCII target must be refused, not panic on a byte slice
         assert!(!url("https\u{e9}x"));
+    }
+
+    #[test]
+    fn a_mail_address_cannot_carry_switches() {
+        assert!(allowed_url("mailto:me@example.com?subject=Hi%20there"));
+        assert!(allowed_url("https://example.com/a b"));
+        for t in ["mailto:me @example.com", "mailto:a\" -x \"b", "mailto:a\\b", "mailto:<a>", "mailto:"] {
+            assert!(!allowed_url(t), "{t}");
+        }
     }
 
     #[test]

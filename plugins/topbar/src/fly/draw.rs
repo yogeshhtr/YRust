@@ -101,6 +101,7 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
         return;
     }
     BUSY.set(false);
+    if k == Kind::Start { icons_new_paint(); }
     // Keep the many antialiased GDI+ writes in a CPU-accessible DIB.
     let needs_dib = matches!(k, Kind::Start | Kind::Menu) || style().glass();
     let mut canvas = CANVAS.take();

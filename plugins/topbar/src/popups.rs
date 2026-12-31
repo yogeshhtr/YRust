@@ -982,7 +982,7 @@ pub(super) unsafe extern "system" fn tip_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             let of = SelectObject(dc, f);
             SetBkMode(dc, TRANSPARENT as i32);
             let tr = RECT { left: sc(8), top: sc(5), right: r.right - sc(8), bottom: r.bottom - sc(5) };
-            TIP.with_borrow(|s| yrust_common::dwrite::draw_text(dc, s, tr, pal().text, DT_CENTER | DT_NOPREFIX | DT_WORDBREAK));
+            TIP.with_borrow(|s| yrust_common::dwrite::draw_text(dc, s, tr, pal().text, DT_CENTER | DT_NOPREFIX | DT_WORDBREAK | DT_END_ELLIPSIS));
             SelectObject(dc, of);
             DeleteObject(f);
         }
@@ -1007,7 +1007,7 @@ pub(super) unsafe extern "system" fn tip_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         let of = SelectObject(mdc, f);
         SetBkMode(mdc, TRANSPARENT as i32);
         let tr = RECT { left: sc(8), top: sc(5), right: r.right - sc(8), bottom: r.bottom - sc(5) };
-        TIP.with_borrow(|s| yrust_common::dwrite::draw_text(mdc, s, tr, pal().text, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK));
+        TIP.with_borrow(|s| yrust_common::dwrite::draw_text(mdc, s, tr, pal().text, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK | DT_END_ELLIPSIS));
         SelectObject(mdc, of);
         DeleteObject(f);
     }
@@ -1156,26 +1156,54 @@ pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Opti
     TIP_VOL_OSD.set(false);
     shot::forget_notice(); // whatever is said now takes a screenshot's notice's place
     thumb_drop();
-    let (dc, f) = (GetDC(tw), tip_font());
-    let of = SelectObject(dc, f);
-    let (tw_px, th_px) = yrust_common::dwrite::measure_text(dc, &s, sc(280), DT_NOPREFIX | DT_WORDBREAK);
-    SelectObject(dc, of);
-    DeleteObject(f);
-    ReleaseDC(tw, dc);
-    let (w, h) = (tw_px + sc(16), th_px + sc(10));
-    TIP.set(s);
-    TIP_BTNS.set(Vec::new());
-    if let Some(anchor) = anchor {
-        let pt = anchor.center();
+    let anchor = anchor.map(|a| {
         let mut mi: MONITORINFO = zeroed();
         mi.cbSize = size_of::<MONITORINFO>() as _;
-        GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi);
-        let (x, y) = anchor.position(mi.rcMonitor, w, h);
+        GetMonitorInfoW(MonitorFromPoint(a.center(), MONITOR_DEFAULTTONEAREST), &mut mi);
+        (a, mi.rcMonitor)
+    });
+    let screen_h = anchor.as_ref().map_or_else(crate::barmon::height, |(_, m)| m.bottom - m.top);
+    let dc = GetDC(tw);
+    let (w, h) = tip_size(dc, &s, screen_h - bar_h() - sc(10));
+    ReleaseDC(tw, dc);
+    TIP.set(s);
+    TIP_BTNS.set(Vec::new());
+    if let Some((anchor, screen)) = anchor {
+        let (x, y) = anchor.position(screen, w, h);
         SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(8), rr(8)), 1);
         SetWindowPos(tw, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     } else { place_tip(tw, w, h, cx, 8); }
     InvalidateRect(tw, null(), 1);
     true
+}
+
+/// Lines of a tip: more than any tray tip needs (Windows gives those 127 characters). A longer text ends in an ellipsis.
+const TIP_LINES: usize = 12;
+
+/// The popup for the text `s`, no higher than `TIP_LINES` and than `room`.
+unsafe fn tip_size(dc: HDC, s: &str, room: i32) -> (i32, i32) {
+    let f = tip_font();
+    let of = SelectObject(dc, f);
+    let measure = |s: &str| yrust_common::dwrite::measure_text(dc, s, sc(280), DT_NOPREFIX | DT_WORDBREAK);
+    let (w, h) = measure(s);
+    let most = measure(&["X"; TIP_LINES].join("\n")).1;
+    SelectObject(dc, of);
+    DeleteObject(f);
+    (w + sc(16), (h.min(most) + sc(10)).min(room))
+}
+
+#[cfg(test)]
+#[test]
+fn a_long_tip_stops_growing_and_a_short_one_keeps_its_size() {
+    unsafe {
+        let dc = CreateCompatibleDC(null_mut());
+        let lines = |n: usize| tip_size(dc, &vec!["word"; n].join("\n"), 4000);
+        assert!(lines(1).1 < lines(2).1 && lines(TIP_LINES - 1).1 < lines(TIP_LINES).1);
+        assert_eq!(lines(TIP_LINES + 1), lines(TIP_LINES));
+        assert_eq!(tip_size(dc, &"word ".repeat(2000), 4000).1, lines(TIP_LINES).1);
+        assert_eq!(tip_size(dc, &"word ".repeat(2000), 50).1, 50); // a screen with less room than that
+        DeleteDC(dc);
+    }
 }
 
 /// The notice's bar laid out and set in place over the bar, one horizontal line for what it shows now.

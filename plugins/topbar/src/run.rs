@@ -674,7 +674,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                             match act {
                                 ShellHook::Files => { crate::shared::spawn(|| unsafe { open(&wide(yrust_common::THIS_PC)); }); }
                                 // Show desktop: the shortcut alone may be primary-only (setting read on each press)
-                                ShellHook::Desktop => { crate::shared::spawn(yrust_common::desktop::toggle_shortcut); }
+                                ShellHook::Desktop => { PostMessageW(BAR.load(Relaxed) as HWND, SHOW_DESKTOP, 0, 0); }
                                 ShellHook::Settings => { crate::shared::spawn(|| yrust_common::settings::open("ms-settings:")); }
                                 ShellHook::Terminal => { crate::shared::spawn(|| unsafe { open_terminal(); }); }
                                 ShellHook::Remover => { crate::shared::spawn(yrust_common::settings::open_remover); }

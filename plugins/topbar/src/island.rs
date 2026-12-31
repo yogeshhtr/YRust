@@ -413,6 +413,9 @@ fn watch_media() {
             return; // the poll still works
         };
         fn refresh() {
+            if !on() {
+                return; // switched off since: the track is read again when it is back on
+            }
             crate::quick::read_media();
             redraw();
         }

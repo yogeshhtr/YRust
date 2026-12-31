@@ -309,6 +309,7 @@ pub(super) fn refresh_status() {
     unsafe { island::desk::tick() }; // the widgets on the desktop
     devbat::start();
     unsafe {
+        watch_icons(n); // a program updated in place shows its new icon
         shelf::update(); // the notch's clock and apps
         shelf::retop();
         let mut p: SYSTEM_POWER_STATUS = zeroed();

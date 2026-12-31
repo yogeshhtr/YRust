@@ -15,10 +15,10 @@ use windows::{
         Graphics::Gdi::ScreenToClient,
         System::{
             Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, DVASPECT_CONTENT, FORMATETC, IDataObject, STGMEDIUM, TYMED_HGLOBAL},
-            Ole::{CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE, IDropTarget, IDropTarget_Impl, OleInitialize, RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop},
+            Ole::{CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_MOVE, DROPEFFECT_NONE, IDropTarget, IDropTarget_Impl, OleInitialize, RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop},
             SystemServices::MODIFIERKEYS_FLAGS,
         },
-        UI::Shell::{CLSID_DragDropHelper, DragQueryFileW, HDROP, IDropTargetHelper},
+        UI::Shell::{CLSID_DragDropHelper, DragQueryFileW, FO_DELETE, FOF_ALLOWUNDO, FOF_WANTNUKEWARNING, HDROP, IDropTargetHelper, SHFILEOPSTRUCTW, SHFileOperationW},
     },
     core::{Ref, implement},
 };
@@ -117,14 +117,27 @@ unsafe fn light(bar: HWND, h: i32) {
 }
 
 /// The effect at `h` while the drag carries files: a file opens with the app under the button, a program or a
-/// shortcut pins itself, the Start button adds to Start. The empty space in between takes none of that (Windows
+/// shortcut pins itself, the Start button adds to Start, the Recycle Bin button bins it. The empty space in between takes none of that (Windows
 /// 10's taskbar answers with the crossed cursor there, and so does this).
 fn effect_of(has: bool, h: i32) -> DROPEFFECT {
-    if has && h != NONE {
+    if has && h == TRASH {
+        DROPEFFECT_MOVE // as the bin on the desktop shows it
+    } else if has && h != NONE {
         DROPEFFECT_COPY
     } else {
         DROPEFFECT_NONE
     }
+}
+
+/// Moves `files` to the Recycle Bin off the bar's thread: a large folder takes a while. Windows asks first, or not, by the
+/// bin's own "Display delete confirmation dialog" setting, and warns when something is too big to be kept there.
+pub(crate) fn recycle(files: Vec<String>) {
+    crate::shared::spawn(move || {
+        let mut from: Vec<u16> = files.iter().flat_map(|f| f.encode_utf16().chain(Some(0))).collect();
+        from.push(0); // the list ends with a second NUL
+        let mut op = SHFILEOPSTRUCTW { wFunc: FO_DELETE, pFrom: windows::core::PCWSTR(from.as_ptr()), fFlags: (FOF_ALLOWUNDO.0 | FOF_WANTNUKEWARNING.0) as u16, ..Default::default() };
+        unsafe { SHFileOperationW(&mut op) };
+    });
 }
 
 #[implement(IDropTarget)]
@@ -152,6 +165,10 @@ impl BarDropT {
         }
         match h {
             NONE => {} // empty space: nothing of a file's is to happen there
+            TRASH => {
+                unsafe { *e = DROPEFFECT_NONE }; // the bin takes them itself: the source must not delete anything on top of it
+                recycle(files);
+            }
             0 => {
                 for f in &files {
                     fly::start_pin(f);
@@ -307,16 +324,16 @@ unsafe fn dwell(bar: isize, h: i32) {
     }
 }
 
-/// The bar is no drop target, so `poll` has to follow the mouse.
+/// The bar is no drop target and something may be dragged right now, so `poll` has to follow the mouse closely.
 pub(crate) fn needs_poll() -> bool {
-    !INSTALLED.get()
+    !INSTALLED.get() && !OWN_PRESS.get() && unsafe { GetAsyncKeyState(VK_LBUTTON as i32) } < 0
 }
 
 /// Drag hover for a bar that is no OLE drop target (an elevated bar refuses OLE drags from normal-rights apps):
 /// called on the language timer's tick, it watches the held mouse itself, so the bring still works at any
 /// integrity level. A bar with a live drop target does not need this (OLE asks DragOver on every move).
 pub(crate) unsafe fn poll() {
-    if !needs_poll() {
+    if INSTALLED.get() {
         return;
     }
     let mut under: Option<(windows_sys::Win32::Foundation::HWND, bool)> = None;
@@ -408,4 +425,17 @@ unsafe fn cancel_check() {
     }
     keybd_event(VK_ESCAPE as u8, 0, 0, 0);
     keybd_event(VK_ESCAPE as u8, 0, KEYEVENTF_KEYUP, 0);
+}
+
+#[cfg(test)]
+mod effect_tests {
+    use super::*;
+
+    #[test]
+    fn files_move_to_the_recycle_bin_button() {
+        assert_eq!(effect_of(true, TRASH), DROPEFFECT_MOVE);
+        assert_eq!(effect_of(false, TRASH), DROPEFFECT_NONE); // a text drag has nothing to bin
+        assert_eq!(effect_of(true, 3), DROPEFFECT_COPY);
+        assert_eq!(effect_of(true, NONE), DROPEFFECT_NONE);
+    }
 }

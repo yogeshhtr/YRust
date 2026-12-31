@@ -455,11 +455,6 @@ impl Side {
     }
 }
 
-/// A button is about 1.5x the icon wide with a hair of air between buttons: tighter than Windows' 8 px padding so the row
-/// stays compact while the icons themselves are large (24 px through the app icon size, see `icon_px`).
-const BTN_W: i32 = 36; // button width, logical px
-const BTN_GAP: i32 = 2; // gap between buttons, logical px
-
 fn clock_w() -> i32 {
     // Measure under at_monitor's scale. The paint rectangle also leaves a 6 px outer inset.
     clock_width_for(false) + sc(6)
@@ -599,10 +594,12 @@ unsafe fn slots(width: i32, list: &[usize], side: i32) -> Vec<(i32, i32)> {
     if list.is_empty() {
         return Vec::new();
     }
-    let gap = sc(BTN_GAP);
     if !crate::uncombine() && !crate::win7() {
-        return row_slots(width, list.len(), gap, sc(16), sc(BTN_W + crate::spacing_delta()), side, i18n::style::align_left());
+        // the main bar's own width and gap, so the icons stand equally far apart on every monitor
+        let full = crate::fit::compact_width(crate::icon_px(), crate::icon_air());
+        return row_slots(width, list.len(), crate::bar_gap(), sc(16), full, side, i18n::style::align_left());
     }
+    let gap = sc(2);
     let own = crate::opt(crate::Opt::OwnMonitor) != 0;
     let labeled: Vec<bool> = BTNS.with_borrow(|btns| {
         list.iter()
@@ -901,8 +898,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 GetClientRect(hwnd, &mut r);
                 (hit(hwnd, pt.x), dropopen::inside(r.right, r.bottom, pt.x, pt.y))
             });
-            // Only app buttons gain a drop handler here. Never pin a miss or a drop over this bar's tray.
-            let files = if inside && button_key(h).is_some() { pins::dropped_files(hd) } else { Vec::new() };
+            // Only app buttons and the Recycle Bin gain a drop handler here. Never pin a miss or a drop over this bar's tray.
+            let files = if inside && (button_key(h).is_some() || h == TRASH) { pins::dropped_files(hd) } else { Vec::new() };
             DragFinish(hd);
             if !files.is_empty() {
                 pins::drop_files(hwnd, h, files);
@@ -1001,7 +998,7 @@ mod tests {
     #[test]
     fn a_portrait_monitor_keeps_full_size_buttons() {
         // a 1440 px wide portrait monitor at 125 % next to a 150 % primary: 1728 px in the bar's 150 % space, 23 buttons,
-        // BTN_W 36 -> 54, gap 2 -> 3, the clock 144 + the chevron 42 on the right. Keeping clock + 8 tray icons free at
+        // buttons of 54, a gap of 3, the clock 144 + the chevron 42 on the right. Keeping clock + 8 tray icons free at
         // both ends left 768 px for the row, so every button was 30 px.
         let (x0, bw) = row(1728, 23, 3, 24, 54, 144 + 42, false);
         assert_eq!(bw, 54);

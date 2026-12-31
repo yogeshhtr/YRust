@@ -3,8 +3,10 @@
 
 use super::*;
 
+mod icon_watch;
 mod msix_id;
 mod winfilter;
+pub(super) use icon_watch::watch_icons;
 pub(crate) use winfilter::{hidden_pin_action, PinAction};
 use winfilter::{hidden_app_score, too_small, visible_listable, WinFacts};
 
@@ -336,6 +338,10 @@ pub(super) unsafe fn item_icon(path: &str, px: i32) -> HICON {
     use windows::Win32::UI::Shell::{IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName};
     if px <= 0 {
         return null_mut();
+    }
+    let new = icon_watch::replaced_icon(path, px);
+    if !new.is_null() {
+        return new;
     }
     let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide(path).as_ptr()), None) else { return null_mut() };
     let Ok(f) = item.cast::<IShellItemImageFactory>() else { return null_mut() };

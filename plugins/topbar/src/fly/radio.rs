@@ -343,6 +343,7 @@ pub(super) fn wifi_rows() -> (Vec<(i32, i32)>, Option<i32>, i32) {
 
 /// Wi-Fi radio on/off (the Wi-Fi tile), software radio of every adapter (first PHY of each).
 pub(super) unsafe fn wifi_radio(on: bool) {
+    note_wifi_switch();
     NET_READ.with_borrow_mut(ReadSlot::invalidate);
     crate::quick::set_wifi(on, move || unsafe { wifi_radio_wlan(on) });
 }
