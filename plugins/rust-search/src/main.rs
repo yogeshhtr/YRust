@@ -18,9 +18,13 @@ use std::{
     time::{Duration, Instant},
 };
 mod common;
+mod place;
+mod places;
 use common::*;
+use place::Kind;
+use places::Places;
 use yrust_common::content::{self, LIST};
-use yrust_common::search::{Exclude, REQUEST_MAX, ask_excluding, excludes, is_launchable_ext, parse_excludes, path_tier, strip_app_ext};
+use yrust_common::search::{Exclude, REQUEST_MAX, ask_excluding, excludes, parse_excludes, path_tier, strip_app_ext};
 use windows_sys::Win32::{
     Foundation::*,
     Security::{Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW, SECURITY_ATTRIBUTES},
@@ -531,7 +535,35 @@ fn term_matches(name: &str, t: &str) -> bool {
     }
 }
 
-/// Ranked paths (exact name, then name starts with first term, then the rest; shorter names first) and total hit count.
+/// Rows of the first answer that belong to each `Kind`, in its order: a word that hundreds of documents have still shows its programs.
+const ROOM: [usize; 12] = [15, 20, 10, 15, 5, 10, 8, 5, 10, 2, 0, 0];
+
+/// `(kind, rank, stem length, record)`: smaller is better.
+type Hit = (Kind, u8, usize, u32);
+
+/// The hits of the first answer: the best of every kind as far as its room goes, then the best kinds get the rows that are left.
+/// One pass that keeps `SHOW` of each kind: a single letter has millions of hits, too many to sort.
+fn first_answer(hits: &[Hit]) -> Vec<Hit> {
+    let mut best: [std::collections::BinaryHeap<Hit>; ROOM.len()] = Default::default(); // the worst one kept is on top
+    for h in hits {
+        let kept = &mut best[h.0 as usize];
+        if kept.len() < SHOW {
+            kept.push(*h);
+        } else if let Some(mut worst) = kept.peek_mut().filter(|w| *h < **w) {
+            *worst = *h;
+        }
+    }
+    let mut rows: Vec<usize> = best.iter().zip(ROOM).map(|(k, room)| k.len().min(room)).collect();
+    let mut left = SHOW - rows.iter().sum::<usize>();
+    for (k, n) in best.iter().zip(&mut rows) {
+        let more = left.min(k.len() - *n);
+        *n += more;
+        left -= more;
+    }
+    best.into_iter().zip(rows).flat_map(|(k, n)| k.into_sorted_vec().into_iter().take(n)).collect()
+}
+
+/// Ranked paths (by `Kind`, then exact name, then name starts with first term, then the rest; shorter paths first) and total hit count.
 /// Paths under `rules` (the user's search-exclude.txt) are not hits at all, so they cannot fill the 100 rows.
 fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> (Vec<String>, usize) {
     query_page(idx, drive, terms, rules, 0)
@@ -540,40 +572,49 @@ fn query(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> (Vec<
 /// Rank one fixed-size candidate block at a time. The record number breaks ties, so a stable index
 /// gives disjoint pages even when the parallel scan returns the same candidates in a different order.
 fn query_page(idx: &Index, drive: char, terms: &[String], rules: &[Exclude], offset: usize) -> (Vec<String>, usize) {
-    // Launchable entries are candidates first so a name-length cut cannot drop them behind data files or folders.
-    let mut hits: Vec<(u8, u8, usize, u32)> = idx.par_filter_map(|rec, n| {
+    let places = Places::new(idx, drive);
+    // The kind leads: a cut by name length must not drop documents and programs behind a thousand files of Windows.
+    let mut hits: Vec<Hit> = idx.par_filter_map(|rec, n| {
         if !terms.iter().all(|t| term_matches(n, t)) || (!rules.is_empty() && excluded(idx, drive, rec, rules)) {
             return None;
         }
+        let kind = places.kind(rec, n);
         let n = n.to_lowercase(); // only for the few hits
         let stem = strip_app_ext(&n);
         let rank = if stem == terms[0] || n == terms[0] { 0 } else if n.starts_with(&terms[0]) { 1 } else { 2 };
-        Some((!is_launchable_ext(&n) as u8, rank, stem.len(), rec))
+        Some((kind, rank, stem.len(), rec))
     });
     let total = hits.len();
     if offset >= total { return (Vec::new(), total); }
-    // Preserve the original first 1,000 candidates and their ordering. Deep pages need only
-    // one more partition, never the full paths of all earlier matches.
-    const CAND: usize = 10 * SHOW;
-    let start = offset / CAND * CAND;
-    if start != 0 { hits.select_nth_unstable(start); }
-    let block = &mut hits[start..];
-    if block.len() > CAND { block.select_nth_unstable(CAND - 1); }
-    // Ties: OS component stores (WinSxS, WindowsApps) last, then shorter paths first.
-    let mut paths: Vec<(u8, u8, u8, usize, String)> = block.iter().take(CAND).copied()
-        .map(|(_, rank, _, f)| {
+    let first = first_answer(&hits);
+    let (block, skip): (Vec<Hit>, usize) = if offset < SHOW {
+        (first, offset)
+    } else {
+        let mut last = [None; ROOM.len()]; // of the hits shown, by kind: the others come after it
+        for h in first {
+            last[h.0 as usize] = Some(h);
+        }
+        hits.retain(|h| last[h.0 as usize].is_none_or(|l| *h > l));
+        // Deep pages need only one more partition, never the full paths of all earlier matches.
+        const CAND: usize = 10 * SHOW;
+        let offset = offset - SHOW;
+        let start = offset / CAND * CAND;
+        if start != 0 { hits.select_nth_unstable(start); }
+        let block = &mut hits[start..];
+        if block.len() > CAND { block.select_nth_unstable(CAND - 1); }
+        (block.iter().take(CAND).copied().collect(), offset - start)
+    };
+    // Among shortcuts those of the Start menu lead. Ties: shorter paths first.
+    let mut paths: Vec<(Kind, u8, u8, usize, String)> = block
+        .into_iter()
+        .map(|(kind, rank, _, f)| {
             let p = full_path(idx, drive, f);
-            let l = p.to_lowercase();
-            let tier = path_tier(&l);
-            let junk = JUNK.iter().any(|j| l.contains(j)) as u8;
-            (tier, rank, junk, p.len(), p)
+            (kind, path_tier(&p.to_lowercase()), rank, p.len(), p)
         })
         .collect();
     paths.sort_unstable();
-    (paths.into_iter().skip(offset - start).take(SHOW).map(|t| t.4).collect(), total)
+    (paths.into_iter().skip(skip).take(SHOW).map(|t| t.4).collect(), total)
 }
-
-const JUNK: [&str; 2] = ["\\winsxs\\", "\\windowsapps\\"];
 
 fn render(idx: &Index, drive: char, terms: &[String], rules: &[Exclude]) -> String {
     // A colon cannot occur in a Windows file name. Keep the existing line protocol and exclusions.
@@ -1138,12 +1179,13 @@ mod tests {
     }
 
     #[test]
-    fn exe_files_rank_first() {
+    fn documents_come_before_exe_files_and_those_before_the_rest() {
         let mut idx = sample();
         idx.insert(20, 6, "tool.txt");
-        idx.insert(21, 0, "tooling.exe"); // longer name and path than tool.txt, must still be first
+        idx.insert(21, 0, "tooling.exe"); // longer name and path than tool.dll, must still come before it
+        idx.insert(22, 6, "tool.dll");
         let (p, _) = query(&idx, 'C', &["tool".into()], &[]);
-        assert_eq!(p[0], "C:\\tooling.exe");
+        assert_eq!(p, ["C:\\Users\\Docs\\tool.txt", "C:\\tooling.exe", "C:\\Users\\Docs\\tool.dll"]);
     }
 
     #[test]

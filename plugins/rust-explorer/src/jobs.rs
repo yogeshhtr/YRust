@@ -14,6 +14,9 @@ use std::{
 use yrust_common::{t, tf};
 use super::{in_use::{self, Choice, Conflicts}, undo::{UndoAction, copies::CopyRecord}};
 
+mod rate;
+mod verify;
+
 pub struct Progress {
     pub what: String, // "Copying", "Packing x.zip"...
     pub current: Mutex<String>, // the file being worked on now
@@ -27,6 +30,8 @@ pub struct Progress {
     started: Instant,
     paused_at_ms: AtomicU64, // when the pause began (milliseconds since `started`; 0 = running)
     paused_total_ms: AtomicU64, // all completed pauses, so speed and ETA ignore paused time
+    rate: Mutex<rate::Rate>, // speed over the last seconds
+    verifying: AtomicBool, // the move's copy is being read back before the sources go (`verify.rs`)
 }
 
 impl Progress {
@@ -36,7 +41,7 @@ impl Progress {
             files: 0.into(), total_files: 0.into(),
             bytes: 0.into(), total_bytes: 0.into(),
             cancel: false.into(), pause: false.into(), conflicts: Conflicts::default(),
-            started: Instant::now(), paused_at_ms: 0.into(), paused_total_ms: 0.into(),
+            started: Instant::now(), paused_at_ms: 0.into(), paused_total_ms: 0.into(), rate: Default::default(), verifying: false.into(),
         })
     }
 
@@ -78,6 +83,12 @@ impl Progress {
         }
     }
 
+    /// Current transfer speed in bytes per second (the last few seconds, not the average of the whole job).
+    fn speed(&self, bytes: u64) -> u64 {
+        let secs = self.active_secs();
+        self.rate.lock().unwrap_or_else(|e| e.into_inner()).update(secs, bytes)
+    }
+
     /// Time the job was actually running (pauses excluded), in seconds.
     fn active_secs(&self) -> f64 {
         let elapsed = self.started.elapsed().as_millis() as u64;
@@ -103,14 +114,13 @@ fn shown_files(done: u64, total: u64) -> u64 {
 pub fn status_text() -> Option<String> {
     let p = JOB.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
     let (b, tb, f, tf) = (p.bytes.load(Relaxed), p.total_bytes.load(Relaxed), p.files.load(Relaxed), p.total_files.load(Relaxed));
-    let secs = p.active_secs().max(0.1);
-    let mut s = p.what.clone();
+    let mut s = p.title();
     if tf > 0 {
         let count = tf!("файлов: {} из {}", "{} of {} files", ja: "{} 個中 {}", pt: "{} de {} arquivos", zh: "第 {} 个文件，共 {} 个", es: "{} de {} archivos", de: "{} von {} Dateien", fr: "{} sur {} fichiers", tr: "{} / {} dosya", tw: "第 {} 個檔案，共 {} 個", uk: "{} з {} файлів", shown_files(f, tf), tf);
         s += &format!("  \u{00B7}  {count}");
     }
     if tb > 0 {
-        s += &format!("  \u{00B7}  {}", tf!("{} из {} ({}%)  \u{00B7}  {}/с", "{} of {} ({}%)  \u{00B7}  {}/s", ja: "{}/{} ({}%)  \u{00B7}  {}/秒", pt: "{} de {} ({}%)  \u{00B7}  {}/s", zh: "{} / {}（{}%）  \u{00B7}  {}/秒", es: "{} de {} ({}%)  \u{00B7}  {}/s", de: "{} von {} ({}%)  ·  {}/s", fr: "{} sur {} ({} %)  ·  {}/s", tr: "{} / {} (%{})  ·  {}/sn", tw: "{} / {}（{}%）  \u{00B7}  {}/秒", uk: "{} із {} ({}%)  \u{00B7}  {}/с", super::size_text(b), super::size_text(tb), b * 100 / tb.max(1), super::size_text((b as f64 / secs) as u64)));
+        s += &format!("  \u{00B7}  {}", tf!("{} из {} ({}%)  \u{00B7}  {}/с", "{} of {} ({}%)  \u{00B7}  {}/s", ja: "{}/{} ({}%)  \u{00B7}  {}/秒", pt: "{} de {} ({}%)  \u{00B7}  {}/s", zh: "{} / {}（{}%）  \u{00B7}  {}/秒", es: "{} de {} ({}%)  \u{00B7}  {}/s", de: "{} von {} ({}%)  ·  {}/s", fr: "{} sur {} ({} %)  ·  {}/s", tr: "{} / {} (%{})  ·  {}/sn", tw: "{} / {}（{}%）  \u{00B7}  {}/秒", uk: "{} із {} ({}%)  \u{00B7}  {}/с", super::size_text(b), super::size_text(tb), b * 100 / tb.max(1), super::size_text(p.speed(b))));
     }
     if p.is_paused() {
         s += &format!("  \u{00B7}  {}", t!("пауза", "Paused", ja: "一時停止中", pt: "Pausado", zh: "已暂停", es: "En pausa", de: "Angehalten", fr: "En pause", tr: "Duraklatıldı", tw: "已暫停", uk: "пауза"));
@@ -162,7 +172,7 @@ fn snapshot_of(p: &Progress, live: bool) -> Snapshot {
     let (mut speed, mut eta) = (0u64, None);
     if active >= 0.15 {
         if tb > 0 {
-            speed = (b as f64 / active) as u64;
+            speed = p.speed(b);
             if speed > 0 { eta = Some(((tb.saturating_sub(b) as f64 / speed as f64).ceil() as u64).min(359_999)); }
         } else if tf > 0 && f > 0 {
             let rate = f as f64 / active;
@@ -171,7 +181,7 @@ fn snapshot_of(p: &Progress, live: bool) -> Snapshot {
     }
     Snapshot {
         notice: if p.cancelled() { None } else { p.conflicts.notice() },
-        what: p.what.clone(),
+        what: p.title(),
         current: p.current.lock().ok().map(|s| s.clone()).unwrap_or_default(),
         files: if live { shown_files(f, tf) } else { f }, total_files: tf, bytes: b, total_bytes: tb,
         pct: pct.min(100), paused: p.is_paused(), speed, eta,
@@ -586,6 +596,29 @@ fn io_threads(from: &[PathBuf], to: Option<&Path>) -> usize {
 }
 
 const BIG: u64 = 256 << 20;
+/// Smallest file copied without the cache to a share: the cache lets the progress race ahead of the network and
+/// then stall while the redirector flushes, so a transfer that long reports what really went over the wire.
+const REMOTE_RAW: u64 = 16 << 20;
+
+/// Whether `p` is on a network share (a UNC path or a mapped drive).
+fn is_remote(p: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    const DRIVE_REMOTE: u32 = 4;
+    let Some(Component::Prefix(k)) = p.components().next() else { return false };
+    match k.kind() {
+        Prefix::UNC(..) | Prefix::VerbatimUNC(..) => true,
+        Prefix::Disk(b) | Prefix::VerbatimDisk(b) => unsafe { GetDriveTypeW([b as u16, b':' as u16, b'\\' as u16, 0].as_ptr()) == DRIVE_REMOTE },
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn unc_paths_are_remote_and_the_system_drive_is_not() {
+    assert!(is_remote(Path::new(r"\\server\share\a.bin")) && is_remote(Path::new(r"\\?\UNC\server\share\a.bin")));
+    assert!(!is_remote(Path::new(r"C:\Windows\notepad.exe")) && !is_remote(Path::new("relative.txt")));
+}
 
 /// Null-terminated wide path for the Win32 file calls. Close to MAX_PATH it gets the \\?\ prefix (\\?\UNC\ for a share), as std::fs
 /// does for its own calls; shorter paths stay as they are. The prefix turns off normalization, so the path is made absolute first.
@@ -643,7 +676,7 @@ fn copy_file(src: &Path, dst: &Path, size: u64, unbuffered: bool, p: &Progress) 
     };
     let existed = dst.symlink_metadata().is_ok(); // a file that was there before is never removed below
     let mut state: (&Progress, u64) = (p, 0);
-    let raw = unbuffered && size >= BIG;
+    let raw = (unbuffered && size >= BIG) || (size >= REMOTE_RAW && is_remote(dst));
     let mut result = run(COPY_FILE_FAIL_IF_EXISTS | if raw { COPY_FILE_NO_BUFFERING } else { 0 }, &mut state);
     // Unbuffered CopyFileEx is not supported by every file system or removable reader (exFAT SD cards report an OS
     // error): retry the same file with the system cache (#1015). Never retry when the destination exists
@@ -743,6 +776,11 @@ fn remove_entry(p: &Path, dir: bool) -> std::io::Result<()> {
 
 /// The source no longer matches its copy (which kept its time): another size, or written to since. FAT rounds times to 2 s.
 fn changed_since_copy(src: &Path, copy: &Path) -> bool {
+    changed_since_copy_counting(src, copy, |_| {})
+}
+
+/// `changed_since_copy` that reports every byte it has checked (`seen`), for the dialog's progress.
+fn changed_since_copy_counting(src: &Path, copy: &Path, mut seen: impl FnMut(u64)) -> bool {
     let a = match fs::metadata(src) {
         Ok(a) => a,
         Err(e) => return e.kind() != std::io::ErrorKind::NotFound, // there, but not to be read: keep it
@@ -754,19 +792,21 @@ fn changed_since_copy(src: &Path, copy: &Path) -> bool {
         // The same time to the tick is trusted for a big file, where reading both again would double the time of the move. A
         // program can put the old time back after writing, so the others are compared. An even second may be FAT's rounding.
         let fine = x.duration_since(std::time::UNIX_EPOCH).is_ok_and(|d| d.subsec_nanos() != 0 || d.as_secs() % 2 != 0);
-        if x == y && fine && a.len() > 16 << 20 { return false; }
+        if x == y && fine && a.len() > 16 << 20 { seen(a.len()); return false; }
     }
-    !same_bytes(src, copy).unwrap_or(false) // times that close decide nothing: the bytes do. Unreadable: keep it
+    !same_bytes(src, copy, a.len(), seen).unwrap_or(false) // times that close decide nothing: the bytes do. Unreadable: keep it
 }
 
-fn same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
+fn same_bytes(a: &Path, b: &Path, len: u64, mut seen: impl FnMut(u64)) -> std::io::Result<bool> {
     use std::io::Read;
     let (mut a, mut b) = (fs::File::open(a)?, fs::File::open(b)?);
-    let (mut x, mut y) = (vec![0; 1 << 16], vec![0; 1 << 16]);
+    let chunk = len.clamp(1, 1 << 20) as usize; // a big block per round trip: a share answers 64 KB reads slowly
+    let (mut x, mut y) = (vec![0; chunk], vec![0; chunk]);
     loop {
         let n = a.read(&mut x)?;
         if n == 0 { return Ok(b.read(&mut y)? == 0); }
         b.read_exact(&mut y[..n])?;
+        seen(n as u64);
         if x[..n] != y[..n] { return Ok(false); }
     }
 }
@@ -795,13 +835,14 @@ fn an_edit_within_two_seconds_counts_as_changed() {
 }
 
 /// Removes from the source what was copied to `dst`; what could not be removed goes into `left`.
-fn remove_copied(root: &Path, dst: &Path, entries: &[Entry], left: &mut Vec<(PathBuf, std::io::Error)>) {
+fn remove_copied(root: &Path, dst: &Path, entries: &[Entry], p: &Progress, left: &mut Vec<(PathBuf, std::io::Error)>) {
     // A skipped descendant splits a top-level move into smaller complete subtrees.
     // Match source paths, including when the destination got a free name.
     for (src, _, size) in entries.iter().rev() {
         let Ok(relative) = src.strip_prefix(root) else { continue };
         let copy = if relative.as_os_str().is_empty() { dst.to_owned() } else { dst.join(relative) };
-        let r = if size.is_some() && changed_since_copy(src, &copy) {
+        if size.is_some() { p.set_current(src); }
+        let r = if size.is_some() && changed_since_copy_counting(src, &copy, |n| _ = p.bytes.fetch_add(n, Relaxed)) {
             Err(std::io::Error::other(t!("файл изменился во время копирования", "the file changed while it was being copied", ja: "コピー中にファイルが変更されました", pt: "o arquivo mudou durante a cópia", zh: "文件在复制过程中发生了变化", es: "el archivo cambió durante la copia", de: "die Datei wurde während des Kopierens geändert", fr: "le fichier a changé pendant la copie", tr: "dosya kopyalanırken değişti", tw: "檔案在複製期間已變更", uk: "файл змінився під час копіювання")))
         } else {
             remove_entry(src, size.is_none())
@@ -809,19 +850,21 @@ fn remove_copied(root: &Path, dst: &Path, entries: &[Entry], left: &mut Vec<(Pat
         if let Err(e) = r {
             if e.kind() != std::io::ErrorKind::NotFound { left.push((src.clone(), e)); }
         }
+        if size.is_some() { p.files.fetch_add(1, Relaxed); }
     }
 }
 
 fn finish_move_with(tops: &[(PathBuf, PathBuf)], entries: &[Entry], p: &Progress, mut wait: impl FnMut() -> bool) -> Result<Copied, String> {
     let mut left = Vec::new();
     let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+    p.begin_verify();
     for (i, (src, dst)) in tops.iter().enumerate() {
         if !wait() {
             rollback(&tops[i..], entries);
             return Ok(if moved.is_empty() { Copied::Cancelled } else { Copied::PartiallyMoved(moved) });
         }
         p.set_current(src);
-        remove_copied(src, dst, entries, &mut left);
+        remove_copied(src, dst, entries, p, &mut left);
         moved.push((src.clone(), dst.clone()));
     }
     if let Some((path, e)) = left.first() {

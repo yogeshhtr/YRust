@@ -12,6 +12,7 @@ The taskbar replacement. `main.rs` holds types, shared state, the window procedu
 | `appmenu.rs` | the right click menu of a button and moving the bar between monitors. |
 | `apps.rs` | programs, shortcuts, package ids and their icons. |
 | `buttons.rs` | the window list, the buttons, their order, layout and hit testing. |
+| `buttons/moved.rs` | a window moved to another display changes bars ("only this monitor's windows") |
 | `clip.rs` | Win+Shift+S: interactive snip overlay (Region/Window/Full), inline annotations (Pen/Box/Arrow/Blur), Pin, Edit, Save, Copy. Win+Shift+R opens it on Video: the selection is recorded by `rec.rs`. `topbar --clip [video]` opens it without a bar. |
 | `clip/ui.rs` | Pure layout, hit-testing, and geometry for the snip overlay (host-tested). |
 | `clock.rs` | clock texts, their settings, and the Discord badge. |
@@ -27,6 +28,7 @@ The taskbar replacement. `main.rs` holds types, shared state, the window procedu
 | `fly/draw.rs` | drawing the flyouts. |
 | `fly/menus.rs` | context menus and the output device list. |
 | `fly/radio.rs` | Wi-Fi networks, the radio and brightness. |
+| `fly/radio/saved.rs` | the networks that can be named when Windows' location switch is off: the current and the saved ones |
 | `fly/start.rs` | Start: the app list, groups, search scoring and pins. |
 | `fly/start_pins_ui.rs` | Start pinned-page layout, drag-and-drop, open group overlay, and inline group rename. |
 | `fly/tiles.rs` | the quick settings tiles, sliders and the media card. |
@@ -80,6 +82,7 @@ The taskbar replacement. `main.rs` holds types, shared state, the window procedu
 | `thumbs.rs` | window cards with live DWM previews: the Alt+Tab grid and the previews above an app button (#92), and the whole window behind them while the pointer rests on one. |
 | `touchpad.rs` | the precision touchpad's contacts through Raw Input, put together into frames for `gesture.rs`; acts on a recognized swipe. |
 | `tray.rs` | the tray host and its icons |
+| `tray/drawn.rs` | what the bars draw of the tray (only that repaints them), and the end of an icon |
 | `tray_icon.rs` | The rule for a tray icon update (NIF_ICON), kept free of Windows types so it can be tested on any host. |
 | `shared.rs` | shared helpers. Start threads with its `spawn` / `spawn_one`: `std::thread::spawn` ends the bar when Windows is out of memory. |
 | `surface.rs` | the picture and fonts an open flyout keeps between its frames. |

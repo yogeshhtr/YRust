@@ -13,6 +13,8 @@ mod common;
 mod regsweep;
 #[path = "../run.rs"]
 mod run;
+#[path = "../place.rs"]
+mod place;
 #[path = "../quick.rs"]
 mod quick;
 #[path = "../issue_win.rs"]
@@ -473,7 +475,7 @@ unsafe fn refresh(h: HWND) {
         res.extend(pinned_apps);
         res.extend(apps);
         res.extend(quick::answers(&q, yrust_common::proc::list_here));
-        res.extend(found);
+        res.extend(place::ordered(found));
         if res.is_empty() {
             res.extend(quick::web(&q));
         }
