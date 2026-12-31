@@ -1153,21 +1153,9 @@ pub(crate) unsafe fn dib(wdc: HDC, w: i32, h: i32) -> (HBITMAP, *mut u32) {
     (bmp, bits as *mut u32)
 }
 
-/// The name of the account the bar runs as, as Windows shows it ("Ada Lovelace"); a local account has only its user
-/// name. Asked once.
+/// The name of the account the bar runs as, as Windows shows it ("Ada Lovelace").
 pub(crate) fn user_name() -> String {
-    #[link(name = "secur32")]
-    unsafe extern "system" {
-        fn GetUserNameExW(format: i32, name: *mut u16, len: *mut u32) -> u8;
-    }
-    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    NAME.get_or_init(|| {
-        let mut b = [0u16; 256];
-        let mut n = b.len() as u32;
-        let full = if unsafe { GetUserNameExW(3 /* NameDisplay */, b.as_mut_ptr(), &mut n) } != 0 { String::from_utf16_lossy(&b[..(n as usize).min(b.len())]).trim().to_string() } else { String::new() };
-        if full.is_empty() { std::env::var("USERNAME").unwrap_or_default() } else { full }
-    })
-    .clone()
+    yrust_common::accounts::display_name().to_string()
 }
 
 /// The picture of that account, or null when it has none: Windows keeps the sizes it made of it listed under

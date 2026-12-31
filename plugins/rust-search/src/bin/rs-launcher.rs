@@ -619,6 +619,11 @@ unsafe fn start_cmd(file: String, args: String, admin: bool, line: Option<&str>)
     if !admin && args.is_empty() && yrust_common::open_special_folder(&file) {
         return true;
     }
+    let address = file.trim();
+    if !admin && args.is_empty() && address.to_ascii_lowercase().starts_with("ms-settings:") && !address.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"') {
+        yrust_common::settings::open_native(address);
+        return true;
+    }
     let (file, args) = run::control_applet(file, args);
     let file = run::past_alias(&file);
     if !admin && let Some(rx) = yrust_common::replacement_file_manager() {

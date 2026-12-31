@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod saved;
+
 pub(super) fn auth_name(a: i32) -> &'static str {
     match a {
         1 => t!("Открытая", "Open", ja: "オープン", pt: "Aberta", zh: "开放", es: "Abrir", de: "Offen", tr: "Aç", tw: "開放", uk: "Відкрита"),
@@ -177,7 +179,12 @@ pub(super) unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Ne
                 None => out.insert(0, Net { ssid: c.ssid.clone(), raw: c.raw.clone(), q: c.q, secure: c.auth != 1, profile: Some(c.ssid.clone()), connected: true, auth: c.auth, g: *g }),
             }
         }
-        (out, conn, err == ERROR_ACCESS_DENIED)
+        let denied = err == ERROR_ACCESS_DENIED;
+        if denied {
+            let more: Vec<Net> = saved::networks(h, g).into_iter().filter(|n| !out.iter().any(|o| o.ssid == n.ssid)).collect();
+            out.extend(more);
+        }
+        (out, conn, denied)
     }
 }
 

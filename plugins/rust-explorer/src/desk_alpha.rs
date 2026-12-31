@@ -11,11 +11,18 @@ use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::*, GdiPlus::*}, UI::{Con
 use crate::{ST, WALL, desk, desk_icons::{self, PX_PARGB, argb, draw_rounded_rect}, put, shown_name, ui, w};
 
 use crate::wm::WM_DESK_RENDER;
+
+mod present;
+
+/// Where a paint message draws: the desktop itself (with the part Windows lets it change), or somebody else's picture of it.
+#[derive(Clone, Copy)]
+enum PaintDc { Window(HDC, RECT), Print(HDC) }
+
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
-struct Surface { dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *mut u32, w: i32, h: i32, ready: bool }
+struct Surface { dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *mut u32, w: i32, h: i32, ready: bool, retry_used: bool }
 impl Default for Surface {
-    fn default() -> Self { Self { dc: ptr::null_mut(), bmp: ptr::null_mut(), old: ptr::null_mut(), bits: ptr::null_mut(), w: 0, h: 0, ready: false } }
+    fn default() -> Self { Self { dc: ptr::null_mut(), bmp: ptr::null_mut(), old: ptr::null_mut(), bits: ptr::null_mut(), w: 0, h: 0, ready: false, retry_used: false } }
 }
 impl Drop for Surface { fn drop(&mut self) { unsafe { self.clear(); } } }
 impl Surface {
@@ -669,7 +676,7 @@ unsafe fn draw_faded(g: *mut GpGraphics, gp: *mut GpBitmap, x: i32, y: i32, px: 
     GdipDisposeImageAttributes(ia);
 }
 
-unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: Option<HDC>) {
+unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: Option<PaintDc>) {
     if list.is_null() || IsWindowVisible(list) == 0 { return; }
     if RENDERING.replace(true) { RERENDER.set(true); return; }
     {
@@ -719,9 +726,10 @@ unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: Option<HDC>
     SURFACE.with(|cell| {
         let Ok(mut surf) = cell.try_borrow_mut() else { RERENDER.set(true); return; };
         let surf = &mut *surf;
-        if !surf.ensure(cw, ch) { return; }
+        if !surf.ensure(cw, ch) { surf.finish_frame(list, paint_dc, false); return; }
         let was_ready = surf.ready && !pre_dirty;
         let eff = if !was_ready { full } else { dirty };
+        let mut drawn = false;
         fill_bg_dirty(surf, eff, live, &cutouts);
 
         let mut gpbmp: *mut GpBitmap = ptr::null_mut();
@@ -776,27 +784,12 @@ unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: Option<HDC>
                     draw_plain_text(g, txt, br, font_px, 0xFFFF_FFFF);
                 }
                 GdipResetClip(g); GdipDeleteGraphics(g);
+                drawn = true;
             }
             GdipDisposeImage(gpbmp as *mut GpImage);
         }
-        surf.ready = true;
-
-        if live {
-            let (scr, pt0, sz) = (GetDC(ptr::null_mut()), POINT { x: 0, y: 0 }, SIZE { cx: cw, cy: ch });
-            let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-            let partial = was_ready && (eff.left > 0 || eff.top > 0 || eff.right < cw || eff.bottom < ch);
-            let (x, y) = desk::list_offset();
-            let dst = POINT { x, y };
-            let ulwi = UPDATELAYEREDWINDOWINFO { cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32, hdcDst: scr, pptDst: &dst, psize: &sz, hdcSrc: surf.dc, pptSrc: &pt0, crKey: 0, pblend: &bf, dwFlags: ULW_ALPHA, prcDirty: &eff };
-            if !partial || UpdateLayeredWindowIndirect(list, &ulwi) == 0 {
-                UpdateLayeredWindow(list, scr, &dst, &sz, surf.dc, &pt0, 0, &bf, ULW_ALPHA);
-            }
-            ReleaseDC(ptr::null_mut(), scr);
-        } else {
-            let (dx, dy, dw, dh) = (eff.left, eff.top, eff.right - eff.left, eff.bottom - eff.top);
-            if let Some(hdc) = paint_dc { BitBlt(hdc, dx, dy, dw, dh, surf.dc, dx, dy, SRCCOPY); }
-            else { let hdc = GetDC(list); if !hdc.is_null() { BitBlt(hdc, dx, dy, dw, dh, surf.dc, dx, dy, SRCCOPY); ReleaseDC(list, hdc); } }
-        }
+        let shown = drawn && surf.present(list, live, eff, paint_dc, was_ready);
+        surf.finish_frame(list, paint_dc, shown);
     });
     }
     }
@@ -1036,13 +1029,13 @@ unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM,
                 let hdc = BeginPaint(h, &mut ps);
                 if !hdc.is_null() {
                     let ready = surface_is_ready();
-                    render_core(h, (ready && !rect_empty(ps.rcPaint)).then_some(ps.rcPaint), Some(hdc));
+                    render_core(h, (ready && !rect_empty(ps.rcPaint)).then_some(ps.rcPaint), Some(PaintDc::Window(hdc, ps.rcPaint)));
                 }
                 EndPaint(h, &ps);
             }
             return 0;
         }
-        WM_PRINTCLIENT if !LIVE_MODE.get() => { if !(wp as HDC).is_null() { render_core(h, None, Some(wp as HDC)); } return 0; }
+        WM_PRINTCLIENT if !LIVE_MODE.get() => { if !(wp as HDC).is_null() { render_core(h, None, Some(PaintDc::Print(wp as HDC))); } return 0; }
         WM_DESK_RENDER => { STATE.with_borrow_mut(|s| s.pending = false); render_core(h, None, None); return 0; }
         WM_SIZE => { let r = DefSubclassProc(h, m, wp, lp); mark_surface_dirty(); render_core(h, None, None); return r; }
         WM_LBUTTONDOWN => {

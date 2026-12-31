@@ -45,6 +45,54 @@ pub fn own_sid() -> Option<String> {
     }
 }
 
+#[link(name = "secur32")]
+unsafe extern "system" {
+    fn GetUserNameExW(format: i32, name: *mut u16, len: *mut u32) -> u8;
+}
+
+/// "Ada Lovelace", or the user name for an account without a full name. Not `USERNAME`: for a Microsoft account Windows cuts
+/// that to the first five letters of the e-mail address. Asked once.
+pub fn display_name() -> &'static str {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        let user = std::env::var("USERNAME").unwrap_or_default();
+        pick([sign_in_name(), local_full_name(&user)], user)
+    })
+}
+
+/// The first name that says something.
+fn pick(full: [Option<String>; 2], user: String) -> String {
+    full.into_iter().flatten().map(|n| n.trim().to_string()).find(|n| !n.is_empty()).unwrap_or(user)
+}
+
+fn sign_in_name() -> Option<String> {
+    let mut b = [0u16; 256];
+    let mut n = b.len() as u32;
+    let ok = unsafe { GetUserNameExW(3 /* NameDisplay */, b.as_mut_ptr(), &mut n) } != 0;
+    ok.then(|| String::from_utf16_lossy(&b[..(n as usize).min(b.len())]))
+}
+
+/// The full name in this PC's user list: `GetUserNameExW` promises one for domain accounts only.
+fn local_full_name(user: &str) -> Option<String> {
+    use windows_sys::Win32::NetworkManagement::NetManagement::{NetApiBufferFree, NetUserGetInfo, USER_INFO_10};
+    if user.is_empty() {
+        return None;
+    }
+    let user: Vec<u16> = user.encode_utf16().chain([0]).collect();
+    let mut info: *mut u8 = std::ptr::null_mut();
+    unsafe {
+        let found = NetUserGetInfo(std::ptr::null(), user.as_ptr(), 10, &mut info) == 0 && !info.is_null();
+        let name = found.then(|| (*info.cast::<USER_INFO_10>()).usri10_full_name).filter(|p| !p.is_null()).map(|p| {
+            let len = (0..).take_while(|&i| *p.add(i) != 0).count();
+            String::from_utf16_lossy(std::slice::from_raw_parts(p, len))
+        });
+        if !info.is_null() {
+            NetApiBufferFree(info.cast());
+        }
+        name
+    }
+}
+
 /// The installing account's tasks have the plain name, everybody else's carry their SID.
 pub fn task_name(task: &str, sid: &str) -> String {
     format!("{task}-{sid}")
@@ -68,6 +116,16 @@ mod tests {
     fn people_are_told_from_services() {
         assert!(is_person("S-1-5-21-1-2-3-1001") && is_person("S-1-12-1-1-2-3-4"));
         assert!(!is_person("S-1-5-18") && !is_person("S-1-5-21-1-2-3-1001_Classes") && !is_person("S-1-5-21-1-2-3-1001.bak"));
+    }
+
+    #[test]
+    fn the_full_name_wins_over_the_short_user_name() {
+        let s = |t: &str| Some(t.to_string());
+        assert_eq!(pick([s("Ada Lovelace"), s("Other")], "adalo".into()), "Ada Lovelace");
+        assert_eq!(pick([None, s(" Ada Lovelace ")], "adalo".into()), "Ada Lovelace");
+        assert_eq!(pick([s(" "), s("")], "adalo".into()), "adalo");
+        assert_eq!(pick([None, None], "adalo".into()), "adalo");
+        assert_eq!(local_full_name(""), None);
     }
 
     #[test]

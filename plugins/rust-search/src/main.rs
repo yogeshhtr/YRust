@@ -413,10 +413,17 @@ fn index_path(drive: char) -> Option<PathBuf> {
     Some(PathBuf::from(env::var_os("LOCALAPPDATA")?).join("rs-search").join(format!("index-{drive}.bin")))
 }
 
-/// The saved index and the journal position to resume from, if it still fits this volume's journal.
+/// The saved index and the journal position to resume from.
 fn load_saved(drive: char, j: &USN_JOURNAL_DATA_V0) -> Option<(Index, i64)> {
     let (idx, jid, usn) = Index::read_from(&fs::read(index_path(drive)?).ok()?)?;
-    (jid == j.UsnJournalID && usn >= j.FirstUsn && usn <= j.NextUsn).then_some((idx, usn))
+    good_to_start(jid, usn, j).then_some((idx, usn))
+}
+
+/// Whether a snapshot is of this volume. Not only if the journal still leads on from it: where it has run past, `tail` returns
+/// at once and `maintain` scans the drive, which takes minutes, while the search already answers with the names it had.
+/// Position 0 would go unnoticed: Windows reads on from the first record that is left.
+fn good_to_start(jid: u64, usn: i64, j: &USN_JOURNAL_DATA_V0) -> bool {
+    jid == j.UsnJournalID && usn <= j.NextUsn && (usn >= j.FirstUsn || usn > 0)
 }
 
 /// Only the periodic writer calls this. The position is noted while it and the names are consistent, so journal events
@@ -914,6 +921,15 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_snapshot_the_journal_has_run_past_answers_until_the_drive_is_scanned() {
+        let j = USN_JOURNAL_DATA_V0 { UsnJournalID: 7, FirstUsn: 100, NextUsn: 900, ..unsafe { std::mem::zeroed() } };
+        assert!([100, 500, 900].iter().all(|usn| good_to_start(7, *usn, &j)), "the journal leads on from there");
+        assert!(good_to_start(7, 99, &j));
+        assert!(!good_to_start(7, 0, &j), "the changes that are lost would go unnoticed");
+        assert!(!good_to_start(7, 901, &j) && !good_to_start(8, 500, &j), "another journal, maybe another disk");
+    }
 
     fn sample() -> Index {
         let mut idx = Index::new();

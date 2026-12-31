@@ -426,6 +426,14 @@ pub fn open_remover() {
     open_own(if own_exe().is_some() { "ms-settings:preinstalled" } else { "ms-settings:appsfeatures" });
 }
 
+/// AppUserModelID of Windows' own Settings app.
+pub const NATIVE_SETTINGS_AUMID: &str = "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
+
+/// True when `path` is Windows' own Settings entry in `shell:AppsFolder\...`.
+pub fn is_native_settings_app(path: &str) -> bool {
+    crate::apps::id_of(path.trim()).is_some_and(|id| id.eq_ignore_ascii_case(NATIVE_SETTINGS_AUMID))
+}
+
 /// Windows' own Settings at `uri`, whatever the "Win+I opens" choice is.
 pub fn open_native(uri: &str) {
     open_with(uri, false);
@@ -475,6 +483,15 @@ pub fn default_apps_uri(app: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{Own, own_page, should_wait_for_explorer};
+
+    #[test]
+    fn the_settings_entry_of_start_is_recognised_in_any_case() {
+        let lower = format!(r"shell:AppsFolder\{}", super::NATIVE_SETTINGS_AUMID);
+        let upper = format!(r"  SHELL:APPSFOLDER\{}  ", super::NATIVE_SETTINGS_AUMID.to_ascii_uppercase());
+        assert!(super::is_native_settings_app(&lower) && super::is_native_settings_app(&upper));
+        assert!(!super::is_native_settings_app("ms-settings:"));
+        assert!(!super::is_native_settings_app(r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
+    }
 
     #[test]
     fn default_apps_page_escapes_the_registered_name() {

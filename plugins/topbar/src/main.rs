@@ -1303,6 +1303,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             if TICK.get().is_multiple_of(30) {
                 i18n::shortcuts::reload(); // a safety net for a missed broadcast, kept off the hook thread
             }
+            follow_moved_windows(hwnd);
             fs_update(hwnd); // style switches (auto-hide, dock) take effect without a window event
             keep_in_place(hwnd);
             repaint_if_changed(hwnd, true);

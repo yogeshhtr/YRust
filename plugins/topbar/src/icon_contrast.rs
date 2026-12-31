@@ -75,8 +75,13 @@ unsafe fn variant(icon: HICON, size: i32, bg: u32, text: u32) -> Variant {
     Variant(result)
 }
 
-/// Drops every cached contrast variant: tray icons are replaced and their handles reused, so an old bitmap keyed by a
-/// stale handle would otherwise be drawn for a new icon.
+/// Drops what was drawn from one icon: tray icons are replaced and their handles reused, so an old bitmap keyed by a stale
+/// handle would otherwise be drawn for a new icon.
+pub(super) fn forget(icon: HICON) {
+    ICONS.with_borrow_mut(|c| c.retain(|k, _| k.0 != icon as usize));
+}
+
+/// Drops every cached contrast variant: the look or the size of the icons changed.
 pub(super) fn clear_cache() {
     ICONS.with_borrow_mut(|c| c.clear());
 }
@@ -101,6 +106,13 @@ pub(super) unsafe fn draw(dc: HDC, x: i32, y: i32, icon: HICON, size: i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_replaced_icon_takes_only_its_own_drawing_along() {
+        ICONS.with_borrow_mut(|c| for icon in [1usize, 2] { c.insert((icon, 16, 0, 0), Variant(null_mut())); });
+        forget(1usize as HICON);
+        let left = ICONS.with_borrow_mut(|c| c.drain().map(|(k, _)| k.0).collect::<Vec<_>>());
+        assert_eq!(left, [2]);
+    }
     #[test]
     fn glyphs_follow_contrast_and_keep_alpha() {
         let mut white = [0xffffffff, 0x80808080, 0, 0];

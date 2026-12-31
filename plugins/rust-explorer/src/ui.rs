@@ -1157,6 +1157,11 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
                 if r.size != SIZE_UNKNOWN { fit(2, &size_text(r.size), 24); }
             }
         }
+        if !drives && st.rows.iter().all(|r| r.hdr) {
+            // an empty folder keeps readable widths for what is put into it (the sample is 28 December 2028)
+            fit(0, &friendly_date(135_061_200_000_000_000), 18);
+            fit(1, &type_text("", true), 18);
+        }
     });
     SelectObject(dc, old);
     ReleaseDC(list, dc);

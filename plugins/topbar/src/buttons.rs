@@ -3,6 +3,9 @@
 
 use super::*;
 
+mod moved;
+pub(crate) use moved::follow_moved_windows;
+
 pub(super) static SHELL_EXPLORER: AtomicBool = AtomicBool::new(true); // Explorer is the shell, even without a taskbar of its own
 thread_local! {
     pub(super) static TICK: Cell<u32> = const { Cell::new(0) };
@@ -348,7 +351,7 @@ pub(super) fn refresh_status() {
             t.retain(|x| {
                 let alive = IsWindow(x.hwnd) != 0;
                 if !alive {
-                    DestroyIcon(x.icon);
+                    tray::free_icon(x.icon);
                 }
                 alive
             });

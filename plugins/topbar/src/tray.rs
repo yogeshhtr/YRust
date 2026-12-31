@@ -2,6 +2,8 @@
 use super::*;
 
 mod delivery;
+mod drawn;
+pub(crate) use drawn::{drawn_sig, free_icon};
 
 thread_local! {
     pub(super) static SH_MSG: Cell<u32> = const { Cell::new(0) }; // "SHELLHOOK": window events for the shell (we are the shell hook window without explorer)
@@ -302,7 +304,7 @@ pub(crate) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
         }
         match (op, pos) {
             (2, Some(i)) => {
-                DestroyIcon(t.remove(i).icon);
+                free_icon(t.remove(i).icon);
                 changed = true;
                 true
             }
@@ -355,14 +357,12 @@ pub(crate) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
                     let ic = if raw.is_null() { null_mut() } else { CopyIcon(raw) };
                     match tray_icon::icon_frame(!x.icon.is_null(), raw.is_null(), !ic.is_null()) {
                         tray_icon::IconFrame::Clear => {
-                            DestroyIcon(x.icon);
+                            free_icon(x.icon);
                             x.icon = null_mut();
                             changed = true;
                         }
                         tray_icon::IconFrame::Show => {
-                            if !x.icon.is_null() {
-                                DestroyIcon(x.icon);
-                            }
+                            free_icon(x.icon);
                             x.icon = ic;
                             changed = true;
                         }
@@ -589,13 +589,12 @@ pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
         if c.dw == 1 && c.cb as usize >= TRAY_DATA && !c.p.is_null() {
             let (ok, changed) = tray_msg(std::slice::from_raw_parts(c.p, c.cb as usize));
             if changed {
-                second::invalidate(); // the icons kept on the other monitors' bars
-                crate::icon_contrast::clear_cache(); // replaced or removed icons may free handles the next icon reuses
                 let bar = BAR.load(Relaxed) as HWND;
+                if !bar.is_null() {
+                    super::repaint_if_changed(bar, false); // and the other monitors' bars: only for an icon that one of them shows
+                }
                 if IsWindowVisible(TRAYFLY.get()) != 0 {
                     fly_refresh(); // startup apps can add another row while the overflow is open
-                } else if !bar.is_null() {
-                    super::repaint_if_changed(bar, false);
                 }
             }
             return ok as LRESULT;

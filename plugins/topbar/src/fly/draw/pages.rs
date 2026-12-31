@@ -586,7 +586,7 @@ pub(super) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: HFONT, f_small:
                     let open = hot(Act::Net(i)) || (n.connected && hot(Act::NetOff(i)));
                     g(Act::Net(i), RECT { left: rc.left + sc(4), top: rc.top + sc(4), right: rc.right - sc(4), bottom: rc.bottom - sc(4) }, card, mix(card, pal().text, 0.045), sc(10));
                     // signal arcs; while joining they sweep up one after another
-                    let lit = if busy { BUSY.set(true); (now / 230 % 4) as i32 } else { arcs_lit(n.q) };
+                    let lit = if busy { BUSY.set(true); (now / 230 % 4) as i32 } else if n.q < 0 { if n.connected { 3 } else { 0 } } else { arcs_lit(n.q) };
                     let online = !matches!(state, Link::NoInternet(_));
                     let cy = (rc.top + rc.bottom) / 2;
                     let arc = if n.connected || busy { pal().accent } else { pal().text };
@@ -601,6 +601,7 @@ pub(super) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: HFONT, f_small:
                             // under the pointer the line shows the link details instead
                             Some((_, _, rx, tx)) if open => (format!("↓{rx} ↑{tx} {} · {}", t!("Мбит/с", "Mbps", ja: "Mbps", pt: "Mbps", zh: "Mbps", de: "Mbit/s", fr: "Mbit/s", tw: "Mbps", uk: "Мбіт/с"), auth_name(n.auth)), pal().dim),
                             Some((_, phy, ..)) => (format!("{} · {phy} · {q}%", t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено")), pal().dim),
+                            None if q < 0 => (t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено").into(), pal().dim), // Windows does not say how strong it is
                             None => (format!("{} · {q}%", t!("Подключено", "Connected", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено")), pal().dim),
                         }
                     } else if !n.secure {
@@ -914,7 +915,7 @@ unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, f_small: HF
         match CONFIRM.get() {
             p @ 0..=4 => crate::power_question(p as u8).to_string(),
             _ if !note.is_empty() => note,
-            _ => std::env::var("USERNAME").unwrap_or_default(),
+            _ => yrust_common::accounts::display_name().to_string(),
         }
     };
     let (room, ink) = if asks_power() { (274, pal().text) } else { (16 + 44 * n + 8, pal().dim) }; // what the buttons take

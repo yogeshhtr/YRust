@@ -500,6 +500,12 @@ fn icons(hwnd: HWND) -> Vec<usize> {
     TAPPS.with_borrow(|t| (0..t.len()).filter(|&i| !t[i].hidden && keys.contains(&t[i].key)).collect())
 }
 
+/// The icons these bars show, one bar after another.
+pub(crate) fn tray_drawn() -> Vec<usize> {
+    if crate::opt(crate::Opt::SecondNoTray) != 0 { return Vec::new(); }
+    bars().into_iter().flat_map(|(w, _)| icons(w)).collect()
+}
+
 /// This bar's right group at the scale in effect, and the TAPPS indices of the tray icons it shows (none with the tray hidden).
 fn right(hwnd: HWND) -> (Side, Vec<usize>) {
     let tray = crate::opt(crate::Opt::SecondNoTray) == 0;
