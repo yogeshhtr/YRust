@@ -88,6 +88,7 @@ pub(super) unsafe fn start_menu(cx: i32) {
         match to {
             "!term" => open_terminal(),
             "!run" => run_box(),
+            "!remover" => { crate::shared::spawn(yrust_common::settings::open_remover); }
             "!desktop" => yrust_common::desktop::toggle(),
             "!taskview" => keys(&[VK_LWIN, VK_TAB]), // virtual desktops (#83)
             "!lock" => if ask_power(0) { quiet(Command::new("rundll32.exe").args(["user32.dll,LockWorkStation"])) },

@@ -2,7 +2,7 @@
 //! is for, and removing the ones picked. For this user it needs no administrator rights; for every user it goes through one UAC
 //! prompt (`--bloat`, see `run_cli`) and also takes the app out of the image, so that new users do not get it.
 //! Only apps of `APPS` are ever offered or removed, never the parts Windows needs (`tests::windows_parts_are_never_offered`).
-//! Which apps are safe to remove follows Win11Debloat's list (Raphire, MIT); the texts and the code are our own.
+//! Which apps are safe to remove follows Win11Debloat's list (Raphire, MIT, see data/NOTICES.md); the texts and the code are our own.
 use super::{Row, note, ping, sys};
 use std::sync::{
     Mutex,
@@ -87,13 +87,24 @@ const APPS: &[App] = &[
     spare("COOKINGFEVER", "Cooking Fever", GAME.0, GAME.1),
     spare("DisneyMagicKingdoms", "Disney Magic Kingdoms", GAME.0, GAME.1),
     spare("FarmVille2CountryEscape", "FarmVille 2", GAME.0, GAME.1),
+    spare("Asphalt8AirborneWP", "Asphalt 8", GAME.0, GAME.1),
     spare("HiddenCity", "Hidden City", GAME.0, GAME.1),
+    spare("HiddenCityMysteryofShadows", "Hidden City", GAME.0, GAME.1),
     spare("MarchofEmpires", "March of Empires", GAME.0, GAME.1),
+    spare("flaregamesGmbH.RoyalRevolt", "Royal Revolt", GAME.0, GAME.1),
     spare("flaregamesGmbH.RoyalRevolt2", "Royal Revolt 2", GAME.0, GAME.1),
+    spare("NYTCrossword", "NYT Crossword", GAME.0, GAME.1),
     spare("LinkedInforWindows", "LinkedIn", "Ярлык сайта", "A shortcut to the website"),
     spare("Flipboard", "Flipboard", "Новости", "News"),
     spare("PicsArt-PhotoStudio", "Picsart", "Фоторедактор", "Photo editor"),
     spare("AdobeSystemsIncorporated.AdobePhotoshopExpress", "Photoshop Express", "Простой фоторедактор", "A simple photo editor"),
+    spare("PhototasticCollage", "Phototastic Collage", "Коллажи", "Photo collages"),
+    spare("PolarrPhotoEditorAcademicEdition", "Polarr", "Фоторедактор", "Photo editor"),
+    spare("ActiproSoftwareLLC.", "Code Writer", "Редактор кода из рекламы Windows", "A code editor Windows advertises"),
+    spare("ACGMediaPlayer", "ACG Player", "Видеоплеер", "Video player"),
+    spare("Sidia.LiveWallpaper", "Live Wallpaper", "Живые обои изготовителя", "The maker's live wallpaper"),
+    spare("Microsoft.MSPaint", "Paint 3D", "Больше не развивается; обычный Paint остаётся", "No longer developed; the normal Paint stays"),
+    spare("Microsoft.SurfaceHub", "Surface Hub", "Для экранов в переговорных", "For meeting room screens"),
     spare("WinZipUniversal", "WinZip", "Пробная версия архиватора", "A trial archiver"),
     spare("CyberLinkMediaSuiteEssentials", "CyberLink Media Suite", "Пробная версия плеера", "A trial media player"),
     choice("Amazon.com.Amazon", "Amazon", "Магазин", "The shop"),
@@ -104,8 +115,15 @@ const APPS: &[App] = &[
     choice("BytedancePte.Ltd.TikTok", "TikTok", "Короткие видео", "Short videos"),
     choice("FACEBOOK.FACEBOOK", "Facebook", "Социальная сеть", "Social network"),
     choice("Facebook.Instagram", "Instagram", "Социальная сеть", "Social network"),
+    choice("Facebook.InstagramBeta", "Instagram (beta)", "Социальная сеть", "Social network"),
     choice("5319275A.WhatsAppDesktop", "WhatsApp", "Сообщения и звонки", "Messages and calls"),
     choice("SpotifyAB.SpotifyMusic", "Spotify", "Музыка", "Music"),
+    choice("PandoraMediaInc.", "Pandora", "Музыка", "Music"),
+    choice("iHeartRadio", "iHeartRadio", "Радио", "Radio"),
+    choice("TuneInRadio", "TuneIn", "Радио", "Radio"),
+    choice("SlingTV", "Sling TV", VIDEO.0, VIDEO.1),
+    choice("OneCalendar", "One Calendar", "Календарь", "Calendar"),
+    choice("AutodeskSketchBook", "SketchBook", "Рисование", "Drawing"),
     choice("Duolingo-LearnLanguagesforFree", "Duolingo", "Изучение языков", "Learning languages"),
     choice("DrawboardPDF", "Drawboard PDF", "Пометки в PDF", "Notes on PDF files"),
     choice("AdobeSystemsIncorporated.AdobeCreativeCloudExpress", "Adobe Express", "Простая графика", "Simple graphics"),
@@ -387,16 +405,21 @@ fn parse_removed(s: &str) -> Vec<String> {
 }
 
 /// The entry on the Apps page that leads here.
-pub fn entry() -> [Row; 2] {
+pub fn entry() -> [Row; 3] {
     [
         Row::Header(t!("Лишние приложения", "Apps you did not ask for").into()),
         Row::Item(t!("Предустановленные приложения", "Preinstalled apps").into(), t!("посмотреть и удалить", "see and remove").into(), super::Cmd::Bloat(Do::Open)),
+        super::quiet::entry(),
     ]
 }
 
 pub fn rows(query: &str) -> Vec<Row> {
     let s = with(|s| s.clone());
-    page(&s, &removed(), query)
+    let mut rows = page(&s, &removed(), query);
+    if query.is_empty() {
+        rows.insert(1, super::quiet::entry()); // under "Back"
+    }
+    rows
 }
 
 fn page(s: &State, removed: &[String], query: &str) -> Vec<Row> {
@@ -476,6 +499,8 @@ mod tests {
         assert!(app_of("Microsoft.BingNewsReader").is_none());
         assert!(app_of("king.com.CandyCrushSaga").is_some());
         assert!(app_of("D5EA27B7.Duolingo-LearnLanguagesforFree").is_some_and(|a| a.name == "Duolingo"));
+        assert!(app_of("Microsoft.MSPaint").is_some() && app_of("Microsoft.Paint").is_none()); // Paint 3D goes, Paint stays
+        assert!(app_of("ActiproSoftwareLLC.562882FEEB491").is_some_and(|a| a.name == "Code Writer"));
         assert!(app_of("NotDuolingo-LearnLanguagesforFree").is_none());
         assert!(app_of("Microsoft.Copilot").is_some_and(|a| a.name == "Copilot"));
         for (i, a) in APPS.iter().enumerate() {

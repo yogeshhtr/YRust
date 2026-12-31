@@ -73,6 +73,7 @@ pub(super) fn click(x: i32, y: i32, cw: i32) -> Option<Act> {
             Row::Wifi(n, _) => Some(Act::Wifi(n.clone())),
             Row::Menu(e) => Some(Act::Menu(e.clsid.clone(), !e.on)),
             Row::Bloat { family, .. } => Some(Act::Cmd(Cmd::Bloat(bloat::Do::Pick(family.clone())))),
+            Row::Quiet { id, .. } => Some(Act::Cmd(Cmd::Quiet(quiet::Do::Flip(id)))),
             Row::Optional(id, ..) => Some(Act::Cmd(Cmd::PickUpdate(id.clone()))),
             Row::Adapter(ad, _) => Some(Act::Adapter(ad.name.clone())),
             Row::Switch(_, _, op) => Some(Act::Do(*op)),
@@ -217,6 +218,7 @@ pub(super) unsafe fn goto(hwnd: HWND, i: usize) {
             a.app_query.clear();
             if i == APPS_PAGE {
                 bloat::close();
+                quiet::close();
                 a.apps = None; // read the programs again
             }
             if i == SECURITY_PAGE {
@@ -525,6 +527,12 @@ pub(super) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             APP.with_borrow_mut(|a| (a.scroll, a.hover) = (0, None));
                         }
                         bloat::run(d);
+                    }
+                    Cmd::Quiet(d) => {
+                        if matches!(d, quiet::Do::Open | quiet::Do::Close) {
+                            APP.with_borrow_mut(|a| (a.scroll, a.hover) = (0, None));
+                        }
+                        quiet::run(d);
                     }
                     Cmd::Uninstall(..) | Cmd::BtDevice(_) | Cmd::Restore(_) | Cmd::RemoveExclusion(_) => {}
                 }

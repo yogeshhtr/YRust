@@ -363,6 +363,7 @@ fn own_page(uri: &str) -> Option<Own> {
         "ms-settings:network-status" | "ms-settings:network-wifi" | "ms-settings:network-wifisettings" | "ms-settings:network-vpn" | "ms-settings:network-proxy" | "ms-settings:network-mobilehotspot" => Some(Own::Page("network")),
         "ms-settings:bluetooth" | "ms-settings:network-airplanemode" => Some(Own::Page("bluetooth")),
         "ms-settings:appsfeatures" => Some(Own::Page("apps")),
+        "ms-settings:preinstalled" => Some(Own::Page("preinstalled")), // our own address, see `open_remover`
         "ms-settings:windowsupdate" => Some(Own::Page("update")),
         "ms-settings:about" => Some(Own::Page("about")),
         "ms-settings:shortcuts" | "ms-settings:keyboardshortcuts" => Some(Own::Page("shortcuts")),
@@ -418,6 +419,11 @@ pub fn open(uri: &str) {
 /// rust-settings at `uri` whatever the "Win+I opens" choice is, for what only it has.
 pub fn open_own(uri: &str) {
     open_with(uri, true);
+}
+
+/// The list of preinstalled apps to remove (Win+J, Win+X). Without rust-settings: Windows' list of installed apps.
+pub fn open_remover() {
+    open_own(if own_exe().is_some() { "ms-settings:preinstalled" } else { "ms-settings:appsfeatures" });
 }
 
 /// Windows' own Settings at `uri`, whatever the "Win+I opens" choice is.
@@ -520,6 +526,7 @@ mod tests {
         assert_eq!(own_page("ms-settings:network-mobilehotspot"), Some(Own::Page("network")));
         assert_eq!(own_page("ms-settings:windowsupdate"), Some(Own::Page("update")));
         assert_eq!(own_page("ms-settings:shortcuts"), Some(Own::Page("shortcuts")));
+        assert_eq!(own_page("ms-settings:preinstalled"), Some(Own::Page("preinstalled")));
         assert_eq!(own_page("ms-settings:easeofaccess"), None);
         assert_eq!(own_page("ms-settings:sound; calc"), None);
     }

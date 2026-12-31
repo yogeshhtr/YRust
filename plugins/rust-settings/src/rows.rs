@@ -340,6 +340,7 @@ pub(super) fn dynamic(page: usize, apps: &mut Option<Vec<ext::App>>) -> Option<V
         2 => Some(power_rows()),
         NET_PAGE => Some(network_rows()),
         BT_PAGE => Some(bt_rows()),
+        APPS_PAGE if quiet::is_open() => Some(quiet::rows(&APP.with_borrow(|a| a.app_query.clone()))),
         APPS_PAGE if bloat::is_open() => Some(bloat::rows(&APP.with_borrow(|a| a.app_query.clone()))),
         APPS_PAGE => {
             let list = apps.get_or_insert_with(ext::programs);
@@ -502,6 +503,7 @@ pub(super) fn pages() -> Vec<Page> {
                     Row::Item(t!("Сообщить о проблеме", "Report a problem").into(), yrust_common::about::EMAIL.into(), Cmd::Web("mailto:yogeshsn1012@gmail.com?subject=%5BYRust%5D%20Problem")),
                     Row::Item(t!("Основано на", "Based on").into(), t!("WinRust от HuhDept", "WinRust by HuhDept").into(), Cmd::Web(yrust_common::about::WINRUST)),
                     Row::Info(t!("Создано с помощью", "Built with").into(), t!("Claude от Anthropic", "Claude by Anthropic").into()),
+                    Row::Item(t!("Список лишних приложений", "List of unneeded apps").into(), t!("Win11Debloat от Raphire", "Win11Debloat by Raphire").into(), Cmd::Web("https://github.com/Raphire/Win11Debloat")),
                     // About keeps installed version visible; update controls live on the YRust Updates page.
                 ]);
                 rows

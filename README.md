@@ -35,6 +35,7 @@ YRust is made by [Yogesh SN](https://yogeshsn.com.np). It is a fork of [WinRust]
 | **Other programs in the right-click menu** | "Open Git Bash here", "Play with VLC" and the like are in YRust's own menu. The few entries that need the program's DLL are in Windows' menu: Shift + right-click | YRust Explorer |
 | **Resize pictures** | Right-click pictures → Resize pictures. Makes smaller copies, the originals stay | YRust Explorer |
 | **Convert to…** | Right-click pictures, sound or films → Convert to… Makes new files beside the originals: JPG, PNG, TIFF, BMP, MP3, M4A, FLAC, WAV, MP4, a smaller MP4 | YRust Explorer |
+| **App remover** | Press Win+J (or Win+X → Remove preinstalled apps) for the apps that came with Windows or the PC. Pick the ones to remove, for you or for every user; the Microsoft Store has them if you want one back. "Ads, tracking and AI" in the same place stops the suggestions, the data sent to Microsoft and Copilot, Recall and the like: one switch each, and "Put everything back" undoes them | Settings → Apps |
 | **Free wallpapers** | Right-click the desktop → Change wallpaper…, or Settings → Personalization → Browse free wallpapers. 114 pictures from open-source projects with their authors; a click downloads that one and sets it, for your account only | Settings |
 | **Picture of the day** | Bar settings → Tools. Bing's daily picture as the wallpaper; your own comes back when you switch it off | Bar |
 | **What is using this?** | Right-click a file or folder to see which programs hold it, and go to them or close them | YRust Explorer |
@@ -309,7 +310,7 @@ The app window still lists projects approved by WinRust, from its index. How it 
 - The Nepali calendar follows [yogeshsn.com.np/patro](https://yogeshsn.com.np/patro/).
 - Nepali typing in Notepad uses the reading rules and word lists of [NepType](https://github.com/anuphunt/nep-type) by Anup Dhakal and contributors (MIT), with word counts from Nepali Wikipedia (CC BY-SA 4.0) and English words from SCOWL: [licences](plugins/wintools/data/NOTICES.md).
 - The island's to-do, notes and file shelf, Convert to… and the picture of the day follow [PixelPerch](https://github.com/Rover1218/PixelPerch) by Rover1218 (MIT); reading "call mum friday 6pm" is its code: [licence](plugins/topbar/NOTICES.md).
-- Which preinstalled apps are safe to remove follows the list of [Win11Debloat](https://github.com/Raphire/Win11Debloat) by Raphire (MIT).
+- The app remover (Win+J) and its "Ads, tracking and AI" switches follow [Win11Debloat](https://github.com/Raphire/Win11Debloat) by Raphire and contributors (MIT): which preinstalled apps are safe to remove, and which settings switch off what. [Licence](plugins/rust-settings/data/NOTICES.md).
 - The free wallpapers in Settings come from the open collections of Budgie, Pop!_OS, GNOME, KDE, elementary OS, DaringCuteSeal and Nathan Bullock: [authors and licences](plugins/rust-settings/data/WALLPAPERS.md).
 - Ideas, not code: [Muelle](https://github.com/crafter-station/Muelle) (the whole window behind a preview, site searches), [Arke](https://github.com/Koimsurai/Arke) (quick look), [PowerToys](https://github.com/microsoft/PowerToys) (the tools), [earlyoom](https://github.com/rfjakob/earlyoom) (the low-memory warning) and [i3](https://i3wm.org) (the scratchpad).
 

@@ -663,8 +663,8 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
                 return 1;
             }
-            // Open files / Show desktop / Open settings / Open terminal: handled in this elevated hook
-            // (default Win+E / Win+D / Win+I / Win+T)
+            // Open files / Show desktop / Open settings / Open terminal / Remove preinstalled apps: handled in this elevated hook
+            // (default Win+E / Win+D / Win+I / Win+T / Win+J)
             if let Some(act) = match_shell_hook(&sc::cached_table(), cur, k.vkCode) {
                 if !sc::is_modifier_vk(k.vkCode) {
                     let files_default = sc::cached(Action::ShellOpenFiles) == Action::ShellOpenFiles.default();
@@ -677,6 +677,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                                 ShellHook::Desktop => { crate::shared::spawn(yrust_common::desktop::toggle_shortcut); }
                                 ShellHook::Settings => { crate::shared::spawn(|| yrust_common::settings::open("ms-settings:")); }
                                 ShellHook::Terminal => { crate::shared::spawn(|| unsafe { open_terminal(); }); }
+                                ShellHook::Remover => { crate::shared::spawn(yrust_common::settings::open_remover); }
                             }
                         }
                         return 1;
@@ -869,7 +870,7 @@ fn touchpad_search_tap(win: bool, ctrl: bool, shift: bool, alt: bool) -> bool {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ShellHook { Files, Desktop, Settings, Terminal }
+enum ShellHook { Files, Desktop, Settings, Terminal, Remover }
 
 fn match_shell_hook(table: &i18n::shortcuts::Table, cur: u32, vk: u32) -> Option<ShellHook> {
     [
@@ -877,6 +878,7 @@ fn match_shell_hook(table: &i18n::shortcuts::Table, cur: u32, vk: u32) -> Option
         (Action::ShellShowDesktop, ShellHook::Desktop),
         (Action::ShellOpenSettings, ShellHook::Settings),
         (Action::ShellOpenTerminal, ShellHook::Terminal),
+        (Action::ShellOpenRemover, ShellHook::Remover),
     ]
     .into_iter()
     .find_map(|(act, hook)| table[act as usize].matches(cur, vk).then_some(hook))
@@ -1176,6 +1178,8 @@ mod tests {
         assert_eq!(match_shell_hook(&t, MOD_WIN, b'D' as u32), Some(ShellHook::Desktop));
         assert_eq!(match_shell_hook(&t, MOD_WIN, b'I' as u32), Some(ShellHook::Settings));
         assert_eq!(match_shell_hook(&t, MOD_WIN, b'T' as u32), Some(ShellHook::Terminal));
+        assert_eq!(match_shell_hook(&t, MOD_WIN, b'J' as u32), Some(ShellHook::Remover));
+        assert_eq!(match_shell_hook(&t, MOD_WIN | MOD_CONTROL, b'J' as u32), None); // the scratchpad
         assert_eq!(match_shell_hook(&t, MOD_WIN | MOD_ALT, b'T' as u32), None);
         assert_eq!(match_shell_hook(&t, MOD_CONTROL | MOD_ALT, b'T' as u32), None);
 

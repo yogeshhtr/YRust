@@ -47,6 +47,7 @@ mod scrollbar;
 mod draw;
 mod input;
 mod prompts;
+mod quiet;
 use labels::*;
 use rows::*;
 use draw::*;
@@ -104,6 +105,8 @@ enum Row {
     Optional(String, String, bool),
     /// An app that came with the computer: its name, what it is for, and the switch that picks it for removal.
     Bloat { family: String, name: String, what: &'static str, on: bool },
+    /// Something Windows shows or sends unasked, and the switch that stops it, see quiet.rs.
+    Quiet { id: &'static str, name: String, what: &'static str, on: bool },
     /// One row of the style gallery; like `Arrange`, every row draws its part of a two-row line of cards.
     Styles(u8),
     /// The colour circles, over two rows.
@@ -196,6 +199,8 @@ enum Cmd {
     AppsSort,
     /// The "Preinstalled apps" view of the Apps page, see bloat.rs.
     Bloat(bloat::Do),
+    /// The "Ads, tracking and AI" view of the Apps page, see quiet.rs.
+    Quiet(quiet::Do),
     /// The gallery of free wallpapers, see walls.rs.
     Wall(walls::Do),
     BtFiles(&'static str), // fsquirt.exe -send / -receive
@@ -306,8 +311,11 @@ enum Prompt {
 }
 thread_local! { static APP: RefCell<App> = RefCell::new(App::default()) }
 
+/// The start word of the list of preinstalled apps (Win+J, Win+X).
+const REMOVER: &str = "preinstalled";
+
 /// Words that select each page, in the order of `pages()`.
-const PAGE_KEYS: [&[&str]; 14] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet"], &["bluetooth", "airplane"], &["apps"], &["defaultapps", "default"], &["update"], &["personal", "color", "theme", "background", "wallpaper"], &["contextmenu", "rightclick"], &["security", "defender"], &["shortcut", "hotkey", "keyboard"], &["yrust", "updater"], &["about"]];
+const PAGE_KEYS: [&[&str]; 14] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet"], &["bluetooth", "airplane"], &["apps", REMOVER], &["defaultapps", "default"], &["update"], &["personal", "color", "theme", "background", "wallpaper"], &["contextmenu", "rightclick"], &["security", "defender"], &["shortcut", "hotkey", "keyboard"], &["yrust", "updater"], &["about"]];
 
 const NET_PAGE: usize = 3;
 const BT_PAGE: usize = 4;
@@ -425,6 +433,7 @@ const MSG_MS: u32 = 2500;
 const WM_NOTE: u32 = 0x8000 + 3; // WM_APP + 3: lParam is a Box<String> for the bottom bar
 const WM_REFRESH: u32 = 0x8000 + 4; // WM_APP + 4: a thread finished, read the page again
 
+const WM_REMOVER: u32 = 0x8000 + 5; // WM_APP + 5: show the list of preinstalled apps (Win+J with a window already open)
 const WM_EDIT_KEY: u32 = 0x8000 + 2; // WM_APP + 2: Enter or Esc in the prompt's field (wParam = the key)
 const APP_SEARCH: i32 = 101;
 const EM_LIMITTEXT: u32 = 0xC5;
@@ -521,6 +530,15 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 APP.with_borrow_mut(|a| a.msg = Some(m));
                 SetTimer(hwnd, MSG_TIMER, MSG_MS, None);
                 refresh_page(hwnd);
+                0
+            }
+            WM_REMOVER => {
+                if IsIconic(hwnd) != 0 { ShowWindow(hwnd, SW_RESTORE); }
+                SetForegroundWindow(hwnd);
+                // a display change waits for its answer, a password is being typed: those stay
+                if APP.with_borrow(|a| a.pending == 0 && a.prompt.is_none()) {
+                    open_remover(hwnd);
+                }
                 0
             }
             WM_REFRESH => {
@@ -707,6 +725,14 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
     }
 }
 
+/// The list of preinstalled apps on the Apps page.
+unsafe fn open_remover(hwnd: HWND) {
+    unsafe {
+        goto(hwnd, APPS_PAGE);
+        run_cmd(hwnd, "", Cmd::Bloat(bloat::Do::Open));
+    }
+}
+
 /// The page index a CLI argument selects, or None for the home grid (no arg, blank, or bare `ms-settings:` in any case).
 fn start_page(arg: Option<&str>) -> Option<usize> {
     let a = arg?.trim();
@@ -737,6 +763,9 @@ fn main() {
     if args.get(1).map(String::as_str) == Some("--bloat") {
         std::process::exit(bloat::run_cli(&args[2..])); // elevated helper: removes apps for every user
     }
+    if args.get(1).map(String::as_str) == Some("--quiet") {
+        std::process::exit(quiet::run_cli(&args[2..])); // elevated helper: policies of the "Ads, tracking and AI" list
+    }
     if args.get(1).map(String::as_str) == Some("--restart-component") {
         let target = args.get(2).map(String::as_str).unwrap_or("all");
         if target != "all" && yrust_common::install::component_exe_paths(target).is_empty() {
@@ -761,6 +790,17 @@ fn main() {
     let arg1 = args.get(1).map(String::as_str);
     let start = start_page(arg1);
     let class = wide("YRustSettings");
+    let remover = arg1.is_some_and(|a| a.to_ascii_lowercase().contains(REMOVER));
+    if remover {
+        // Win+J again: the window that is there, not one more
+        unsafe {
+            let old = FindWindowW(class.as_ptr(), null());
+            if !old.is_null() && PostMessageW(old, WM_REMOVER, 0, 0) != 0 {
+                SetForegroundWindow(GetLastActivePopup(old));
+                return;
+            }
+        }
+    }
     // Only a plain launch (the taskbar gear or Win+I) reuses a window. A page or update URI still runs its own action.
     let _home_instance = if start.is_none() {
         use std::os::windows::io::{FromRawHandle, OwnedHandle};
@@ -814,6 +854,9 @@ fn main() {
             goto(hwnd, page); // reads the page fresh and starts what it needs (a Wi-Fi scan, the Bluetooth lists)
             if page == LOOK_PAGE && arg1.is_some_and(|a| a.to_ascii_lowercase().contains("background")) {
                 run_cmd(hwnd, "", Cmd::Wall(walls::Do::Open)); // the desktop's "Change wallpaper"
+            }
+            if remover {
+                open_remover(hwnd);
             }
         } else if is_list_layout() {
             goto(hwnd, 0);
@@ -934,6 +977,7 @@ mod tests {
         assert_eq!(page_for("ms-settings:windowsdefender"), SECURITY_PAGE);
         assert_eq!(page_for("ms-settings:shortcuts"), SHORTCUTS_PAGE);
         assert_eq!(page_for("ms-settings:defaultapps"), DEFAULT_APPS_PAGE);
+        assert_eq!((page_for(REMOVER), page_for("ms-settings:preinstalled")), (APPS_PAGE, APPS_PAGE));
         assert_eq!((page_for("background"), page_for("ms-settings:personalization-background")), (LOOK_PAGE, LOOK_PAGE));
         assert_eq!((page_for("ms-settings:sound"), page_for("ms-settings:personalization-colors")), (1, 8));
         assert_eq!((page_for("bluetooth"), page_for("apps"), page_for("update"), page_for("network")), (BT_PAGE, APPS_PAGE, WU_PAGE, NET_PAGE));
