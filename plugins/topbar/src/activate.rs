@@ -3,6 +3,8 @@
 
 use super::*;
 
+pub(crate) mod wheel; // the mouse wheel over an app's button
+
 // windows topbar itself minimized while maximized: they must come back maximized even if the placement flags lost it (#268)
 static WAS_MAX: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 // the thread that switches to other programs' windows

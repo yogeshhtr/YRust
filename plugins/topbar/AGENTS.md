@@ -4,7 +4,7 @@ The taskbar replacement. `main.rs` holds types, shared state, the window procedu
 
 | File under `src/` | What |
 |---|---|
-| `activate.rs` | bringing a window to the front, opening and closing apps. |
+| `activate.rs`, `activate/wheel.rs` | bringing a window to the front, opening and closing apps; the mouse wheel over an app's button. |
 | `elevate.rs` | "Run as administrator": through a copy of the bar with normal rights (`--runas`), so Windows always asks |
 | `alt_order.rs` | Alt+Tab order for the switcher |
 | `anim.rs` | easing, hover and press animation, the bar sliding in and out. |

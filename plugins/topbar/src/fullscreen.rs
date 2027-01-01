@@ -175,10 +175,35 @@ unsafe fn monitors_covered(w: HWND, style: u32, zoomed: bool) -> Vec<RECT> {
     all
 }
 
+/// The desktop itself is full size (rs-shell's desktop is a rust-explorer window; a file manager is never "fullscreen").
+fn never_fullscreen(class: &str) -> bool {
+    matches!(class, "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "RustExplorer" | "YRustClip" | "YRustBarSettings")
+}
+
+/// Why Windows keeps a window off the screen, 0 = it does not. 2: it is on another virtual desktop.
+unsafe fn cloaked(w: HWND) -> u32 {
+    let mut why = 0u32;
+    DwmGetWindowAttribute(w, DWMWA_CLOAKED as u32, &mut why as *mut _ as *mut _, 4);
+    why
+}
+
+/// The full screen window `w` cannot come back by itself, so the bar need not wait for it: it is gone, it got its frame back
+/// (a video left full screen), or the user went to another virtual desktop. A game changing the screen mode does none of it.
+fn left_at_once(exists: bool, in_front_with_frame: bool, why_cloaked: u32) -> bool {
+    !exists || in_front_with_frame || why_cloaked & 2 != 0
+}
+
 /// The monitors the foreground window covers whole.
 pub(super) unsafe fn fg_covers(bar: HWND) -> Vec<RECT> {
     let fg = GetForegroundWindow();
     if fg.is_null() || fg == bar || IsWindowVisible(fg) == 0 {
+        return Vec::new();
+    }
+    // Before asking Windows: it can go on reporting a full screen game after that game has gone, and the desktop in front
+    // then counted as the game, so the bar stayed away
+    let mut cls = [0u16; 64];
+    let n = GetClassNameW(fg, cls.as_mut_ptr(), 64).max(0) as usize;
+    if never_fullscreen(&String::from_utf16_lossy(&cls[..n])) || cloaked(fg) != 0 {
         return Vec::new();
     }
     let mut mi: MONITORINFO = zeroed();
@@ -193,11 +218,6 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Vec<RECT> {
     }
     if IsIconic(fg) != 0 {
         return (fg as isize == FS_WND.get()).then_some(m).into_iter().collect();
-    }
-    let mut cls = [0u16; 64];
-    let n = GetClassNameW(fg, cls.as_mut_ptr(), 64).max(0) as usize;
-    if matches!(String::from_utf16_lossy(&cls[..n]).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "RustExplorer" | "YRustClip" | "YRustBarSettings") {
-        return Vec::new(); // the desktop itself is full size (rs-shell's desktop is a rust-explorer window; a file manager is never "fullscreen")
     }
     // a maximized window that fills the screen under the macOS dock is an app, not a game: the dock decides for itself.
     // Not one that dropped its whole frame, though: that is a browser's video or a player gone full screen
@@ -249,7 +269,8 @@ pub(super) unsafe fn fs_settled(now_fs: bool) -> bool {
     // the same window back with a frame (video left fullscreen) or gone: no game switching, no wait (#269)
     let w = FS_WND.get() as HWND;
     let fg = GetForegroundWindow();
-    if !w.is_null() && (IsWindow(w) == 0 || (fg == w && IsIconic(w) == 0 && !bare(GetWindowLongW(w, GWL_STYLE) as u32))) {
+    if !w.is_null() && left_at_once(IsWindow(w) != 0, fg == w && IsIconic(w) == 0 && !bare(GetWindowLongW(w, GWL_STYLE) as u32), cloaked(w)) {
+        FS_WND.set(0); // or it counted as full screen again while it is minimized
         FS_OFF.set(0);
         return false;
     }
@@ -553,7 +574,7 @@ pub(super) unsafe fn keep_in_place(hwnd: HWND) {
         place(hwnd);
         return;
     }
-    if FULLSCREEN.load(Relaxed) || DESK_HIDE.load(Relaxed) || i18n::style::autohide_mode() == i18n::style::AutoHide::Always {
+    if FULLSCREEN.load(Relaxed) || DESK_HIDE.load(Relaxed) {
         return;
     }
     if BAR_P.get() < 1.0 {
@@ -564,11 +585,29 @@ pub(super) unsafe fn keep_in_place(hwnd: HWND) {
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         place(hwnd);
     }
+    stay_on_top(hwnd);
+}
+
+/// A bar that lost its place above the windows gets it back: there, but behind a maximized window, it looked gone.
+pub(super) unsafe fn stay_on_top(bar: HWND) {
+    if GetWindowLongW(bar, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST == 0 {
+        SetWindowPos(bar, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
 }
 
 #[cfg(test)]
 mod quns_tests {
     use super::*;
+
+    #[test]
+    fn the_bar_waits_only_for_a_window_that_can_come_back() {
+        assert!(left_at_once(false, false, 0)); // closed
+        assert!(left_at_once(true, true, 0)); // a video back in its frame
+        assert!(left_at_once(true, false, 2)); // on another virtual desktop
+        assert!(!left_at_once(true, false, 0)); // a game changing the screen mode
+        assert!(!left_at_once(true, false, 1)); // hidden by its own program for a moment
+        assert!(["Progman", "RustExplorer", "Shell_TrayWnd"].iter().all(|c| never_fullscreen(c)) && !never_fullscreen("Chrome_WidgetWin_1"));
+    }
 
     #[test]
     fn an_app_with_an_ordinary_frame_is_not_full_screen() {

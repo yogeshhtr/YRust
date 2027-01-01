@@ -315,8 +315,8 @@ struct Cds {
 
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, NepaliDate, Awake, MemSaver, MemWarn, GrabMove, SwitchUser, IslandPlain, NoPeek, Lyrics, ScreenTime, NoInUse, DailyPicture }
-pub(crate) const OPTS: [(Opt, &str); 84] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotUpload, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, NepaliDate, Awake, MemSaver, MemWarn, GrabMove, SwitchUser, IslandPlain, NoPeek, Lyrics, ScreenTime, NoInUse, DailyPicture, WheelButton }
+pub(crate) const OPTS: [(Opt, &str); 85] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -358,6 +358,7 @@ pub(crate) const OPTS: [(Opt, &str); 84] = [
     (Opt::ShotUpload, "topbar-shot-upload.txt"),
     (Opt::ShotKey, "topbar-shot-key.txt"),
     (Opt::GroupClick, "topbar-group-click.txt"), // grouped button left-click: 0 default, 1 last active (minimize), 2 last active (cycle)
+    (Opt::WheelButton, "topbar-wheel-button.txt"), // mouse wheel over an app's button: 0 volume, 1 its next window, 2 minimize / bring back
     (Opt::NoDragSnap, "topbar-no-drag-snap.txt"), // 1: dropping a window on a screen edge leaves it as it is (#936)
     (Opt::TrayIconPx, "topbar-tray-icon-px.txt"), // tray icon size, 0 = 16 (#615)
     (Opt::GpuWidget, "topbar-widget-gpu.txt"), // (#853)
@@ -921,7 +922,7 @@ thread_local! {
 
 /// Whole notches (up is positive) a wheel message completes. A touchpad or a free-spinning wheel sends many messages of less
 /// than a notch each: `rest` keeps what is left over, until the wheel turns back or starts on the other target
-/// (`desktops`: the Task View button, else the volume).
+/// (`desktops`: the Task View button or an app's, else the volume).
 fn wheel_steps(rest: &mut (bool, i32), desktops: bool, delta: i32) -> i32 {
     if rest.0 != desktops || rest.1.signum() * delta < 0 {
         *rest = (desktops, 0);
@@ -1350,14 +1351,19 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         // the wheel on the Task View button goes through the virtual desktops (#367), with Explorer's own shortcuts
         WM_MOUSEWHEEL => {
             let desktops = HOT.get() == TASKVIEW && !find_other("Shell_TrayWnd").is_null();
+            let wins = if desktops { None } else { activate::wheel::windows_of(HOT.get()) };
             let mut rest = WHEEL_REST.get();
-            let steps = wheel_steps(&mut rest, desktops, (wp >> 16) as i16 as i32);
+            let steps = wheel_steps(&mut rest, desktops || wins.is_some(), (wp >> 16) as i16 as i32);
             WHEEL_REST.set(rest);
             if steps == 0 {
                 return 0;
             }
             if desktops {
                 step_desktops(-steps as isize);
+                return 0;
+            }
+            if let Some(wins) = wins {
+                activate::wheel::turn(&wins, steps);
                 return 0;
             }
             add_volume(2 * steps); // wheel anywhere on the bar = volume

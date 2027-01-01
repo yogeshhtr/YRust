@@ -723,6 +723,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             WM_DESKCHANGED => { SetTimer(h, 8, 300, None); 0 } // debounce
             WM_CLIPBOARDUPDATE => { PostMessageW(h, wm::WM_CLIPCUE, 0, 0); 0 }
             wm::WM_CLIPCUE => { clipcue::refresh(); 0 }
+            wm::WM_BIN_ICON => { if desk() { desktop::show_bin(ST.with_borrow(|st| st.list)); } 0 }
             WM_TIMER if wp == MOVE_TIMER => { finish_move(h); 0 }
             WM_TIMER if wp == CLOSE_TIMER => { finish_close(h); 0 }
             WM_TIMER if !desk() && wp == 11 => { refresh_if_changed(h); 0 }
@@ -1411,8 +1412,8 @@ mod tests {
     fn type_and_size_read_like_explorers() {
         // the tests run in Russian (lang!() in a test build), like Explorer's own Type column
         assert_eq!(type_text("x", true), "Папка с файлами");
-        assert_eq!(type_text("a.txt", false), "Файл TXT");
-        assert_eq!(type_text("C:\\d\\b.tar.gz", false), "Файл GZ");
+        assert_eq!(listing::plain_type("a.txt", false), "Файл TXT");
+        assert_eq!(listing::plain_type("C:\\d\\b.tar.gz", false), "Файл GZ");
         assert_eq!(type_text(".gitignore", false), "Файл"); // a dot file has no extension
         assert_eq!(type_text("Makefile", false), "Файл");
         assert_eq!(size_text(1), "1 KB");

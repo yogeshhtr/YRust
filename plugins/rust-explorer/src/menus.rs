@@ -299,7 +299,10 @@ fn empty_bin_label() -> &'static str { t!("Очистить корзину", "Em
 /// Windows asks first. On a thread: a full bin takes a while.
 fn empty_bin(h: HWND) {
     let to = h as usize;
-    std::thread::spawn(move || unsafe { windows_sys::Win32::UI::Shell::SHEmptyRecycleBinW(to as HWND, ptr::null(), 0) });
+    std::thread::spawn(move || {
+        unsafe { windows_sys::Win32::UI::Shell::SHEmptyRecycleBinW(to as HWND, ptr::null(), 0) };
+        if desk() { desktop::wake_bin_worker(to as HWND, true); } // the icon turns empty at once, not at the next look
+    });
 }
 
 /// The menu of the desktop's Recycle Bin.

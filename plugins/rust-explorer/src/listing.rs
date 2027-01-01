@@ -7,6 +7,8 @@ pub(super) use yrust_common::files::name_key;
 
 mod folder_path;
 mod reader;
+mod type_name;
+pub(super) use type_name::type_text;
 pub(super) use reader::{Answer, answered, go, refresh_if_changed};
 
 #[derive(Clone, Copy)]
@@ -31,7 +33,7 @@ pub(super) fn sort_rows(rows: &mut [Row], col: usize, asc: bool, group: Group) {
     sort_by(rows, asc || (1..=3).contains(&col), |r| name_key(key(r)));
     match col {
         1 => sort_by(rows, asc, |r| r.time),
-        2 => sort_by(rows, asc, |r| type_text(&r.name, r.dir)),
+        2 => sort_by(rows, asc, |r| name_key(&type_text(&r.name, r.dir))),
         3 => sort_by(rows, asc, |r| if r.size == SIZE_UNKNOWN { 0 } else { r.size }),
         _ => {}
     }
@@ -341,8 +343,8 @@ pub(super) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
     if c == 3 && !desk() { calc_dir_folder_sizes(h, true, None); }
 }
 
-/// Explorer's "Type" column in short form: "File folder", "TXT file", "File".
-pub(super) fn type_text(name: &str, dir: bool) -> String {
+/// The type of a file Windows has no name for, and of everything else: "File folder", "TXT file", "File".
+pub(super) fn plain_type(name: &str, dir: bool) -> String {
     if dir { return t!("Папка с файлами", "File folder", ja: "ファイル フォルダー", pt: "Pasta de arquivos", zh: "文件夹", es: "Carpeta de archivos", de: "Dateiordner", fr: "Dossier", tr: "Dosya klasörü", tw: "檔案資料夾", uk: "Тека з файлами").into(); }
     let file = name.rsplit('\\').next().unwrap_or(name);
     match file.rsplit_once('.') { Some((stem, e)) if !stem.is_empty() && !e.is_empty() => tf!("Файл {}", "{} file", ja: "{} ファイル", pt: "Arquivo {}", zh: "{} 文件", es: "Archivo {}", de: "{}-Datei", fr: "{} fichier", tr: "{} dosyası", tw: "{} 檔案", uk: "Файл {}", e.to_uppercase()), _ => t!("Файл", "File", ja: "ファイル", pt: "Arquivo", zh: "文件", es: "Archivo", de: "Datei", fr: "Fichier", tr: "Dosya", tw: "檔案", uk: "Файл").into() }

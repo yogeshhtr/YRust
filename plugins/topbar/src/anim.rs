@@ -22,6 +22,9 @@ pub(super) struct BarSlide {
 }
 
 impl BarSlide {
+    /// Long past its end: its timer got lost, and it must not stop the next slide, or the bar stays where it is.
+    fn stuck(self, now: u64) -> bool { now.saturating_sub(self.t0) > (self.show_ms + self.hide_ms) as u64 + 2000 }
+
     fn progress(self, now: u64) -> f32 {
         let span = (self.target - self.p0).abs();
         if span <= f32::EPSILON {
@@ -225,7 +228,7 @@ unsafe fn finish_bar_slide(hwnd: HWND) {
 pub(super) unsafe fn bar_anim(hwnd: HWND) {
     let target = bar_target();
     let cur = BAR_P.get();
-    if !should_start_slide(BAR_SLIDE.get(), cur, target) {
+    if !should_start_slide(BAR_SLIDE.get().filter(|s| !s.stuck(now_ms())), cur, target) {
         if cur == target {
             finish_bar_slide(hwnd);
         }
@@ -298,6 +301,7 @@ mod tests {
         // A 150 ms DWM stall jumps to the real elapsed ratio rather than clamping dt to 50 ms.
         assert!((slide.progress(1190) - 0.5).abs() < 0.01);
         assert_eq!(slide.progress(1380), 1.0);
+        assert!(!slide.stuck(1380) && !slide.stuck(3000) && slide.stuck(4000));
         // Re-triggering toward the same target while in flight must not reset t0.
         assert!(!should_start_slide(Some(slide), 0.5, 1.0));
         // Reversing mid-slide restarts from the current progress with proportional remaining duration.

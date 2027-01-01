@@ -371,6 +371,8 @@ pub(crate) unsafe fn update(main: HWND) {
             } else {
                 ShowWindow(w, SW_HIDE);
             }
+        } else if show {
+            stay_on_top(w);
         }
     }
 }

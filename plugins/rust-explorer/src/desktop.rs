@@ -26,31 +26,37 @@ fn bin_stamp(sid: &str) -> BinStamp {
         .collect()
 }
 
-fn wake_bin_worker() {
+/// Has the bin looked at by its thread, which tells the desktop `h` when its icon has to change. `force`: also when the
+/// folders' times say that nothing happened.
+pub(super) fn wake_bin_worker(h: HWND, force: bool) {
     use std::sync::{OnceLock, mpsc::{SyncSender, sync_channel}};
-    static BIN_TX: OnceLock<SyncSender<()>> = OnceLock::new();
+    static BIN_TX: OnceLock<SyncSender<usize>> = OnceLock::new();
+    static FORCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if force { FORCE.store(true, Relaxed); }
     let tx = BIN_TX.get_or_init(|| {
-        let (tx, rx) = sync_channel::<()>(1);
+        let (tx, rx) = sync_channel::<usize>(1);
         std::thread::spawn(move || {
             use windows_sys::Win32::UI::Shell::{SHQUERYRBINFO, SHQueryRecycleBinW};
             let sid = recycle::user_sid();
             let mut last: Option<BinStamp> = None;
-            while rx.recv().is_ok() {
+            while let Ok(h) = rx.recv() {
+                let force = FORCE.swap(false, Relaxed);
                 let stamp = sid.as_deref().map(bin_stamp);
                 let known = BIN_FULL.load(Relaxed) != 0;
                 if let Some(now) = stamp.as_ref() {
-                    if !bin_query_needed(last.as_ref(), now, known) { continue; }
+                    if !force && !bin_query_needed(last.as_ref(), now, known) { continue; }
                 }
                 let mut q = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, i64Size: 0, i64NumItems: 0 };
                 if unsafe { SHQueryRecycleBinW(ptr::null(), &mut q) } >= 0 {
-                    BIN_FULL.store(if q.i64NumItems > 0 { 2 } else { 1 }, Relaxed);
+                    let now = if q.i64NumItems > 0 { 2 } else { 1 };
+                    if BIN_FULL.swap(now, Relaxed) != now { unsafe { PostMessageW(h as HWND, wm::WM_BIN_ICON, 0, 0) }; }
                     last = stamp;
                 }
             }
         });
         tx
     });
-    let _ = tx.try_send(());
+    let _ = tx.try_send(h as usize);
 }
 
 pub(super) fn is_bin(p: &std::path::Path) -> bool { p.file_name().is_some_and(|n| n == BIN) }
@@ -58,7 +64,13 @@ pub(super) fn is_bin(p: &std::path::Path) -> bool { p.file_name().is_some_and(|n
 /// The desktop's 2 s timer: the bin icon turns empty / full when its contents change, whoever emptied or filled it.
 pub(super) fn follow_bin(list: HWND) {
     if bin_hidden() { return; }
-    wake_bin_worker();
+    wake_bin_worker(unsafe { GetParent(list) }, false);
+    show_bin(list);
+}
+
+/// The bin's icon as its thread last found it. On the desktop's own thread.
+pub(super) fn show_bin(list: HWND) {
+    if bin_hidden() { return; }
     let now = BIN_FULL.load(Relaxed);
     if now == 0 || BIN_SHOWN.replace(now) == now { return; }
     let i = ST.with_borrow_mut(|st| st.rows.iter_mut().position(|r| r.name == BIN).inspect(|&i| st.rows[i].icon = -1));

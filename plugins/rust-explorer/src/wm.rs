@@ -43,6 +43,7 @@ pub(crate) const WM_LOOK: u32 = WM_APP + 46; // pictures are missing on screen: 
 pub(crate) const WM_PREVIEW: u32 = WM_APP + 47; // details preview worker -> pane: picture or icon waiting in PREVIEW_DONE
 pub(crate) const WM_LOOKED: u32 = WM_APP + 48; // quick look reader -> its window: wp = request number, the answer waits in quicklook::DONE
 pub(crate) const WM_ROWS: u32 = WM_APP + 49; // folder reader -> UI: wp = Box<listing::Answer>
+pub(crate) const WM_BIN_ICON: u32 = WM_APP + 51; // bin worker -> desktop: the bin became empty or full
 
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
 pub(crate) struct Msg<T> {
@@ -166,6 +167,7 @@ mod tests {
             ("WM_PREVIEW", WM_PREVIEW),
             ("WM_LOOKED", WM_LOOKED),
             ("WM_ROWS", WM_ROWS),
+            ("WM_BIN_ICON", WM_BIN_ICON),
         ];
         let mut seen = HashSet::new();
         for &(name, id) in ids {
