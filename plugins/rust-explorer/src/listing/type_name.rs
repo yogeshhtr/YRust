@@ -58,8 +58,10 @@ mod tests {
     }
 
     #[test]
-    fn types_windows_does_not_know_keep_the_plain_name() {
-        assert_eq!(type_text("a.yrust-no-such-type", false), plain_type("a.yrust-no-such-type", false));
+    fn what_has_no_registered_type_still_gets_a_name() {
+        // Windows makes one up from the extension ("YRUSTNONE File"); where it does not, ours is the same in form
+        let unknown = type_text("a.yrustnone", false);
+        assert!(unknown.contains("YRUSTNONE"), "{unknown}");
         assert_eq!(type_text("x.txt", true), plain_type("x", true));
         assert_eq!(type_text("Makefile", false), plain_type("Makefile", false));
         assert_eq!(registered(&"x".repeat(65)), None);
